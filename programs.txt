@@ -1,0 +1,19 @@
+# The programs of this folder. One on each line: the name of its package,
+# and, if the program is part of the image of DuffOS, the path of its file
+# on the volume. `cargo xtask build` here builds every program listed;
+# `cargo xtask` of the system builds them too and puts on the volume those
+# that have a path.
+hello   /samples/hello.app
+faults  /samples/faults.app
+peek    /samples/peek.app
+notepad /System/Apps/notepad.app
+prompt  /System/Apps/prompt.app
+explorer /System/Apps/explorer.app
+settings /System/Apps/settings.app
+taskmgr /System/Apps/taskmgr.app
+installer /System/Apps/installer.app
+# A program that is not part of the system goes on the volume as a
+# package: a path that ends with .duff stands for the program's file and
+# what lies in its folder `files`, packed for the Installer.
+clock   /samples/clock-1.0.0.duff
+clock-seconds /samples/clock-1.1.0.duff

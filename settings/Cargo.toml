@@ -1,0 +1,17 @@
+[package]
+name = "settings"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Settings: what the user can set about DuffOS, and what the system is."
+
+[dependencies]
+duffos-sdk = { workspace = true, features = ["gui"] }
+
+# A program runs inside DuffOS only: there is nothing in it that the test
+# runner of the build machine could start.
+[[bin]]
+name = "settings"
+path = "src/main.rs"
+test = false
+bench = false

@@ -1,0 +1,5 @@
+# Every text file is stored and checked out with LF line endings on every
+# platform, as in the repository of the system. What lies in a folder
+# `files` goes into a package byte for byte, and the scenarios of the
+# system know the sizes.
+* text=auto eol=lf

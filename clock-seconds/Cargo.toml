@@ -1,0 +1,21 @@
+[package]
+name = "clock-seconds"
+# The next version of Clock: the same program, with the seconds.
+version = "1.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "Clock 1.1.0: the source of `clock`, built so that it shows the seconds too. It is here so that a newer version can be installed over an older one."
+
+[features]
+default = ["seconds"]
+seconds = []
+
+[dependencies]
+duffos-sdk = { workspace = true, features = ["gui"] }
+
+# There is no source in this folder: the program is the one in `../clock`.
+[[bin]]
+name = "clock-seconds"
+path = "../clock/src/main.rs"
+test = false
+bench = false

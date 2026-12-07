@@ -1,0 +1,4 @@
+[toolchain]
+channel = "stable"
+# The programs are built for this target; see README.md.
+targets = ["x86_64-unknown-none"]

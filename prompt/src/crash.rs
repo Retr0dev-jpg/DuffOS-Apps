@@ -1,0 +1,211 @@
+//! Test builds of the system only: the command `crash`, which lets the
+//! command line bring the kernel down, make this program hang, or prepare
+//! the next shutdown for a test, to show what happens then.
+//!
+//! * `crash`: a panic in the kernel,
+//! * `crash fault`: a page fault in the kernel,
+//! * `crash stack`: the kernel uses up its stack,
+//! * `crash memory`: the kernel takes a megabyte of memory, and then all
+//!   that is left,
+//! * `crash hang`: asks for a shutdown and never reacts again,
+//! * `crash stall`: never reacts again, and that is all,
+//! * `crash program`: this program writes to memory that is not there,
+//!   which a program may not do: the system ends it,
+//! * `crash program panic`: this program gives up, as a program does that
+//!   finds a mistake of its own or gets no memory,
+//! * `crash skip <n>`: the next shutdown passes over the first `n` ways of
+//!   powering off or restarting,
+//! * `crash programs <n> <path>`: starts the program at `path` `n` times,
+//!   one run after the other, and says what memory is free before and after,
+//! * `crash test-program <path>`: writes the program the kernel tests user
+//!   space with at boot to a file, so that it can be started from there,
+//! * `crash detached <path> [argument]`: starts a program and lets go of it
+//!   at once, so that it runs on with nobody waiting for it,
+//! * `crash acpi-off`: takes power management away from the kernel again.
+//!
+//! A program cannot bring the kernel down by itself. The ones that do it
+//! here ask the kernel to do it, with a call that only a test build of the
+//! system has; the two that hang and the two that end this program are its
+//! own doing, and show that a program takes nothing but itself along.
+
+use alloc::format;
+use alloc::string::String;
+
+use duffos_sdk::files::{self as fs, path};
+use duffos_sdk::process::{self, Exit};
+use duffos_sdk::system::{self, test};
+use duffos_sdk::{Error, env, mem, time};
+use duffos_shell::Env;
+
+use crate::{PROGRAM_WAIT_MS, Session};
+
+/// How long one run of `crash programs` may take, in milliseconds.
+const RUN_MS: u64 = 30_000;
+/// How long a run that was ended has for being over, in milliseconds.
+const END_MS: u64 = 5000;
+
+/// An address at which no program has memory.
+const NOWHERE: usize = 0x10;
+
+/// Says that the system did not do what a command asked for.
+fn refused(session: &mut Session, command: &str, error: Error) {
+    session.print(&format!("{command}: {}\n", error.message()));
+}
+
+/// Never comes back, and never asks the system for anything: what a
+/// program looks like that has stopped working.
+fn stall() -> ! {
+    loop {
+        core::hint::spin_loop();
+    }
+}
+
+/// Carries out the line if it is one of the commands above. Returns
+/// whether it was.
+pub fn command(line: &str, session: &mut Session) -> bool {
+    let line = line.trim();
+    if let Some(count) = line.strip_prefix("crash skip ") {
+        match count.trim().parse::<u8>() {
+            Ok(count) => match test::skip_power_methods(count) {
+                Ok(()) => session.print(&format!("The next shutdown passes over {count} method(s).\n")),
+                Err(error) => refused(session, "crash skip", error),
+            },
+            Err(_) => session.print("crash skip: a number is needed\n"),
+        }
+        return true;
+    }
+    if let Some(rest) = line.strip_prefix("crash programs ") {
+        let mut words = rest.split_whitespace();
+        match (words.next().and_then(|count| count.parse().ok()), words.next()) {
+            (Some(count), Some(path)) => start_many(session, count, path),
+            _ => session.print("crash programs: a number and a path are needed\n"),
+        }
+        return true;
+    }
+    if let Some(rest) = line.strip_prefix("crash detached ") {
+        let mut words = rest.split_whitespace();
+        let path = path::normalize(path::ROOT, words.next().unwrap_or_default());
+        let argument = words.next().unwrap_or_default();
+        let _ = env::set_folder(path::ROOT);
+        if let Err(error) = process::spawn_detached(&path, &[argument]) {
+            session.print(&format!("crash detached: {path}: {}\n", process::describe(error)));
+        }
+        return true;
+    }
+    if let Some(path) = line.strip_prefix("crash test-program ") {
+        let path = path::normalize(path::ROOT, path.trim());
+        session.print(&match test::write_test_program(&path) {
+            Ok(bytes) => format!("The kernel's test program was written to {path} ({bytes} bytes).\n"),
+            Err(error) => format!("crash test-program: {path}: {}\n", fs::error(error)),
+        });
+        return true;
+    }
+    match line {
+        "crash acpi-off" => match test::leave_acpi() {
+            Ok(true) => session.print("ACPI mode is off.\n"),
+            Ok(false) => session.print("ACPI mode cannot be turned off on this machine.\n"),
+            Err(error) => refused(session, line, error),
+        },
+        // The three that follow do not come back where they work.
+        "crash" => {
+            if let Err(error) = test::panic() {
+                refused(session, line, error);
+            }
+        }
+        "crash fault" => {
+            if let Err(error) = test::fault() {
+                refused(session, line, error);
+            }
+        }
+        "crash stack" => {
+            if let Err(error) = test::use_up_the_stack() {
+                refused(session, line, error);
+            }
+        }
+        "crash memory" => {
+            // One megabyte, so that there is something to see; then all
+            // there is, in one call. A loop of small steps would end with
+            // this program: when memory runs short, programs are the first
+            // to get none, and the kernel is to be the one that runs out.
+            match test::take_memory(1) {
+                Ok(taken) => {
+                    session.print(&format!("{taken} MiB taken\n"));
+                    session.terminal.render();
+                    if let Err(error) = test::take_memory(u64::MAX) {
+                        refused(session, line, error);
+                    }
+                }
+                Err(error) => refused(session, line, error),
+            }
+        }
+        "crash stall" => stall(),
+        "crash program" => {
+            // What a mistake in a program looks like to the system. It
+            // does not come back: the system ends the program here.
+            // SAFETY: none, and none is meant: there is no memory at this
+            // address, and writing to it is the point.
+            unsafe { core::ptr::write_volatile(NOWHERE as *mut u8, 1) };
+        }
+        "crash program panic" => panic!("crash requested at the command prompt"),
+        "crash hang" => {
+            // A program that does not react any more, not even to being
+            // told to end: the shutdown sequence has to get on without it.
+            let _ = system::power_off();
+            stall()
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// Starts the program at `path` `count` times, each run after the one
+/// before has ended and its memory is back, and says how much memory is
+/// free before and after. What the kernel keeps for good the first time a
+/// program runs (tables for its own half of the address space, a larger
+/// heap) is there before the counting starts: one run comes first.
+fn start_many(session: &mut Session, count: usize, path: &str) {
+    let path = path::normalize(path::ROOT, path);
+    let _ = env::set_folder(path::ROOT);
+    let run = |session: &mut Session| -> Result<Option<Exit>, String> {
+        let child = process::spawn(&path, &[], false).map_err(process::describe)?;
+        let deadline = time::uptime_ms() + RUN_MS;
+        loop {
+            match child.wait_timeout(PROGRAM_WAIT_MS) {
+                Ok(Some(exit)) => return Ok(Some(exit)),
+                Ok(None) if time::uptime_ms() < deadline && !session.terminal.window().take_interrupt() => {}
+                // Ctrl+C, or a program that does not end by itself.
+                _ => {
+                    let _ = child.kill();
+                    return Ok(child.wait_timeout(END_MS).ok().flatten());
+                }
+            }
+        }
+    };
+    if let Err(error) = run(session) {
+        session.print(&format!("crash programs: {path}: {error}\n"));
+        return;
+    }
+    // The frames this program itself takes in the meantime are its own,
+    // not lost ones.
+    let own_frames = || mem::info().used / mem::PAGE_BYTES as u64;
+    let measure = || test::memory().map(|(free, heap)| (free + own_frames(), heap));
+    let Ok((free_before, heap_before)) = measure() else {
+        session.print("crash programs: the system does not say how much memory is free\n");
+        return;
+    };
+    let (mut good, mut other, mut refused) = (0, 0, 0);
+    for _ in 0..count {
+        match run(session) {
+            Ok(Some(Exit::Exited(0))) => good += 1,
+            Ok(_) => other += 1,
+            Err(_) => refused += 1,
+        }
+    }
+    let (free_after, heap_after) = measure().unwrap_or((free_before, heap_before));
+    session.print(&format!(
+        "{path} was started {count} times: {good} ended with code 0, {other} in another way, {refused} did not start.\n\
+         Free frames before: {free_before}, after: {free_after} ({} lost). The kernel's heap grew by {} KiB.\n",
+        free_before.saturating_sub(free_after),
+        heap_after.saturating_sub(heap_before) / 1024,
+    ));
+}

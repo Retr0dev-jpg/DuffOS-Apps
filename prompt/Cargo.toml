@@ -1,0 +1,22 @@
+[package]
+name = "prompt"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "The Command Prompt of DuffOS: a terminal in a window and the shell that runs in it."
+
+[dependencies]
+duffos-sdk = { workspace = true, features = ["gui"] }
+# The commands, the line editor and the text of the terminal: everything
+# about the prompt that needs neither a screen nor a keyboard.
+duffos-shell = { workspace = true }
+# The words of the registry for a key or a value it does not take.
+duffos-registry = { workspace = true }
+
+# A program runs inside DuffOS only: there is nothing in it that the test
+# runner of the build machine could start.
+[[bin]]
+name = "prompt"
+path = "src/main.rs"
+test = false
+bench = false

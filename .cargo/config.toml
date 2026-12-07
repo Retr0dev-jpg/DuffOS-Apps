@@ -1,0 +1,29 @@
+# How a DuffOS program is compiled and linked.
+#
+# A program is built for the target Rust has for code that runs without an
+# operating system underneath: no standard library, no floating-point
+# registers, no vector registers. `cargo xtask build` names that target; it
+# has to be installed once:
+#
+#     rustup target add x86_64-unknown-none
+
+[alias]
+xtask = "run --quiet --package xtask --"
+
+[target.x86_64-unknown-none]
+rustflags = [
+    # The code finds its data from where it runs instead of by addresses of
+    # 32 bits, which could not name the place programs are loaded at. (It
+    # is what the target does anyway; said here because the next lines
+    # rely on it.)
+    "-C", "relocation-model=pic",
+    # The linker fixes that place: every program is loaded at the same
+    # address, in an address space of its own (IMAGE_BASE in crates/abi of
+    # the system), and nothing is left to be relocated when it starts.
+    "-C", "link-arg=--no-pie",
+    "-C", "link-arg=--image-base=0x400000400000",
+    # Parts with different rights begin on pages of their own, of 4 KiB.
+    "-C", "link-arg=-zmax-page-size=4096",
+    # Where the kernel starts the program: the SDK has it.
+    "-C", "link-arg=--entry=_start",
+]

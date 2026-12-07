@@ -1,0 +1,17 @@
+[package]
+name = "hello"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "The first DuffOS program: says hello from outside the kernel."
+
+[dependencies]
+duffos-sdk.workspace = true
+
+# A program runs inside DuffOS only: there is nothing in it that the test
+# runner of the build machine could start.
+[[bin]]
+name = "hello"
+path = "src/main.rs"
+test = false
+bench = false

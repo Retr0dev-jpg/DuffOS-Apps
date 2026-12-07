@@ -1,0 +1,499 @@
+//! The tools of the programs' folder.
+//!
+//! ```text
+//! cargo xtask build                    build every program listed in programs.txt,
+//!                                      and the packages of those that go on the
+//!                                      volume as one
+//! cargo xtask pack <package> [<file>]  build one program and make its package
+//! cargo xtask new <name>               start a new program from the template
+//! cargo xtask help                     show what there is
+//! ```
+//!
+//! The programs are built for DuffOS, not for the machine they are built
+//! on, so a plain `cargo build` in this folder does not build them: it
+//! builds what runs here, which is this tool.
+//!
+//! A package is one file, ending `.duff`, that holds a program and the
+//! files that go with it; the Installer of DuffOS installs a program from
+//! it. What is in a package and how it is read is in the crate
+//! `duffos-pack` of the system, which this tool makes packages with.
+
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+/// The Rust target the programs are built for.
+const TARGET: &str = "x86_64-unknown-none";
+/// The file that lists the programs.
+const LIST_FILE: &str = "programs.txt";
+/// The folder beside the sources of a program whose files go into its
+/// package with it.
+const PACKED_FOLDER: &str = "files";
+/// The folder below `target` that the packages are written to.
+const PACKAGES_FOLDER: &str = "packages";
+/// Where a new program goes on the volume of DuffOS: as a package among
+/// the samples, to be installed from there.
+const NEW_ON_VOLUME: &str = "/samples";
+
+const HELP: &str = "\
+The tools of the programs of DuffOS
+
+USAGE:
+    cargo xtask <command>
+
+COMMANDS:
+    build      Build every program listed in programs.txt, for DuffOS
+               (target/x86_64-unknown-none/release/<package>), and make
+               the package of each program whose path in the list ends
+               with .duff (target/packages/<name of the package>)
+    pack <package> [<file>]
+               Build one program and make its package: the program's file
+               and what lies in <package>/files, as one file that the
+               Installer of DuffOS installs. Without <file> it is written
+               to target/packages/<id>-<version>.duff
+    new <name>
+               Start a new program from the template: a folder <name> with
+               a Cargo.toml and a src/main.rs that opens a window, its name
+               in the workspace and a line in programs.txt. <name> is the
+               id of the program: small letters, digits and \"-\"
+    help       Show this text
+
+An image of DuffOS with these programs on it is built in the repository of
+the system, with `cargo xtask image` there.
+";
+
+/// The folder of the programs: the one this tool lives in.
+fn folder() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("xtask lives in a subdirectory of the programs' folder")
+        .to_path_buf()
+}
+
+/// One line of the list: a package and, if its program is part of the
+/// image of DuffOS, the path of its file on the volume.
+#[derive(Debug, PartialEq, Eq)]
+struct Listed {
+    package: String,
+    volume_path: Option<String>,
+}
+
+impl Listed {
+    /// The name of the package the program goes on the volume as, if it
+    /// goes there as one.
+    fn packed_as(&self) -> Option<&str> {
+        let name = self.volume_path.as_deref()?.rsplit('/').next()?;
+        let (_, ending) = name.rsplit_once('.')?;
+        ending.eq_ignore_ascii_case(duffos_pack::ENDING).then_some(name)
+    }
+}
+
+/// Reads the list of the programs. Lines that are empty or begin with `#`
+/// say nothing.
+fn parse_list(text: &str) -> Result<Vec<Listed>> {
+    let mut listed: Vec<Listed> = Vec::new();
+    for (index, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let wrong = |what: &str| format!("{LIST_FILE}, line {}: {what}", index + 1);
+        let mut words = line.split_whitespace();
+        let package = words.next().unwrap_or_default();
+        let volume_path = words.next().map(String::from);
+        if words.next().is_some() {
+            return Err(wrong("a line names a package and at most one path").into());
+        }
+        if volume_path.as_deref().is_some_and(|path| !path.starts_with('/') || path.ends_with('/')) {
+            return Err(wrong("the path on the volume begins with \"/\" and ends with the name of a file").into());
+        }
+        if listed.iter().any(|other| other.package == package) {
+            return Err(wrong("this package is listed twice").into());
+        }
+        listed.push(Listed {
+            package: package.to_string(),
+            volume_path,
+        });
+    }
+    Ok(listed)
+}
+
+/// Fails with words that say what to do if the Rust target of the programs
+/// is not installed.
+fn check_target(folder: &Path) -> Result<()> {
+    let Ok(output) = Command::new("rustc").current_dir(folder).args(["--print", "sysroot"]).output() else {
+        // Without `rustc` to ask, the build itself says what is wrong.
+        return Ok(());
+    };
+    let sysroot = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
+    if output.status.success() && !sysroot.join("lib").join("rustlib").join(TARGET).join("lib").is_dir() {
+        return Err(format!(
+            "the Rust target {TARGET}, which the programs of DuffOS are built for, is not installed.\n\
+             Install it once with: rustup target add {TARGET}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// Where Cargo puts what it builds.
+fn target_folder(folder: &Path) -> PathBuf {
+    env::var_os("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|| folder.join("target"))
+}
+
+/// Builds the programs of these packages for DuffOS and returns the
+/// folder their files are in.
+fn build_programs(folder: &Path, packages: &[&str]) -> Result<PathBuf> {
+    check_target(folder)?;
+    let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let mut command = Command::new(cargo);
+    command.current_dir(folder);
+    command.args(["build", "--release", "--target", TARGET]);
+    for package in packages {
+        command.args(["--package", package]);
+    }
+    // The options that link a program to its address are in
+    // `.cargo/config.toml`; flags from the environment would take their
+    // place.
+    command.env_remove("RUSTFLAGS").env_remove("CARGO_ENCODED_RUSTFLAGS");
+    if !command.status()?.success() {
+        return Err("the build of the programs failed".into());
+    }
+    Ok(target_folder(folder).join(TARGET).join("release"))
+}
+
+/// Makes the package of a program that was built, writes it to `file` and
+/// says what it holds.
+fn write_package(folder: &Path, built: &Path, package: &str, file: &Path) -> Result<()> {
+    let made = duffos_pack::host::pack(&built.join(package), Some(&folder.join(package).join(PACKED_FOLDER)))?;
+    if let Some(parent) = file.parent() {
+        fs::create_dir_all(parent).map_err(|error| format!("cannot make {}: {error}", parent.display()))?;
+    }
+    fs::write(file, &made.bytes).map_err(|error| format!("cannot write {}: {error}", file.display()))?;
+    println!(
+        "{} ({} KiB): the package of {} {} ({}), with {}",
+        file.display(),
+        made.bytes.len().div_ceil(1024),
+        made.description.name,
+        made.description.version,
+        made.description.id,
+        made.files.join(", ")
+    );
+    Ok(())
+}
+
+/// Builds every program of the list and says where each of them is.
+fn build() -> Result<()> {
+    let folder = folder();
+    let listed = parse_list(&fs::read_to_string(folder.join(LIST_FILE))?)?;
+    if listed.is_empty() {
+        println!("{LIST_FILE} lists no program.");
+        return Ok(());
+    }
+    let packages: Vec<&str> = listed.iter().map(|program| program.package.as_str()).collect();
+    let built = build_programs(&folder, &packages)?;
+    for program in &listed {
+        let file = built.join(&program.package);
+        let size = fs::metadata(&file).map_err(|error| format!("cannot read {}: {error}", file.display()))?.len();
+        match (&program.volume_path, program.packed_as()) {
+            (Some(path), Some(name)) => {
+                let packed = target_folder(&folder).join(PACKAGES_FOLDER).join(name);
+                write_package(&folder, &built, &program.package, &packed)?;
+                println!("    on the volume of DuffOS as {path}");
+            }
+            (Some(path), None) => {
+                println!("{} ({} KiB), on the volume of DuffOS as {path}", file.display(), size.div_ceil(1024));
+            }
+            (None, _) => println!("{} ({} KiB)", file.display(), size.div_ceil(1024)),
+        }
+    }
+    Ok(())
+}
+
+/// Builds one program and makes its package.
+fn pack(package: &str, file: Option<&str>) -> Result<()> {
+    let folder = folder();
+    if !folder.join(package).join("Cargo.toml").is_file() {
+        return Err(format!("there is no program {package:?} in {}", folder.display()).into());
+    }
+    let built = build_programs(&folder, &[package])?;
+    let file = match file {
+        Some(file) => PathBuf::from(file),
+        None => {
+            let code = fs::read(built.join(package))?;
+            let description = duffos_pack::host::describe(&code).map_err(|error| format!("{package}: {error}"))?;
+            let name = format!("{}-{}.{}", description.id, description.version, duffos_pack::ENDING);
+            target_folder(&folder).join(PACKAGES_FOLDER).join(name)
+        }
+    };
+    write_package(&folder, &built, package, &file)
+}
+
+// --- A new program ----------------------------------------------------------------
+
+/// The `Cargo.toml` of a new program. `{id}` stands for its id.
+const TEMPLATE_MANIFEST: &str = r#"[package]
+name = "{id}"
+version = "1.0.0"
+edition.workspace = true
+publish.workspace = true
+description = "A DuffOS program."
+
+[dependencies]
+duffos-sdk = { workspace = true, features = ["gui"] }
+
+# A program runs inside DuffOS only: there is nothing in it that the test
+# runner of the build machine could start.
+[[bin]]
+name = "{id}"
+path = "src/main.rs"
+test = false
+bench = false
+"#;
+
+/// The `src/main.rs` of a new program. `{id}` stands for its id, `{name}`
+/// for what it is called.
+const TEMPLATE_SOURCE: &str = r##"//! {name}: a DuffOS program.
+//!
+//! It opens a window, says a few words in it and ends when the window is
+//! closed or Escape is pressed. Everything else is yours to write.
+
+#![no_std]
+#![no_main]
+
+extern crate alloc;
+
+use duffos_sdk::gui::canvas::Canvas;
+use duffos_sdk::gui::font::{CELL_H, CELL_W};
+use duffos_sdk::gui::keyboard::Key;
+use duffos_sdk::gui::painter::Painter;
+use duffos_sdk::gui::theme;
+use duffos_sdk::gui::window::{Window, WindowEvent};
+use duffos_sdk::println;
+
+// What the system knows of the program before it starts it. The id is the
+// name the system keeps it under; the name is what people read, in the
+// Menu and on the title bar; the picture is drawn on a grid of 64 by 64.
+duffos_sdk::program! {
+    main: main,
+    id: "{id}",
+    name: "{name}",
+    version: env!("CARGO_PKG_VERSION"),
+    window: "360x200",
+    window_min: "240x120",
+    icon: "#3A6FD8 block 4 4 56 56 12; #FFFFFF disc 32 32 12",
+    about: "A new program.",
+}
+
+const WORDS: &str = "Hello from {name}.";
+
+/// Draws what the window shows.
+fn paint(canvas: &mut Canvas<'_>) {
+    let bounds = canvas.bounds();
+    let mut painter = Painter::new(canvas);
+    painter.fill(bounds, theme::SURFACE);
+    let width = WORDS.chars().count() as i32 * CELL_W as i32;
+    painter.text((bounds.w - width) / 2, (bounds.h - CELL_H as i32) / 2, WORDS, theme::TEXT);
+}
+
+/// Where the program begins.
+fn main() -> i32 {
+    let Some(window) = Window::open() else {
+        println!("{name} shows itself in a window, and the system has given it none.");
+        return 1;
+    };
+    loop {
+        window.draw(|canvas| {
+            paint(canvas);
+            canvas.bounds()
+        });
+        match window.next_event() {
+            WindowEvent::Close | WindowEvent::CloseRequest => return 0,
+            WindowEvent::Key(key) if key.pressed && key.key == Key::Escape => return 0,
+            _ => {}
+        }
+    }
+}
+"##;
+
+/// What a program with this id is called until its maker says otherwise:
+/// the id with a capital letter in front and blanks for its dashes.
+fn name_of(id: &str) -> String {
+    let words = id.replace('-', " ");
+    let mut letters = words.chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => words,
+    }
+}
+
+/// The text of the workspace's `Cargo.toml` with one more member, in front
+/// of this tool. The list of the members may be written on one line or on
+/// several.
+fn with_member(manifest: &str, id: &str) -> Result<String> {
+    let cannot = || format!("Cargo.toml has no list `members = [..., \"xtask\"]` to add {id:?} to");
+    let mut start = None;
+    let mut offset = 0;
+    for line in manifest.split_inclusive('\n') {
+        if line.trim_start().starts_with("members") {
+            start = Some(offset);
+            break;
+        }
+        offset += line.len();
+    }
+    let start = start.ok_or_else(cannot)?;
+    let end = start + manifest[start..].find(']').ok_or_else(cannot)?;
+    let own = start + manifest[start..end].rfind("\"xtask\"").ok_or_else(cannot)?;
+    Ok(format!("{}\"{id}\", {}", &manifest[..own], &manifest[own..]))
+}
+
+/// Starts a new program from the template.
+fn new(id: &str) -> Result<()> {
+    let folder = folder();
+    if !duffos_pack::is_id(id) {
+        return Err(format!(
+            "{id:?} cannot be the id of a program: an id has small letters, digits and \"-\", begins with a letter \
+             and is {} characters long at most",
+            duffos_pack::MAX_ID_BYTES
+        )
+        .into());
+    }
+    let own = folder.join(id);
+    if own.exists() {
+        return Err(format!("{} is there already", own.display()).into());
+    }
+    let list = fs::read_to_string(folder.join(LIST_FILE))?;
+    if parse_list(&list)?.iter().any(|program| program.package == id) {
+        return Err(format!("{LIST_FILE} lists a program {id:?} already").into());
+    }
+    let manifest = with_member(&fs::read_to_string(folder.join("Cargo.toml"))?, id)?;
+    let name = name_of(id);
+
+    fs::create_dir_all(own.join("src"))?;
+    fs::write(own.join("Cargo.toml"), TEMPLATE_MANIFEST.replace("{id}", id))?;
+    fs::write(own.join("src").join("main.rs"), TEMPLATE_SOURCE.replace("{id}", id).replace("{name}", &name))?;
+    fs::write(folder.join("Cargo.toml"), manifest)?;
+    let line = format!("{id} {NEW_ON_VOLUME}/{id}.{}\n", duffos_pack::ENDING);
+    let list = if list.is_empty() || list.ends_with('\n') { list + &line } else { list + "\n" + &line };
+    fs::write(folder.join(LIST_FILE), list)?;
+
+    println!("{}: a new program, \"{name}\".", own.display());
+    println!("    cargo xtask pack {id}      builds it and makes its package");
+    println!("    cargo xtask run            in the repository of the system: an image with the package as");
+    println!("                               {NEW_ON_VOLUME}/{id}.{}, which the File Explorer opens", duffos_pack::ENDING);
+    Ok(())
+}
+
+fn run() -> Result<()> {
+    let arguments: Vec<String> = env::args().skip(1).collect();
+    match arguments.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        [] | ["help" | "--help" | "-h"] => print!("{HELP}"),
+        ["build"] => build()?,
+        ["pack", package] => pack(package, None)?,
+        ["pack", package, file] => pack(package, Some(file))?,
+        ["new", id] => new(id)?,
+        ["pack" | "new", ..] => return Err("see `cargo xtask help` for what this command takes".into()),
+        [other, ..] => return Err(format!("unknown command or too many words: {other:?} (see `cargo xtask help`)").into()),
+    }
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_list_names_packages_and_where_they_go() {
+        let listed = parse_list("# a remark\n\nhello   /samples/hello.app\nclock\nwatch /samples/Watch-2.0.DUFF\n").unwrap();
+        assert_eq!(
+            listed,
+            [
+                Listed {
+                    package: "hello".into(),
+                    volume_path: Some("/samples/hello.app".into()),
+                },
+                Listed {
+                    package: "clock".into(),
+                    volume_path: None,
+                },
+                Listed {
+                    package: "watch".into(),
+                    volume_path: Some("/samples/Watch-2.0.DUFF".into()),
+                },
+            ]
+        );
+        // The one that goes on the volume as a package.
+        let packed: Vec<Option<&str>> = listed.iter().map(Listed::packed_as).collect();
+        assert_eq!(packed, [None, None, Some("Watch-2.0.DUFF")]);
+        assert!(parse_list("").unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_list_that_makes_no_sense_is_refused_with_its_line() {
+        for (text, line) in [
+            ("hello samples/hello.app", 1),
+            ("hello /samples/", 1),
+            ("hello /a.app more", 1),
+            ("hello /a.app\nhello /b.app", 2),
+            ("# fine\nhello\nhello", 3),
+        ] {
+            let error = parse_list(text).unwrap_err().to_string();
+            assert!(error.starts_with(&format!("programs.txt, line {line}: ")), "{text:?}: {error}");
+        }
+    }
+
+    #[test]
+    fn the_list_of_this_folder_is_sound() {
+        let listed = parse_list(&fs::read_to_string(folder().join(LIST_FILE)).unwrap()).unwrap();
+        assert!(!listed.is_empty());
+        for program in listed {
+            assert!(folder().join(&program.package).join("Cargo.toml").is_file(), "{}", program.package);
+        }
+    }
+
+    #[test]
+    fn a_new_program_gets_a_name_and_a_place_in_the_workspace() {
+        assert_eq!(name_of("clock"), "Clock");
+        assert_eq!(name_of("my-first-program"), "My first program");
+        let manifest = "[workspace]\nresolver = \"3\"\nmembers = [\"hello\", \"xtask\"]\ndefault-members = [\"xtask\"]\n";
+        assert_eq!(
+            with_member(manifest, "clock").unwrap(),
+            "[workspace]\nresolver = \"3\"\nmembers = [\"hello\", \"clock\", \"xtask\"]\ndefault-members = [\"xtask\"]\n"
+        );
+        assert!(with_member("[workspace]\nmembers = [\n    \"hello\",\n]\n", "clock").is_err());
+        assert!(with_member("[workspace]\ndefault-members = [\"xtask\"]\n", "clock").is_err());
+        // A list on several lines.
+        assert_eq!(
+            with_member("members = [\n    \"hello\",\n    \"xtask\"]\ndefault-members = [\"xtask\"]\n", "clock").unwrap(),
+            "members = [\n    \"hello\",\n    \"clock\", \"xtask\"]\ndefault-members = [\"xtask\"]\n"
+        );
+        // The workspace of this folder can take one.
+        let own = fs::read_to_string(folder().join("Cargo.toml")).unwrap();
+        assert!(with_member(&own, "clock-of-the-test").unwrap().contains("\"clock-of-the-test\", \"xtask\"]"));
+    }
+
+    #[test]
+    fn the_template_is_filled_in_everywhere() {
+        let manifest = TEMPLATE_MANIFEST.replace("{id}", "my-tool");
+        assert!(manifest.contains("name = \"my-tool\"\nversion = \"1.0.0\""));
+        assert_eq!(manifest.matches("my-tool").count(), 2);
+        let source = TEMPLATE_SOURCE.replace("{id}", "my-tool").replace("{name}", &name_of("my-tool"));
+        assert!(source.contains("id: \"my-tool\","));
+        assert!(source.contains("name: \"My tool\","));
+        assert!(source.contains("Hello from My tool."));
+        assert!(!source.contains("{id}") && !source.contains("{name}"));
+    }
+}

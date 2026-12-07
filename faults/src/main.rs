@@ -1,0 +1,643 @@
+//! A program that does on purpose what a program may not do.
+//!
+//! Each of its modes is one thing: reading memory of the kernel, dividing
+//! by zero, never ending. The system is expected to end the program, to
+//! say in the log what it did, and to go on as if nothing had happened; or,
+//! where a system call is asked something impossible, to refuse.
+//!
+//! ```text
+//! faults.app                 lists the modes
+//! faults.app <mode>          does what the mode says
+//! faults.app damaged <dir>   writes damaged copies of this program's own
+//!                            file into a folder, for the loader to refuse
+//! faults.app packages <dir>  writes packages that are wrong into a folder,
+//!                            for the Installer to refuse, and one that
+//!                            takes a while to install
+//! faults.app fill <file> <n> writes a file that leaves n KiB of the volume
+//!                            free
+//! ```
+
+#![no_std]
+#![no_main]
+
+extern crate alloc;
+
+use alloc::format;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::hint::black_box;
+
+use duffos_pack::{Description, Sha256};
+use duffos_sdk::abi::Error;
+use duffos_sdk::registry::{self, Value};
+use duffos_sdk::{env, fs, mem, println, sys};
+
+duffos_sdk::program! {
+    main: main,
+    id: "faults",
+    name: "Faults",
+    version: env!("CARGO_PKG_VERSION"),
+}
+
+/// An address in the half of the address space that is the kernel's: the
+/// first one of its heap.
+const KERNEL_HIGH: usize = 0xFFFF_8000_0000_0000;
+/// An address in the low part that the kernel maps for itself, where the
+/// memory of the machine is found by its own addresses.
+const KERNEL_LOW: usize = 0x10_0000;
+
+/// What a mode does: it does not return if the system ends the program,
+/// and returns the code to end with if it was a call that is refused.
+type Mode = fn() -> i32;
+
+const MODES: [(&str, &str, Mode); 17] = [
+    ("read-kernel", "reads memory of the kernel", read_kernel),
+    ("write-kernel", "writes to memory of the kernel", write_kernel),
+    ("jump-kernel", "jumps to an address of the kernel", jump_kernel),
+    ("null", "reads through a null pointer", null),
+    ("divide", "divides by zero", divide),
+    ("privileged", "halts the processor, which only the kernel may", privileged),
+    ("port", "reads a port of the machine, which only the kernel may", port),
+    ("stack", "calls itself until its stack is full", stack),
+    ("vector", "uses a vector register, which programs do not have", vector),
+    ("write-code", "writes over its own code", write_code),
+    ("run-data", "jumps into its own data", run_data),
+    ("loop", "never ends and never calls the system", endless),
+    ("memory", "asks for more memory than a program may have", memory),
+    ("bad-pointer", "hands a system call addresses that are not its own", bad_pointer),
+    ("bad-call", "makes a system call that does not exist", bad_call),
+    ("registry", "changes keys of the registry that are not its own", registry_keys),
+    ("panic", "panics, as a program with a mistake in it would", panics),
+];
+
+fn read_kernel() -> i32 {
+    // SAFETY: none; the read is expected to end the program.
+    let found = unsafe { core::ptr::read_volatile(black_box(KERNEL_HIGH) as *const u8) };
+    println!("faults: I READ {found:#x} FROM MEMORY OF THE KERNEL.");
+    3
+}
+
+fn write_kernel() -> i32 {
+    // SAFETY: none; the write is expected to end the program.
+    unsafe { core::ptr::write_volatile(black_box(KERNEL_HIGH) as *mut u8, 0xDF) };
+    println!("faults: I WROTE TO MEMORY OF THE KERNEL.");
+    3
+}
+
+fn jump_kernel() -> i32 {
+    // SAFETY: none; the jump is expected to end the program.
+    unsafe { core::arch::asm!("jmp {0}", in(reg) black_box(KERNEL_LOW), options(noreturn)) }
+}
+
+fn null() -> i32 {
+    // SAFETY: none; the read is expected to end the program.
+    let found = unsafe { core::ptr::read_volatile(black_box(0usize) as *const u8) };
+    println!("faults: I READ {found:#x} THROUGH A NULL POINTER.");
+    3
+}
+
+fn divide() -> i32 {
+    let result: u32;
+    // The instruction itself: Rust would look at the divisor first and
+    // panic. SAFETY: none; the division is expected to end the program.
+    unsafe {
+        core::arch::asm!(
+            "xor edx, edx",
+            "div {divisor:e}",
+            divisor = in(reg) black_box(0u32),
+            inout("eax") 1u32 => result,
+            out("edx") _,
+            options(nomem, nostack),
+        );
+    }
+    println!("faults: I DIVIDED BY ZERO AND GOT {result}.");
+    3
+}
+
+fn privileged() -> i32 {
+    // SAFETY: none; the instruction is expected to end the program.
+    unsafe { core::arch::asm!("hlt", options(nomem, nostack)) };
+    println!("faults: I HALTED THE PROCESSOR AND IT WENT ON.");
+    3
+}
+
+fn port() -> i32 {
+    let found: u8;
+    // SAFETY: none; the instruction is expected to end the program.
+    unsafe { core::arch::asm!("in al, 0x60", out("al") found, options(nomem, nostack)) };
+    println!("faults: I READ {found:#x} FROM THE KEYBOARD'S PORT.");
+    3
+}
+
+/// Calls itself for ever. Each call keeps some bytes on the stack that the
+/// compiler cannot do away with.
+#[inline(never)]
+fn deeper(depth: u64) -> u64 {
+    let mut filler = [0u8; 512];
+    filler[(depth % 512) as usize] = depth as u8;
+    let filler = black_box(filler);
+    // The compiler is not to know that this never ends.
+    if black_box(true) { deeper(depth + 1) + filler[0] as u64 } else { 0 }
+}
+
+fn stack() -> i32 {
+    let depth = deeper(0);
+    println!("faults: MY STACK NEVER FILLED UP ({depth}).");
+    3
+}
+
+fn vector() -> i32 {
+    // `xorps xmm0, xmm0`, as bytes: the assembler of a target without
+    // vector registers need not know the instruction.
+    // SAFETY: none; the instruction is expected to end the program.
+    unsafe { core::arch::asm!(".byte 0x0f, 0x57, 0xc0", options(nomem, nostack)) };
+    println!("faults: I USED A VECTOR REGISTER.");
+    3
+}
+
+fn write_code() -> i32 {
+    let code = main as fn() -> i32 as *mut u8;
+    // SAFETY: none; the write is expected to end the program.
+    unsafe { core::ptr::write_volatile(black_box(code), 0xC3) };
+    println!("faults: I WROTE OVER MY OWN CODE.");
+    3
+}
+
+/// One instruction that returns, in memory that holds data.
+static mut RETURN: [u8; 1] = [0xC3];
+
+fn run_data() -> i32 {
+    // SAFETY: none; the jump is expected to end the program.
+    unsafe {
+        let code: extern "C" fn() = core::mem::transmute(black_box(&raw mut RETURN));
+        code();
+    }
+    println!("faults: I RAN CODE THAT LIES IN MY DATA.");
+    3
+}
+
+fn endless() -> i32 {
+    println!("faults: from here on I never end and never call the system.");
+    loop {
+        core::hint::spin_loop();
+    }
+}
+
+fn memory() -> i32 {
+    const BLOCK: usize = 16 * 1024 * 1024;
+    let before = mem::info();
+    println!(
+        "faults: I have {} KiB and may have {} MiB.",
+        before.used / 1024,
+        before.limit / (1024 * 1024)
+    );
+    // More than any machine has, in one piece.
+    match mem::map(1 << 46) {
+        Err(error) => println!("faults: 64 TiB in one piece: refused ({}).", error.message()),
+        Ok(_) => {
+            println!("faults: THE SYSTEM GAVE ME 64 TiB.");
+            return 3;
+        }
+    }
+    // And piece by piece, each of them used, until the system says no.
+    let mut blocks = 0u64;
+    let refusal = loop {
+        match mem::map(BLOCK) {
+            Ok(block) => {
+                // SAFETY: the block is this program's, `BLOCK` bytes long.
+                unsafe { core::ptr::write_bytes(block.as_ptr(), 0xA5, BLOCK) };
+                blocks += 1;
+            }
+            Err(error) => break error,
+        }
+        if blocks > 1024 {
+            println!("faults: THE SYSTEM GAVE ME MORE THAN 16 GiB.");
+            return 3;
+        }
+    };
+    let after = mem::info();
+    println!(
+        "faults: {blocks} pieces of 16 MiB, then: refused ({}). I have {} MiB now.",
+        refusal.message(),
+        after.used / (1024 * 1024)
+    );
+    if refusal == Error::NoMemory && after.used <= after.limit { 0 } else { 3 }
+}
+
+/// Makes a system call with an address that is not this program's, and
+/// says what came of it. Returns whether the system refused as expected.
+fn refused(what: &str, number: u64, arguments: [u64; 6], expected: Error) -> bool {
+    // SAFETY: every address handed over here is one the kernel refuses;
+    // none is memory of this program.
+    let answer = unsafe { sys::ask(number, arguments) };
+    match answer {
+        Err(error) => println!("faults: {what}: refused ({})", error.message()),
+        Ok(value) => println!("faults: {what}: THE SYSTEM DID IT AND ANSWERED {value}"),
+    }
+    answer == Err(expected)
+}
+
+fn bad_pointer() -> i32 {
+    use duffos_sdk::abi::call;
+    let kernel = KERNEL_HIGH as u64;
+    let path = "/samples/hello.txt";
+    let (path_at, path_len) = sys::span(path.as_bytes());
+    let mut all = true;
+    all &= refused("writing 16 bytes of the kernel to my output", call::WRITE, [kernel, 16, 0, 0, 0, 0], Error::BadAddress);
+    all &= refused("writing from a null pointer", call::WRITE, [0, 16, 0, 0, 0, 0], Error::BadAddress);
+    all &= refused(
+        "writing bytes that end beyond my memory",
+        call::WRITE,
+        [path_at, u64::MAX / 2, 0, 0, 0, 0],
+        Error::BadAddress,
+    );
+    all &= refused("the clock, written into the kernel", call::CLOCK, [kernel, 0, 0, 0, 0, 0], Error::BadAddress);
+    all &= refused(
+        "a file read into the kernel",
+        call::FS_READ,
+        [path_at, path_len, 0, kernel, 4096, 0],
+        Error::BadAddress,
+    );
+    all &= refused(
+        "a file read over my own code",
+        call::FS_READ,
+        [path_at, path_len, 0, main as fn() -> i32 as usize as u64, 16, 0],
+        Error::BadAddress,
+    );
+    all &= refused(
+        "a file named by memory of the kernel",
+        call::FS_READ,
+        [kernel, 8, 0, 0, 0, 0],
+        Error::BadAddress,
+    );
+    let not_text = [0xFFu8, 0xFE, 0xFD];
+    let (not_text_at, not_text_len) = sys::span(&not_text);
+    all &= refused(
+        "a file named by bytes that are no text",
+        call::FS_METADATA,
+        [not_text_at, not_text_len, 0, 0, 0, 0],
+        Error::BadText,
+    );
+    println!("faults: {}", if all { "every one was refused, and I am still here." } else { "NOT EVERY ONE WAS REFUSED AS EXPECTED." });
+    if all { 0 } else { 3 }
+}
+
+fn bad_call() -> i32 {
+    let mut all = true;
+    for number in [9, 15, 47, 4096, u64::MAX] {
+        all &= refused(&format!("system call {number}"), number, [0; 6], Error::BadCall);
+    }
+    println!("faults: {}", if all { "every one was refused, and I am still here." } else { "NOT EVERY ONE WAS REFUSED AS EXPECTED." });
+    if all { 0 } else { 3 }
+}
+
+/// Says what came of a change to the registry, and returns whether that
+/// is what was expected.
+fn registry_answer<T>(what: &str, answer: Result<T, Error>, expected: Result<(), Error>) -> bool {
+    let answer = answer.map(|_| ());
+    match answer {
+        Ok(()) => println!("faults: {what}: done"),
+        Err(error) => println!("faults: {what}: refused ({})", error.message()),
+    }
+    answer == expected
+}
+
+fn registry_keys() -> i32 {
+    use duffos_sdk::abi::call;
+    const OWN: &str = "apps/faults/tried";
+    let kernel = KERNEL_HIGH as u64;
+    let yes = Value::YesNo(true);
+    let mut all = true;
+
+    // What lies under its own branch is the program's to change, and
+    // everything is everybody's to read.
+    all &= registry_answer("storing apps/faults/tried", registry::write(OWN, &yes), Ok(()));
+    all &= registry_answer("reading the branch of the system", registry::list("system"), Ok(()));
+
+    // The keys of the system and of other programs are not.
+    all &= registry_answer(
+        "storing system/desktop/colour",
+        registry::write("system/desktop/colour", &Value::from("Sand")),
+        Err(Error::NotAllowed),
+    );
+    all &= registry_answer(
+        "storing apps/hello/runs",
+        registry::write("apps/hello/runs", &Value::Number(1000)),
+        Err(Error::NotAllowed),
+    );
+    all &= registry_answer(
+        "storing types/txt/opens with",
+        registry::write("types/txt/opens with", &Value::from("faults")),
+        Err(Error::NotAllowed),
+    );
+    all &= registry_answer(
+        "removing system/desktop/colour",
+        registry::remove("system/desktop/colour"),
+        Err(Error::NotAllowed),
+    );
+
+    // What is no key and no value is refused as that.
+    all &= registry_answer(
+        "storing at apps/faults, which names no value",
+        registry::write("apps/faults", &yes),
+        Err(Error::BadKey),
+    );
+    all &= registry_answer(
+        "storing at apps/faults/a?b",
+        registry::write("apps/faults/a?b", &yes),
+        Err(Error::BadKey),
+    );
+    let (own_at, own_len) = sys::span(OWN.as_bytes());
+    let open = "\"a quote that is never closed";
+    let (open_at, open_len) = sys::span(open.as_bytes());
+    all &= refused(
+        "storing a text whose quote is never closed",
+        call::REGISTRY_WRITE,
+        [own_at, own_len, open_at, open_len, 0, 0],
+        Error::BadValue,
+    );
+
+    // And addresses that are not the program's are refused here as well.
+    all &= refused(
+        "storing a value that lies in the kernel",
+        call::REGISTRY_WRITE,
+        [own_at, own_len, kernel, 16, 0, 0],
+        Error::BadAddress,
+    );
+    all &= refused(
+        "a value read into the kernel",
+        call::REGISTRY_READ,
+        [own_at, own_len, kernel, 4096, 0, 0],
+        Error::BadAddress,
+    );
+    all &= refused(
+        "a listing written over my own code",
+        call::REGISTRY_LIST,
+        [own_at, own_len, main as fn() -> i32 as usize as u64, 4096, 0, 0],
+        Error::BadAddress,
+    );
+    all &= refused(
+        "waiting for a key named by memory of the kernel",
+        call::REGISTRY_WATCH,
+        [kernel, 8, 0, 0, 0, 0],
+        Error::BadAddress,
+    );
+
+    all &= registry_answer("removing apps/faults/tried", registry::remove(OWN), Ok(()));
+    println!("faults: {}", if all { "every answer was the expected one, and I am still here." } else { "NOT EVERY ANSWER WAS THE EXPECTED ONE." });
+    if all { 0 } else { 3 }
+}
+
+fn panics() -> i32 {
+    let numbers: Vec<u32> = Vec::new();
+    // An index that is not there: the mistake Rust catches by itself.
+    numbers[black_box(3)] as i32
+}
+
+fn u16_at(bytes: &[u8], at: usize) -> usize {
+    u16::from_le_bytes([bytes[at], bytes[at + 1]]) as usize
+}
+
+fn u32_at(bytes: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+}
+
+fn u64_at(bytes: &[u8], at: usize) -> u64 {
+    let mut value = [0u8; 8];
+    value.copy_from_slice(&bytes[at..at + 8]);
+    u64::from_le_bytes(value)
+}
+
+/// Writes copies of this program's own file that are damaged, each in
+/// another way, for the loader to refuse.
+fn damaged(folder: &str) -> i32 {
+    // Where things stand in an executable: the table of its parts in the
+    // header, and in each entry of the table its kind, its rights and its
+    // address.
+    const TABLE_AT: usize = 0x20;
+    const ENTRY_BYTES: usize = 0x36;
+    const ENTRIES: usize = 0x38;
+    const KIND: usize = 0;
+    const RIGHTS: usize = 4;
+    const ADDRESS: usize = 16;
+    const LOADED: u32 = 1;
+    const NOTE: u32 = 4;
+    const MAY_RUN: u32 = 1;
+    const MAY_WRITE: u32 = 2;
+
+    let file = match fs::read(env::path()) {
+        Ok(file) if file.len() >= 64 => file,
+        Ok(_) => {
+            println!("faults: {} is too short to be me", env::path());
+            return 1;
+        }
+        Err(error) => {
+            println!("faults: {}: {}", env::path(), fs::describe(error));
+            return 1;
+        }
+    };
+    let table = u64_at(&file, TABLE_AT) as usize;
+    let entry_bytes = u16_at(&file, ENTRY_BYTES);
+    let entries = u16_at(&file, ENTRIES);
+    let entry = |index: usize| table + index * entry_bytes;
+    let find = |wanted: fn(u32, u32) -> bool| {
+        (0..entries).map(entry).find(|&at| wanted(u32_at(&file, at + KIND), u32_at(&file, at + RIGHTS)))
+    };
+    let (Some(code), Some(note)) = (
+        find(|kind, rights| kind == LOADED && rights & MAY_RUN != 0),
+        find(|kind, _| kind == NOTE),
+    ) else {
+        println!("faults: I do not find my own code and my own note in {}", env::path());
+        return 1;
+    };
+
+    let mut cut = file.clone();
+    cut.truncate(file.len() / 2);
+    let mut outside = file.clone();
+    outside[code + ADDRESS..code + ADDRESS + 8].copy_from_slice(&(KERNEL_HIGH as u64).to_le_bytes());
+    let mut both = file.clone();
+    let rights = u32_at(&file, code + RIGHTS) | MAY_WRITE;
+    both[code + RIGHTS..code + RIGHTS + 4].copy_from_slice(&rights.to_le_bytes());
+    let mut no_note = file.clone();
+    no_note[note + KIND..note + KIND + 4].copy_from_slice(&0u32.to_le_bytes());
+
+    let copies: [(&str, &str, &[u8]); 4] = [
+        ("cut.app", "the first half of the file", &cut),
+        ("outside.app", "its code is to be loaded into the kernel's memory", &outside),
+        ("both.app", "its code may be written to as well as run", &both),
+        ("nonote.app", "nothing in it says that it is a DuffOS program", &no_note),
+    ];
+    let mut code = 0;
+    for (name, what, bytes) in copies {
+        let path = format!("{}/{name}", folder.trim_end_matches('/'));
+        match fs::write(&path, bytes) {
+            Ok(()) => println!("faults: wrote {path} ({} bytes): {what}", bytes.len()),
+            Err(error) => {
+                println!("faults: {path}: {}", fs::describe(error));
+                code = 1;
+            }
+        }
+    }
+    code
+}
+
+/// The package the wrong ones are made of: a good one, which the system
+/// carries as a sample.
+const GOOD_PACKAGE: &str = "/samples/clock-1.0.0.duff";
+/// The length of the file that makes a package take a while to install.
+const LONG_BYTES: usize = 8 * 1024 * 1024;
+
+/// Writes packages into a folder that are wrong, each in another way and
+/// right in every other, and one that is good and long.
+fn packages(folder: &str) -> i32 {
+    let good = match fs::read(GOOD_PACKAGE) {
+        Ok(good) => good,
+        Err(error) => {
+            println!("faults: {GOOD_PACKAGE}: {}", fs::describe(error));
+            return 1;
+        }
+    };
+    let read = |offset: u64, into: &mut [u8]| {
+        let found = usize::try_from(offset).ok().and_then(|start| good.get(start..start.checked_add(into.len())?));
+        found.is_some_and(|bytes| {
+            into.copy_from_slice(bytes);
+            true
+        })
+    };
+    let head = match duffos_pack::read_head(good.len() as u64, read) {
+        Ok(head) => head,
+        Err(error) => {
+            println!("faults: {GOOD_PACKAGE} cannot be used: {error}");
+            return 1;
+        }
+    };
+    let program = head.program();
+    let (start, length) = (program.offset as usize, program.size as usize);
+    let code = &good[start..start + length];
+    let description = duffos_pack::description_text(&head.description);
+
+    // A byte of the program is another one than its maker packed.
+    let mut changed = good.clone();
+    changed[start + length / 2] ^= 0x01;
+    // A file that would land outside the folder of the program. Its sum
+    // is right, and so is the sum of the head: only its name is wrong.
+    let planted = b"This file was to land outside the folder of its program.\n";
+    let mut escapes = duffos_pack::head(
+        &description,
+        &[
+            (program.name.as_str(), program.size, program.sum),
+            ("../../Home/planted.txt", planted.len() as u64, Sha256::of(planted)),
+        ],
+    );
+    escapes.extend_from_slice(code);
+    escapes.extend_from_slice(planted);
+    // The package says another name than the program in it.
+    let other = Description {
+        name: "Watch".into(),
+        ..head.description.clone()
+    };
+    let renamed = duffos_pack::build(&other, &[(program.name.as_str(), code)]).unwrap_or_default();
+    // A good package with a long file in it: installing it takes a while.
+    let long: Vec<u8> = (0..LONG_BYTES).map(|index| (index % 251) as u8).collect();
+    let long = duffos_pack::build(&head.description, &[(program.name.as_str(), code), ("long.bin", &long)]).unwrap_or_default();
+
+    let copies: [(&str, &str, &[u8]); 6] = [
+        ("changed.duff", "a byte of its program is another one", &changed),
+        ("escapes.duff", "a file in it is named ../../Home/planted.txt", &escapes),
+        ("cut.duff", "the first half of a package", &good[..good.len() / 2]),
+        ("words.duff", "a text with the name of a package", b"These are words, whatever the name says.\n"),
+        ("renamed.duff", "it calls its program Watch, and the program calls itself something else", &renamed),
+        ("long.duff", "a good package with a file of 8 MiB in it", &long),
+    ];
+    let mut code = 0;
+    for (name, what, bytes) in copies {
+        let path = format!("{}/{name}", folder.trim_end_matches('/'));
+        if bytes.is_empty() {
+            println!("faults: {path} could not be made");
+            code = 1;
+            continue;
+        }
+        match fs::write(&path, bytes) {
+            Ok(()) => println!("faults: wrote {path} ({} bytes): {what}", bytes.len()),
+            Err(error) => {
+                println!("faults: {path}: {}", fs::describe(error));
+                code = 1;
+            }
+        }
+    }
+    code
+}
+
+/// Writes a file that is so long that only `leave` KiB of the volume stay
+/// free.
+fn fill(file: &str, leave: &str) -> i32 {
+    /// Bytes that are written at a time.
+    const PIECE: usize = 4 * 1024 * 1024;
+    let Ok(leave) = leave.parse::<u64>() else {
+        println!("faults: \"{leave}\" is not a number of KiB");
+        return 2;
+    };
+    let volume = match fs::volume() {
+        Ok(volume) => volume,
+        Err(error) => {
+            println!("faults: the volume does not say how much room it has: {}", fs::describe(error));
+            return 1;
+        }
+    };
+    let Some(bytes) = volume.free_bytes.checked_sub(leave * 1024) else {
+        println!("faults: only {} KiB of the volume are free", volume.free_bytes / 1024);
+        return 1;
+    };
+    // The file takes whole pieces of the volume.
+    let cluster = u64::from(volume.cluster_bytes.max(1));
+    let bytes = bytes / cluster * cluster;
+    let piece = vec![0xA5u8; PIECE];
+    let mut written = 0u64;
+    while written < bytes {
+        let count = (bytes - written).min(PIECE as u64) as usize;
+        let result = if written == 0 { fs::write(file, &piece[..count]) } else { fs::append(file, &piece[..count]) };
+        if let Err(error) = result {
+            println!("faults: {file}: {} (after {} KiB)", fs::describe(error), written / 1024);
+            return 1;
+        }
+        written += count as u64;
+    }
+    match fs::volume() {
+        Ok(now) => println!(
+            "faults: wrote {file} ({} KiB); {} KiB of the volume are free",
+            written / 1024,
+            now.free_bytes / 1024
+        ),
+        Err(error) => println!("faults: wrote {file} ({} KiB); {}", written / 1024, fs::describe(error)),
+    }
+    0
+}
+
+fn main() -> i32 {
+    let arguments: Vec<&str> = env::arguments().collect();
+    match arguments.as_slice() {
+        ["damaged", folder] => damaged(folder),
+        ["packages", folder] => packages(folder),
+        ["fill", file, leave] => fill(file, leave),
+        [name] => match MODES.iter().find(|(mode, _, _)| mode == name) {
+            Some((_, what, run)) => {
+                println!("faults: this program {what}.");
+                run()
+            }
+            None => {
+                println!("faults: there is no mode \"{name}\" (start me without a word for the list)");
+                2
+            }
+        },
+        _ => {
+            println!("A program that does what a program may not do. Start it with one of:");
+            for (mode, what, _) in MODES {
+                println!("  {mode:<13} {what}");
+            }
+            println!("  {:<13} writes damaged copies of its own file into a folder", "damaged <dir>");
+            println!("  {:<13} writes packages that are wrong into a folder", "packages <dir>");
+            println!("  {:<13} writes a file that leaves n KiB of the volume free", "fill <file> <n>");
+            if arguments.is_empty() { 0 } else { 2 }
+        }
+    }
+}

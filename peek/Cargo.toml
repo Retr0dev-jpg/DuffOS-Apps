@@ -1,0 +1,17 @@
+[package]
+name = "peek"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "A sample DuffOS program with a window: shows what a file holds, as text or as numbers."
+
+[dependencies]
+duffos-sdk = { workspace = true, features = ["gui"] }
+
+# A program runs inside DuffOS only: there is nothing in it that the test
+# runner of the build machine could start.
+[[bin]]
+name = "peek"
+path = "src/main.rs"
+test = false
+bench = false

@@ -1,0 +1,484 @@
+//! The Command Prompt: the program behind the "Command Prompt" window.
+//!
+//! What the commands do is decided in the `duffos-shell` crate, which knows
+//! nothing about the system and is tested on the machine it is built on.
+//! This program connects it to the real system: the terminal in the window,
+//! the key presses that arrive at the window, the files, the registry, the
+//! other programs and the power control.
+
+#![no_std]
+#![no_main]
+
+extern crate alloc;
+
+mod crash;
+mod terminal;
+
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use duffos_sdk::files::{self as fs, FsError, Metadata, WriteMode};
+use duffos_sdk::gui::grid;
+use duffos_sdk::gui::keyboard::{Key, KeyEvent};
+use duffos_sdk::gui::menu::MenuItem;
+use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
+use duffos_sdk::process::{self, Child, Exit};
+use duffos_sdk::registry::{self, Value, key};
+use duffos_sdk::{Error, clipboard, env, io, println, system};
+use duffos_shell::editor::{Edit, LineEditor};
+use duffos_shell::{Env, Outcome, ProgramEnd, ProgramRead, Shell};
+
+use terminal::Terminal;
+
+// The window holds 80 columns and 25 rows of text when it opens, and four
+// short rows at least. The note of a program is text, so the sizes are
+// written out; what follows keeps them true to the measures of a terminal.
+duffos_sdk::program! {
+    main: main,
+    id: "prompt",
+    name: "Command Prompt",
+    version: env!("CARGO_PKG_VERSION"),
+    window: "656x416",
+    window_min: "208x80",
+    icon: "terminal",
+}
+
+const _: () = {
+    let (width, height) = grid::client_size(80, 25);
+    assert!(width == 656 && height == 416, "the note above names the size of 80 columns and 25 rows");
+    let (width, height) = grid::client_size(24, 4);
+    assert!(width == 208 && height == 80, "the note above names the size of 24 columns and 4 rows");
+};
+
+/// The file of Notepad, which the command `notepad` opens.
+const NOTEPAD: &str = "/System/Apps/notepad.app";
+
+/// Rows that one notch of the mouse wheel scrolls.
+const WHEEL_ROWS: isize = 3;
+/// How long the prompt waits for a program to write something before it
+/// looks at the keyboard again, in milliseconds.
+const PROGRAM_WAIT_MS: u64 = 50;
+
+// The items of the menu that a right click shows.
+const MENU_COPY: u16 = 1;
+const MENU_PASTE: u16 = 2;
+const MENU_SELECT_ALL: u16 = 3;
+
+/// Test builds of the system only: copies what happens in the terminal to
+/// the serial port, so that the automated tests can follow it without
+/// reading the screen. Every line starts with a marker:
+///
+/// * `shell| ` — a line of output,
+/// * `shell? ` — the prompt is shown and the program waits for a command,
+/// * `shell! ` — the command line that was entered,
+/// * `shell# ` — something else that happened, such as text being copied.
+struct Mirror {
+    /// Whether the system takes such lines at all.
+    on: bool,
+    /// Output that has not been ended by a line break yet.
+    line: String,
+}
+
+impl Mirror {
+    fn new() -> Self {
+        Self {
+            on: env::is_test(),
+            line: String::new(),
+        }
+    }
+
+    fn output(&mut self, text: &str) {
+        if !self.on {
+            return;
+        }
+        for ch in text.chars() {
+            if ch == '\n' {
+                io::test_line(&format!("shell| {}", self.line));
+                self.line.clear();
+            } else if !ch.is_control() {
+                self.line.push(ch);
+            }
+        }
+    }
+
+    fn prompt(&mut self, prompt: &str) {
+        if self.on {
+            io::test_line(&format!("shell? {prompt}"));
+        }
+    }
+
+    fn entered(&mut self, line: &str) {
+        if self.on {
+            io::test_line(&format!("shell! {line}"));
+        }
+    }
+
+    fn copied(&mut self, text: &str) {
+        if self.on {
+            let shown: String = text.chars().map(|ch| if ch == '\n' { '|' } else { ch }).collect();
+            io::test_line(&format!("shell# copied: {shown}"));
+        }
+    }
+}
+
+/// One running command prompt: what the shell sees of the system.
+struct Session {
+    terminal: Terminal,
+    mirror: Mirror,
+    /// The left mouse button is held and draws a selection.
+    selecting: bool,
+    /// The program that was started at the prompt and is not over yet.
+    program: Option<Child>,
+}
+
+/// The words of the registry for a call that the system refused.
+fn registry_words(error: Error) -> String {
+    match error {
+        Error::BranchFull => format!("{}", duffos_registry::Error::BranchFull),
+        Error::NotAllowed => format!("{}", duffos_registry::Error::NotAllowed),
+        other => String::from(other.message()),
+    }
+}
+
+/// Whether the registry itself refused: the key or the value is wrong, or
+/// there is no room. Every other error is one of the disk, and says that
+/// the change was made and could not be written down.
+fn registry_refused(error: Error) -> bool {
+    matches!(
+        error,
+        Error::BadKey | Error::BadValue | Error::BranchFull | Error::NotAllowed | Error::BadText | Error::BadArgument
+    )
+}
+
+impl Env for Session {
+    fn print(&mut self, text: &str) {
+        self.terminal.write(text);
+        self.terminal.render_if_due();
+        self.mirror.output(text);
+    }
+
+    fn clear_screen(&mut self) {
+        self.terminal.clear();
+    }
+
+    fn interrupted(&mut self) -> bool {
+        // Commands ask this regularly while they work, which makes it the
+        // place to keep the window up to date.
+        self.terminal.render_if_due();
+        self.terminal.window().take_interrupt()
+    }
+
+    fn kernel_log(&mut self) -> String {
+        system::log().unwrap_or_else(|error| format!("The log of the kernel cannot be read: {}\n", error.message()))
+    }
+
+    fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
+        fs::list(path)
+    }
+
+    fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {
+        fs::metadata(path)
+    }
+
+    fn read_at(&mut self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, FsError> {
+        fs::read_at(path, offset, buffer)
+    }
+
+    fn write(&mut self, path: &str, data: &[u8], mode: WriteMode) -> Result<(), FsError> {
+        fs::write(path, data, mode)
+    }
+
+    fn create_dir(&mut self, path: &str) -> Result<(), FsError> {
+        fs::create_dir(path)
+    }
+
+    fn remove(&mut self, path: &str) -> Result<(), FsError> {
+        fs::remove(path)
+    }
+
+    fn open_notepad(&mut self, path: Option<&str>) -> Result<(), String> {
+        let arguments: Vec<&str> = path.into_iter().collect();
+        process::spawn_detached(NOTEPAD, &arguments)
+            .map(|_| ())
+            .map_err(process::describe)
+    }
+
+    fn start_program(&mut self, path: &str, arguments: &[String], folder: &str) -> Result<(), String> {
+        // A program starts in the folder of the one that starts it, and
+        // that is to be the folder the prompt shows. If that folder is
+        // gone, the program starts where the last one did.
+        let _ = env::set_folder(folder);
+        let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+        // Everything typed so far was meant for the prompt; Ctrl+C from
+        // here on is meant for the program.
+        let child = process::spawn(path, &arguments, true).map_err(process::describe)?;
+        self.program = Some(child);
+        Ok(())
+    }
+
+    fn read_program(&mut self, buffer: &mut [u8]) -> ProgramRead {
+        let Some(child) = &self.program else {
+            return ProgramRead::Ended(ProgramEnd::Killed);
+        };
+        match child.read_output(buffer, PROGRAM_WAIT_MS) {
+            Ok(Some(0)) => {
+                // A program that writes nothing leaves the window as it is.
+                self.terminal.render_if_due();
+                ProgramRead::Nothing
+            }
+            Ok(Some(count)) => ProgramRead::Bytes(count),
+            // It is over, and everything it wrote has been read. The
+            // answer to the wait comes when the memory of the program is
+            // back: what is typed next finds the system as it was before.
+            Ok(None) | Err(_) => ProgramRead::Ended(match self.program.take().map(Child::wait) {
+                Some(Ok(Exit::Exited(code))) => ProgramEnd::Exited(code),
+                Some(Ok(Exit::Faulted(reason))) => ProgramEnd::Faulted(reason),
+                _ => ProgramEnd::Killed,
+            }),
+        }
+    }
+
+    fn end_program(&mut self) {
+        if let Some(child) = &self.program {
+            let _ = child.kill();
+        }
+    }
+
+    fn registry_list(&mut self, key: &str) -> Result<Vec<(String, String)>, String> {
+        key::normalize_prefix(key).map_err(|error| format!("{error}"))?;
+        let entries = registry::list(key).map_err(registry_words)?;
+        Ok(entries.into_iter().map(|(key, value)| (key, format!("{value}"))).collect())
+    }
+
+    fn registry_set(&mut self, key: &str, value: &str) -> Result<(), String> {
+        // What is wrong with the key or the value is said in the words of
+        // the registry, which a code from the system does not carry.
+        let value = Value::parse(value).map_err(|error| format!("{error}"))?;
+        let whole = key::normalize(key).map_err(|error| format!("{error}"))?;
+        key::place(&whole).map_err(|error| format!("{error}"))?;
+        value.check().map_err(|error| format!("{error}"))?;
+        // The prompt is the system's own: it may change every key.
+        match registry::write(key, &value) {
+            Ok(_) => Ok(()),
+            Err(error) if registry_refused(error) => Err(registry_words(error)),
+            Err(error) => Err(format!(
+                "it is in use, but could not be written to the disk ({})",
+                fs::error(error)
+            )),
+        }
+    }
+
+    fn registry_remove(&mut self, key: &str) -> Result<bool, String> {
+        let whole = key::normalize(key).map_err(|error| format!("{error}"))?;
+        key::place(&whole).map_err(|error| format!("{error}"))?;
+        match registry::remove(key) {
+            Ok(removed) => Ok(removed),
+            Err(error) if registry_refused(error) => Err(registry_words(error)),
+            Err(error) => Err(format!(
+                "it is gone, but that could not be written to the disk ({})",
+                fs::error(error)
+            )),
+        }
+    }
+}
+
+/// What the user did at the prompt, as far as the line editor is not the
+/// one to deal with it.
+enum Typed {
+    /// A key for the line editor.
+    Key(KeyEvent),
+    /// Text from the clipboard for the line.
+    Paste(String),
+    /// Nothing for the line.
+    Nothing,
+    /// The program has to end.
+    End,
+}
+
+impl Session {
+    /// Shows the prompt and lets the user type a command line. Returns
+    /// `None` if the program was told to end instead.
+    fn read_line(&mut self, editor: &mut LineEditor, prompt: &str) -> Option<String> {
+        self.terminal.write(prompt);
+        self.terminal.set_input(&editor.text(), editor.cursor());
+        self.mirror.prompt(prompt);
+        loop {
+            self.terminal.render();
+            let event = self.terminal.window().next_event();
+            let edit = match self.at_the_prompt(event) {
+                Typed::End => {
+                    self.terminal.end_input();
+                    return None;
+                }
+                Typed::Nothing => continue,
+                Typed::Paste(text) => editor.insert(&text),
+                Typed::Key(key) => editor.handle(&key),
+            };
+            match edit {
+                Edit::Nothing => {}
+                Edit::Changed => self.terminal.set_input(&editor.text(), editor.cursor()),
+                Edit::Submitted(line) => {
+                    self.terminal.end_input();
+                    self.mirror.entered(&line);
+                    return Some(line);
+                }
+                Edit::Cancelled(text) => {
+                    let shown = format!("{text}^C");
+                    self.terminal.set_input(&shown, shown.chars().count());
+                    self.terminal.end_input();
+                    self.mirror.entered("^C");
+                    return Some(String::new());
+                }
+            }
+        }
+    }
+
+    /// Deals with something that happened to the window while the prompt
+    /// is shown: scrolling, selecting text with the mouse, the menu of the
+    /// right mouse button, copying and pasting.
+    fn at_the_prompt(&mut self, event: WindowEvent) -> Typed {
+        match event {
+            WindowEvent::Close | WindowEvent::CloseRequest => return Typed::End,
+            WindowEvent::Wheel { delta, .. } => {
+                // The wheel counts towards the end of the text, the
+                // terminal counts back from it.
+                self.terminal.scroll_by((delta as isize).saturating_mul(-WHEEL_ROWS));
+            }
+            WindowEvent::MouseDown {
+                x,
+                y,
+                button: MouseButton::Left,
+                clicks,
+                modifiers,
+            } => {
+                self.selecting = true;
+                self.terminal.press(x, y, clicks, modifiers.shift);
+            }
+            WindowEvent::MouseMove { x, y } if self.selecting => self.terminal.drag(x, y),
+            WindowEvent::MouseUp {
+                button: MouseButton::Left,
+                ..
+            } => self.selecting = false,
+            WindowEvent::MouseDown {
+                x,
+                y,
+                button: MouseButton::Right,
+                ..
+            } => {
+                let items = alloc::vec![
+                    MenuItem::new(MENU_COPY, "Copy")
+                        .shortcut("Ctrl+C")
+                        .enabled(self.terminal.has_selection()),
+                    MenuItem::new(MENU_PASTE, "Paste")
+                        .shortcut("Ctrl+V")
+                        .enabled(clipboard::has_text()),
+                    MenuItem::separator(),
+                    MenuItem::new(MENU_SELECT_ALL, "Select all"),
+                ];
+                self.terminal.window().popup_menu(x, y, items);
+            }
+            WindowEvent::Menu(Some(MENU_COPY)) => self.copy_selection(),
+            WindowEvent::Menu(Some(MENU_PASTE)) => return self.paste(),
+            WindowEvent::Menu(Some(MENU_SELECT_ALL)) => self.terminal.select_all(),
+            WindowEvent::Key(key) if key.pressed => {
+                let letter = |letter: char| key.modifiers.ctrl && !key.modifiers.alt && key.key == Key::Character(letter);
+                match key.key {
+                    Key::PageUp => self.terminal.scroll_pages(1),
+                    Key::PageDown => self.terminal.scroll_pages(-1),
+                    // With text selected, Ctrl+C copies it; without, it
+                    // throws the typed line away, as it always did.
+                    _ if letter('c') && (self.terminal.has_selection() || key.modifiers.shift) => {
+                        self.copy_selection();
+                    }
+                    _ if letter('v') => return self.paste(),
+                    _ => {
+                        // Typing takes the selection away.
+                        if key.character.is_some() || key.key == Key::Enter {
+                            self.terminal.clear_selection();
+                        }
+                        return Typed::Key(key);
+                    }
+                }
+            }
+            _ => {}
+        }
+        Typed::Nothing
+    }
+
+    /// Puts the selected text on the clipboard.
+    fn copy_selection(&mut self) {
+        if let Some(text) = self.terminal.selected_text()
+            && clipboard::set_text(&text)
+        {
+            self.mirror.copied(&text);
+        }
+        self.terminal.clear_selection();
+    }
+
+    /// The text of the clipboard, for the line being typed.
+    fn paste(&mut self) -> Typed {
+        self.terminal.clear_selection();
+        match clipboard::text() {
+            Some(text) => Typed::Paste(text),
+            None => Typed::Nothing,
+        }
+    }
+
+    /// After a shutdown was asked for: waits until the program is told to
+    /// end. Returns `false` if the shutdown was called off instead.
+    fn wait_for_close(&mut self) -> bool {
+        self.terminal.render();
+        loop {
+            match self.terminal.window().next_event_timeout(100) {
+                Some(WindowEvent::Close | WindowEvent::CloseRequest) => return true,
+                _ if !system::is_shutting_down() => return false,
+                _ => self.terminal.render(),
+            }
+        }
+    }
+}
+
+/// Where the program begins: runs a command prompt in its window until the
+/// window is closed or the system shuts down.
+fn main() -> i32 {
+    let Some(window) = Window::open() else {
+        println!("The Command Prompt shows itself in a window, and the system has given it none.");
+        return 1;
+    };
+    let mut session = Session {
+        terminal: Terminal::new(window),
+        mirror: Mirror::new(),
+        selecting: false,
+        program: None,
+    };
+    let mut shell = Shell::new();
+    let mut editor = LineEditor::new();
+    session.print(&format!(
+        "DuffOS {}\nType \"help\" for the list of commands.\n\n",
+        system::version()
+    ));
+
+    while let Some(line) = session.read_line(&mut editor, &shell.prompt()) {
+        if env::is_crash_test() && crash::command(&line, &mut session) {
+            continue;
+        }
+        let asked = match shell.execute(&line, &mut session) {
+            Outcome::Continue => continue,
+            Outcome::Reboot => system::restart(),
+            Outcome::Shutdown => system::power_off(),
+        };
+        if let Err(error) = asked {
+            session.print(&format!("The system did not take the request: {}.\n", error.message()));
+            continue;
+        }
+        // The rest is up to the shutdown sequence, which ends this program
+        // like every other one, unless the user calls it off because of
+        // work that is not saved.
+        if session.wait_for_close() {
+            break;
+        }
+        session.print("The shutdown was called off.\n");
+    }
+    0
+}

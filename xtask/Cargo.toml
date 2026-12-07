@@ -1,0 +1,10 @@
+[package]
+name = "xtask"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "The tools of this folder: builds the programs of DuffOS, makes their packages, starts a new one."
+
+[dependencies]
+# Makes the package of a program, the way the Installer of DuffOS reads it.
+duffos-pack = { workspace = true, features = ["std"] }

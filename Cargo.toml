@@ -1,0 +1,49 @@
+# The programs of DuffOS: a Cargo workspace of its own, next to the
+# repository of the system.
+#
+#   cargo xtask build    builds the programs (for DuffOS, not for this machine)
+#   cargo test           runs the tests of what runs on this machine
+#
+# `cargo xtask image` in the repository of the system builds what is here
+# as well and puts it on the volume.
+[workspace]
+resolver = "3"
+members = [
+    "hello", "faults", "peek", "notepad", "prompt", "explorer", "settings", "taskmgr", "installer", "clock",
+    "clock-seconds", "xtask"]
+# A program is built for DuffOS only, so a plain `cargo build` or
+# `cargo test` leaves the programs alone and covers what runs here.
+default-members = ["xtask"]
+
+[workspace.package]
+version = "0.4.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+# What every program is built against. It lives in the repository of the
+# system, because it is one half of every system call.
+duffos-sdk = { path = "../DuffOS/sdk" }
+# Crates of the system that a program of the system is made of: they are
+# tested there, on the build machine.
+duffos-shell = { path = "../DuffOS/crates/shell" }
+duffos-explorer = { path = "../DuffOS/crates/explorer" }
+duffos-registry = { path = "../DuffOS/crates/registry" }
+# What a package is: the tool of this folder makes packages with it, and
+# `faults` makes wrong ones.
+duffos-pack = { path = "../DuffOS/crates/pack" }
+
+[profile.release]
+opt-level = 2
+# A sum that overflows ends the program with words, not with a wrong number.
+overflow-checks = true
+panic = "abort"
+lto = true
+codegen-units = 1
+# The names of the functions stay in the file, for looking up the address a
+# fault names; what a debugger would want does not.
+strip = "debuginfo"
+
+[profile.dev]
+opt-level = 1
+panic = "abort"

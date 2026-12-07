@@ -1,0 +1,26 @@
+[package]
+name = "clock"
+# The program's own version: it is not part of the system, and a package
+# carries the version of its program.
+version = "1.0.0"
+edition.workspace = true
+publish.workspace = true
+description = "A DuffOS program that is not part of the system: a clock, which comes as a package and is installed by the Installer."
+
+[features]
+# The program shows the seconds too. That is what version 1.1.0 has and
+# 1.0.0 has not; the package `clock-seconds` beside this one builds the
+# same source with it, so that there are two versions to install one over
+# the other.
+seconds = []
+
+[dependencies]
+duffos-sdk = { workspace = true, features = ["gui"] }
+
+# A program runs inside DuffOS only: there is nothing in it that the test
+# runner of the build machine could start.
+[[bin]]
+name = "clock"
+path = "src/main.rs"
+test = false
+bench = false
