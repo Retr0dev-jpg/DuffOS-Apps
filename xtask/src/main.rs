@@ -152,6 +152,13 @@ fn build_programs(folder: &Path, packages: &[&str]) -> Result<PathBuf> {
     let mut command = Command::new(cargo);
     command.current_dir(folder);
     command.args(["build", "--release", "--target", TARGET]);
+    // The compiler would write the place of the system's sources on this
+    // machine into every program. It writes one name for it instead, so
+    // that the same sources make the same programs wherever they lie: the
+    // build tool of the system builds them with the same argument.
+    if let Some(hidden) = duffos_pack::host::hide_the_place(folder, TARGET) {
+        command.args(["--config", &hidden]);
+    }
     for package in packages {
         command.args(["--package", package]);
     }
@@ -162,7 +169,14 @@ fn build_programs(folder: &Path, packages: &[&str]) -> Result<PathBuf> {
     if !command.status()?.success() {
         return Err("the build of the programs failed".into());
     }
-    Ok(target_folder(folder).join(TARGET).join("release"))
+    let built = target_folder(folder).join(TARGET).join("release");
+    for package in packages {
+        let file = built.join(package);
+        if let Some(place) = fs::read(&file).ok().and_then(|bytes| duffos_pack::host::carries_the_place(&bytes, folder)) {
+            println!("Note: {} names the folder the system was built in ({place}); its size depends on that name.", file.display());
+        }
+    }
+    Ok(built)
 }
 
 /// Makes the package of a program that was built, writes it to `file` and
