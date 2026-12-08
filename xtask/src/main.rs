@@ -5,6 +5,8 @@
 //!                                      and the packages of those that go on the
 //!                                      volume as one
 //! cargo xtask pack <package> [<file>]  build one program and make its package
+//! cargo xtask release <id>-<version>   make the package that a release of this
+//!                                      name carries, and the words of its page
 //! cargo xtask new <name>               start a new program from the template
 //! cargo xtask help                     show what there is
 //! ```
@@ -54,6 +56,12 @@ COMMANDS:
                and what lies in <package>/files, as one file that the
                Installer of DuffOS installs. Without <file> it is written
                to target/packages/<id>-<version>.duff
+    release <id>-<version>
+               Build the programs and make the package of the one that says
+               this id and this version of itself, as a release of that name
+               carries it (target/packages/<id>-<version>.duff), with the
+               words for the page of the release beside it (...-<version>.md,
+               the title on the first line)
     new <name>
                Start a new program from the template: a folder <name> with
                a Cargo.toml and a src/main.rs that opens a window, its name
@@ -181,7 +189,7 @@ fn build_programs(folder: &Path, packages: &[&str]) -> Result<PathBuf> {
 
 /// Makes the package of a program that was built, writes it to `file` and
 /// says what it holds.
-fn write_package(folder: &Path, built: &Path, package: &str, file: &Path) -> Result<()> {
+fn write_package(folder: &Path, built: &Path, package: &str, file: &Path) -> Result<duffos_pack::host::Made> {
     let made = duffos_pack::host::pack(&built.join(package), Some(&folder.join(package).join(PACKED_FOLDER)))?;
     if let Some(parent) = file.parent() {
         fs::create_dir_all(parent).map_err(|error| format!("cannot make {}: {error}", parent.display()))?;
@@ -196,7 +204,7 @@ fn write_package(folder: &Path, built: &Path, package: &str, file: &Path) -> Res
         made.description.id,
         made.files.join(", ")
     );
-    Ok(())
+    Ok(made)
 }
 
 /// Builds every program of the list and says where each of them is.
@@ -243,7 +251,108 @@ fn pack(package: &str, file: Option<&str>) -> Result<()> {
             target_folder(&folder).join(PACKAGES_FOLDER).join(name)
         }
     };
-    write_package(&folder, &built, package, &file)
+    write_package(&folder, &built, package, &file)?;
+    Ok(())
+}
+
+// --- The release of a program -----------------------------------------------------
+
+/// The page of the system, for the words of a release.
+const SYSTEM_PAGE: &str = "https://github.com/Retr0dev-jpg/DuffOS";
+
+/// What a release of this program is called: its id and its version. The
+/// tag, the release and the package all carry this name.
+fn release_name(description: &duffos_pack::Description) -> String {
+    format!("{}-{}", description.id, description.version)
+}
+
+/// The version a `Cargo.toml` names in its section `[<section>]`: what
+/// stands between the quotes of the line `version = "..."` there. A
+/// package that takes the version of its workspace has no such line.
+fn version_in(manifest: &str, section: &str) -> Option<String> {
+    let heading = format!("[{section}]");
+    let mut inside = false;
+    for line in manifest.lines().map(str::trim) {
+        if line.starts_with('[') {
+            inside = line == heading;
+            continue;
+        }
+        let value = line.strip_prefix("version").map(str::trim_start).and_then(|rest| rest.strip_prefix('='));
+        if let Some(value) = value.filter(|_| inside) {
+            return Some(value.trim().trim_matches('"').to_string());
+        }
+    }
+    None
+}
+
+/// The version of the system the programs are built against: the one the
+/// `Cargo.toml` in its folder names, next to this folder.
+fn system_version(folder: &Path) -> Result<String> {
+    let manifest = folder.parent().unwrap_or(folder).join(duffos_pack::host::SYSTEM_FOLDER).join("Cargo.toml");
+    let text = fs::read_to_string(&manifest).map_err(|error| format!("cannot read {}: {error}", manifest.display()))?;
+    version_in(&text, "workspace.package").ok_or_else(|| format!("{} names no version", manifest.display()).into())
+}
+
+/// What the page of a release says: its title on the first line, and
+/// after an empty line the rest. `file` is the name of the package; its
+/// checksum is the file whoever publishes the release puts beside it.
+fn notes(made: &duffos_pack::host::Made, file: &str, system: &str) -> String {
+    let description = &made.description;
+    let title = format!("{} {}", description.name, description.version);
+    let mut what = format!("{title}, a program for [DuffOS]({SYSTEM_PAGE}).");
+    if !description.about.is_empty() {
+        what.push(' ');
+        what.push_str(&description.about);
+    }
+    let holds = made.files.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
+    let table = format!(
+        "| File | What it is |\n|---|---|\n\
+         | `{file}` | The package, {} KiB: {holds}. The Installer of DuffOS installs the program from it. |\n\
+         | `{file}.sha256` | Its SHA-256 checksum: `sha256sum --check {file}.sha256` |",
+        made.bytes.len().div_ceil(1024)
+    );
+    let made_for = format!("Made for DuffOS {system}: the program was built against the SDK of that version.");
+    let reaches = "DuffOS has no network: a package gets to a machine as a file on the volume of the system, where a \
+                   double click on it in the File Explorer starts the Installer. The README of this repository says \
+                   how a file gets there. A package is not signed: its sums show that it arrived as it was made, not \
+                   who made it.";
+    [title.as_str(), what.as_str(), table.as_str(), made_for.as_str(), reaches].join("\n\n") + "\n"
+}
+
+/// Builds every program of the list and makes the package of the one that
+/// says this id and this version of itself, with the words for the page of
+/// its release beside it.
+fn release(name: &str) -> Result<()> {
+    let folder = folder();
+    let listed = parse_list(&fs::read_to_string(folder.join(LIST_FILE))?)?;
+    let packages: Vec<&str> = listed.iter().map(|program| program.package.as_str()).collect();
+    let system = system_version(&folder)?;
+    let built = build_programs(&folder, &packages)?;
+    let mut others: Vec<String> = Vec::new();
+    for package in packages {
+        let code = fs::read(built.join(package))?;
+        // A program without a window has no package.
+        let Ok(description) = duffos_pack::host::describe(&code) else {
+            continue;
+        };
+        if release_name(&description) != name {
+            others.push(release_name(&description));
+            continue;
+        }
+        let packed = target_folder(&folder).join(PACKAGES_FOLDER);
+        let file = format!("{name}.{}", duffos_pack::ENDING);
+        let made = write_package(&folder, &built, package, &packed.join(&file))?;
+        let words = packed.join(format!("{name}.md"));
+        fs::write(&words, notes(&made, &file, &system)).map_err(|error| format!("cannot write {}: {error}", words.display()))?;
+        println!("{}: what the page of the release says, its title first", words.display());
+        return Ok(());
+    }
+    Err(format!(
+        "no program of this folder is {name:?}. A release is called by the id and the version of its program; \
+         the programs that can be packed are {}",
+        others.join(", ")
+    )
+    .into())
 }
 
 // --- A new program ----------------------------------------------------------------
@@ -408,8 +517,9 @@ fn run() -> Result<()> {
         ["build"] => build()?,
         ["pack", package] => pack(package, None)?,
         ["pack", package, file] => pack(package, Some(file))?,
+        ["release", name] => release(name)?,
         ["new", id] => new(id)?,
-        ["pack" | "new", ..] => return Err("see `cargo xtask help` for what this command takes".into()),
+        ["pack" | "release" | "new", ..] => return Err("see `cargo xtask help` for what this command takes".into()),
         [other, ..] => return Err(format!("unknown command or too many words: {other:?} (see `cargo xtask help`)").into()),
     }
     Ok(())
@@ -475,6 +585,95 @@ mod tests {
         assert!(!listed.is_empty());
         for program in listed {
             assert!(folder().join(&program.package).join("Cargo.toml").is_file(), "{}", program.package);
+        }
+    }
+
+    #[test]
+    fn a_release_is_called_by_the_id_and_the_version_of_its_program() {
+        let description = duffos_pack::Description {
+            id: "clock".into(),
+            name: "Clock".into(),
+            version: "1.1.0".into(),
+            program: "clock.app".into(),
+            about: "Shows the time and the date.".into(),
+        };
+        assert_eq!(release_name(&description), "clock-1.1.0");
+
+        let mut made = duffos_pack::host::Made {
+            description,
+            files: vec!["clock.app".into(), "readme.txt".into()],
+            bytes: vec![0; 2049],
+        };
+        let words = notes(&made, "clock-1.1.0.duff", "0.4.0");
+        let mut lines = words.lines();
+        assert_eq!(lines.next(), Some("Clock 1.1.0"));
+        assert_eq!(lines.next(), Some(""));
+        assert_eq!(
+            lines.next(),
+            Some("Clock 1.1.0, a program for [DuffOS](https://github.com/Retr0dev-jpg/DuffOS). Shows the time and the date.")
+        );
+        assert!(words.contains("| `clock-1.1.0.duff` | The package, 3 KiB: `clock.app`, `readme.txt`. The Installer"), "{words}");
+        assert!(words.contains("`sha256sum --check clock-1.1.0.duff.sha256`"), "{words}");
+        assert!(words.contains("Made for DuffOS 0.4.0:"), "{words}");
+        assert!(words.ends_with("not who made it.\n"), "{words}");
+
+        // A program that says nothing about itself gets no empty sentence.
+        made.description.about.clear();
+        let words = notes(&made, "clock-1.1.0.duff", "0.4.0");
+        assert!(words.contains("(https://github.com/Retr0dev-jpg/DuffOS).\n\n| File |"), "{words}");
+    }
+
+    #[test]
+    fn a_version_is_read_from_the_section_that_names_it() {
+        let manifest = "[package]\nname = \"clock\"\n# Its own.\nversion = \"1.0.0\"\n\n[dependencies]\nversion = \"9\"\n";
+        assert_eq!(version_in(manifest, "package").as_deref(), Some("1.0.0"));
+        assert_eq!(version_in(manifest, "dependencies").as_deref(), Some("9"));
+        assert_eq!(version_in(manifest, "workspace.package"), None);
+        assert_eq!(version_in("[package]\nversion.workspace = true\n", "package"), None);
+        let workspace = "[workspace]\nmembers = []\n\n[workspace.package]\nversion = \"0.4.0\"\nedition = \"2024\"\n";
+        assert_eq!(version_in(workspace, "workspace.package").as_deref(), Some("0.4.0"));
+        // The system these programs are built against names one.
+        assert!(system_version(&folder()).is_ok_and(|version| !version.is_empty()));
+    }
+
+    /// The version of a package of this folder: its own, or the one of the
+    /// workspace, which it takes if it names none.
+    fn version_of(package: &str) -> String {
+        let own = fs::read_to_string(folder().join(package).join("Cargo.toml")).unwrap();
+        version_in(&own, "package")
+            .or_else(|| version_in(&fs::read_to_string(folder().join("Cargo.toml")).unwrap(), "workspace.package"))
+            .unwrap()
+    }
+
+    #[test]
+    fn the_readme_says_the_version_of_every_program() {
+        // The rows of the table of the programs: "| Clock | 1.0.0 | `clock/` | ... |".
+        let readme = fs::read_to_string(folder().join("README.md")).unwrap();
+        let mut rows: Vec<(String, String)> = Vec::new();
+        for line in readme.lines() {
+            let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+            if let [_, _, version, place, ..] = cells.as_slice()
+                && let Some(package) = place.strip_prefix('`').and_then(|rest| rest.strip_suffix("/`"))
+            {
+                rows.push((package.to_string(), (*version).to_string()));
+            }
+        }
+        let listed = parse_list(&fs::read_to_string(folder().join(LIST_FILE)).unwrap()).unwrap();
+        for program in &listed {
+            let version = version_of(&program.package);
+            let said = rows.iter().find(|(package, _)| *package == program.package).map(|(_, version)| version.as_str());
+            assert_eq!(
+                said,
+                Some(version.as_str()),
+                "README.md: the table of the programs wants a row for `{}/` with its version, {version}",
+                program.package
+            );
+        }
+        for (package, _) in &rows {
+            assert!(
+                listed.iter().any(|program| program.package == *package),
+                "README.md: the table of the programs has a row for `{package}/`, which {LIST_FILE} does not list"
+            );
         }
     }
 

@@ -18,10 +18,13 @@ git clone https://github.com/Retr0dev-jpg/DuffOS.git
 git clone https://github.com/Retr0dev-jpg/DuffOS-Apps.git "DuffOS Apps"
 ```
 
-They belong together commit by commit: a version of the system carries
-the same tag here (`v0.4.0` in both), and the CI of the system builds a
+They belong together commit by commit. The CI of the system builds a
 branch with the branch of the same name here, or with `main` where there
-is none.
+is none; a version of the system names the commit of the programs it is
+made with in a file of its own (`scripts/apps-commit.txt` there). So this
+repository carries no tags of the system: what is tagged and released
+here are single programs, each with a version of its own
+([Releases](#releases)).
 
 | Folder | What it is |
 |---|---|
@@ -35,6 +38,29 @@ is none.
 | `xtask/` | The tool of this folder (`cargo xtask ...`). |
 | `programs.txt` | The list of the programs, and where each goes on the volume of DuffOS. |
 | `.cargo/config.toml` | How a program is compiled and linked. |
+
+## The programs and their versions
+
+| Program | Version | Folder | Where it is |
+|---|---|---|---|
+| Notepad | 0.4.0 | `notepad/` | Part of the system: `/System/Apps/notepad.app` |
+| File Explorer | 0.4.0 | `explorer/` | Part of the system: `/System/Apps/explorer.app` |
+| Command Prompt | 0.4.0 | `prompt/` | Part of the system: `/System/Apps/prompt.app` |
+| Settings | 0.4.0 | `settings/` | Part of the system: `/System/Apps/settings.app` |
+| Task Manager | 0.4.0 | `taskmgr/` | Part of the system: `/System/Apps/taskmgr.app` |
+| Installer | 0.4.0 | `installer/` | Part of the system: `/System/Apps/installer.app` |
+| Clock | 1.0.0 | `clock/` | The package [`clock-1.0.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-1.0.0); the image of the system carries it in `/samples` |
+| Clock | 1.1.0 | `clock-seconds/` | The package [`clock-1.1.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-1.1.0); the image of the system carries it in `/samples` |
+| Peek | 0.4.0 | `peek/` | The package [`peek-0.4.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/peek-0.4.0); in the image of the system as `/samples/peek.app` |
+| Hello | 0.4.0 | `hello/` | In the image of the system as `/samples/hello.app`. It has no window, so there is no package of it |
+| Faults | 0.4.0 | `faults/` | In the image of the system as `/samples/faults.app`. It has no window, so there is no package of it |
+
+The six programs of the system, Peek, Hello and Faults carry the version
+of the system they belong to, which is the version of this workspace
+(`[workspace.package]` in `Cargo.toml`). Clock has a version of its own,
+in the `Cargo.toml` of its folder. `cargo test` holds this table against
+those files and against `programs.txt`: a version that is raised and a
+program that is added each want their row here.
 
 ## Building
 
@@ -258,6 +284,54 @@ to a machine as a file on that volume.
 
 On a live system (the ISO image) the volume is kept in memory: what is
 installed there is gone when the machine is switched off.
+
+## Releases
+
+What is released here are single programs. A
+[release](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases) is one program in one version, and the file to download
+is its package. The release, its tag and the package are called by the id
+and the version of the program, as the program says them of itself:
+`clock-1.1.0`, `clock-1.1.0.duff`.
+
+There is a release of every program that has a window and is not part of
+the system: Clock, in both versions, and Peek. There is none of the six
+programs of the system: they come with the system, in every image of it,
+and the Installer refuses a package whose program has the id of one of
+them. Hello and Faults have no window, and a program without one cannot
+be packed.
+
+A package from that page has not been installed on a machine yet. The
+installations that were tried began with a package the image carried,
+built on the same machine; and of the packages, only Clock's were
+installed at all (see "How a package reaches a machine" above).
+
+To release a program: set its version in the `Cargo.toml` of its folder
+and in the table of the versions above, commit, push, and then tag the
+commit and push the tag.
+
+```
+git tag clock-1.1.0
+git push origin clock-1.1.0
+```
+
+`.github/workflows/release.yml` then fetches the system next to the
+tagged commit, in the version the workflow names (`SYSTEM`, a tag of the
+repository of the system: the programs are built against its SDK), runs
+the tests and the lints of the tool, and runs
+
+```
+cargo xtask release clock-1.1.0
+```
+
+which builds the programs, makes the package of the one that says this id
+and this version of itself, and stops if none does. The package is
+published with its SHA-256 checksum, and with a few words that the tool
+writes from the note of the program.
+
+The same workflow can be started by hand with the name of a release (on
+GitHub: Actions, "Release of a program", "Run workflow"). It then builds
+the package and keeps it with the run, and publishes nothing: a way to
+see what a tag would publish.
 
 ## How a program is linked
 
