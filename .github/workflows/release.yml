@@ -1,0 +1,142 @@
+# Publishes the release of one program when its tag is pushed.
+#
+#     git tag clock-1.1.0 && git push origin clock-1.1.0
+#
+# A tag here is the id and the version of a program, as the program says
+# them of itself: there are no tags of the system in this repository. The
+# package is built from the tagged commit, against the version of the
+# system named below, and published with its checksum.
+#
+# Started by hand with the name of a release, the workflow builds the
+# package and keeps it with the run. It publishes nothing then.
+name: Release of a program
+
+on:
+  push:
+    tags: ["*-[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "The release to try: the id and the version of a program, as in clock-1.1.0"
+        required: true
+        type: string
+      system:
+        description: "The tag, branch or commit of the system to build against (empty: the version the workflow names)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # The Rust version of the CI of the system, which builds these programs
+  # for every image.
+  RUSTUP_TOOLCHAIN: "1.98.1"
+  # The version of the system the packages are made for: a tag of the
+  # repository DuffOS. The programs are built against its SDK. It is moved
+  # on when a new version of the system is out and the programs here have
+  # followed it.
+  SYSTEM: v0.4.0
+  RELEASE: ${{ inputs.release || github.ref_name }}
+
+jobs:
+  package:
+    name: Build the package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Look at the name of the release
+        run: |
+          case "$RELEASE" in
+              "" | *[!a-z0-9.-]* | [!a-z]*)
+                  echo "::error::\"$RELEASE\" cannot be the name of a release: that is the id of a program, a hyphen and its version, as in clock-1.1.0."
+                  exit 1
+                  ;;
+          esac
+
+      # The two repositories lie side by side, under the names each looks
+      # for the other by.
+      - name: Fetch the programs
+        uses: actions/checkout@v7
+        with:
+          path: DuffOS Apps
+
+      - name: Fetch the system
+        uses: actions/checkout@v7
+        with:
+          repository: Retr0dev-jpg/DuffOS
+          ref: ${{ inputs.system || env.SYSTEM }}
+          path: DuffOS
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy --target x86_64-unknown-none
+          rustc --version
+          cargo --version
+
+      - name: Tests and lints of the tool
+        working-directory: DuffOS Apps
+        run: |
+          cargo test
+          cargo clippy --package xtask --all-targets -- -D warnings
+
+      - name: Build the package
+        working-directory: DuffOS Apps
+        run: |
+          echo "The system is $(git -C ../DuffOS log -1 --format='%H (%s)')"
+          cargo xtask release "$RELEASE"
+          cd target/packages
+          sha256sum "$RELEASE.duff" > "$RELEASE.duff.sha256"
+          cat "$RELEASE.duff.sha256"
+          ls -l
+          echo "--- $RELEASE.md"
+          cat "$RELEASE.md"
+
+      - name: Keep the package
+        uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: |
+            DuffOS Apps/target/packages/${{ env.RELEASE }}.duff
+            DuffOS Apps/target/packages/${{ env.RELEASE }}.duff.sha256
+            DuffOS Apps/target/packages/${{ env.RELEASE }}.md
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish
+    # A tag publishes; a start by hand only tries.
+    if: github.event_name == 'push'
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Fetch the package that was built
+        uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: release
+
+      - name: Check it
+        run: |
+          cd release
+          ls -l
+          sha256sum --check "$RELEASE.duff.sha256"
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # The words of the page: the title on the first line, the rest
+          # after an empty one.
+          title=$(head -n 1 "release/$RELEASE.md")
+          tail -n +3 "release/$RELEASE.md" > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+              --title "$title" --notes-file "$RUNNER_TEMP/notes.md" \
+              "release/$RELEASE.duff" \
+              "release/$RELEASE.duff.sha256"
