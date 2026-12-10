@@ -1,0 +1,678 @@
+//! What is done with the files and folders that are chosen.
+//!
+//! The File Explorer chooses in a list and the Desktop among icons, but
+//! what Cut, Copy, Paste, Delete and Properties then do is the same, and
+//! so are the questions before and the words after: the words are those
+//! of `duffos_explorer::several`, the work is here. The program that asks
+//! shows the question where it can (the File Explorer over its window, the
+//! Desktop through Message) and says the result where it has room.
+//!
+//! Deleting puts a thing into the Recycle Bin (`duffos_desk::bin`), from
+//! where it can be brought back; what the bin does not take, and what is
+//! deleted with Shift held, is deleted for good after a question.
+
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use duffos_desk::bin::{self, Thing, Trouble};
+use duffos_desk::shortcut::{self, Shortcut};
+use duffos_desk::standard;
+use duffos_explorer::drop::{self, Dropping};
+use duffos_explorer::ops::{self, Halt, Measure};
+use duffos_explorer::several::{self, Words};
+use duffos_explorer::{Files, Place, names, words};
+use duffos_sdk::clipboard;
+use duffos_sdk::drag::Effect;
+use duffos_sdk::files::{FsError, Metadata, path};
+use duffos_sdk::gui::widgets;
+use duffos_sdk::programs::{self, Content};
+
+use crate::{Kinds, Refusal, kinds};
+
+/// More things than this are not opened at once: every one of them may be
+/// a program that starts.
+pub const MAX_OPENED: usize = 8;
+
+/// The folders on the way to a folder, from the top: the names the user
+/// reads, not the path.
+pub fn way_to(folder: &str) -> Vec<&str> {
+    let mut way = alloc::vec![Place::Computer.label()];
+    way.extend(path::components(folder));
+    way
+}
+
+/// The names of entries, for the words about them.
+pub fn names_of(entries: &[Metadata]) -> Vec<&str> {
+    entries.iter().map(|entry| entry.name.as_str()).collect()
+}
+
+/// The full paths of entries of a folder.
+pub fn paths_of(folder: &str, entries: &[Metadata]) -> Vec<String> {
+    entries.iter().map(|entry| path::join(folder, &entry.name)).collect()
+}
+
+/// What the things hold together: the files among them counted as files,
+/// and what is in the folders among them. What cannot be measured counts
+/// as nothing.
+pub fn measure(files: &mut dyn Files, folder: &str, entries: &[Metadata]) -> Measure {
+    let mut all = Measure::default();
+    for entry in entries {
+        if let Ok(one) = ops::measure(files, &path::join(folder, &entry.name)) {
+            all.bytes += one.bytes;
+            all.files += one.files;
+            all.folders += one.folders;
+        }
+    }
+    all
+}
+
+// --- Deleting ------------------------------------------------------------------
+
+/// The question before the things are deleted for good.
+pub fn delete_question(files: &mut dyn Files, folder: &str, entries: &[Metadata]) -> Words {
+    let things: Vec<(&str, bool)> = entries.iter().map(|entry| (entry.name.as_str(), entry.is_dir)).collect();
+    several::delete_question(&things, measure(files, folder, entries))
+}
+
+/// How deleting went.
+pub struct Deleted {
+    /// The paths of what is gone.
+    pub gone: Vec<String>,
+    /// The name of the thing that stopped it, and why; `None` if all of
+    /// it is gone. The things behind that one were left alone.
+    pub halt: Option<(String, Halt)>,
+}
+
+impl Deleted {
+    /// What the status line says about it; empty if nothing is gone.
+    pub fn said(&self) -> String {
+        if self.gone.is_empty() {
+            return String::new();
+        }
+        let names: Vec<&str> = self.gone.iter().map(|target| path::file_name(target).unwrap_or(target)).collect();
+        several::deleted(&names)
+    }
+
+    /// What has to be told when not everything is gone. Nothing, if the
+    /// user stopped it.
+    pub fn failure(&self) -> Option<Words> {
+        match &self.halt {
+            Some((name, Halt::Error(error))) => Some(several::not_deleted(name, widgets::explain(*error))),
+            _ => None,
+        }
+    }
+}
+
+/// Deletes the things at these paths for good, one after the other, with
+/// everything the folders among them hold.
+pub fn delete(files: &mut dyn Files, targets: &[String], go_on: &mut dyn FnMut() -> bool) -> Deleted {
+    let mut deleted = Deleted {
+        gone: Vec::new(),
+        halt: None,
+    };
+    for target in targets {
+        match ops::remove(files, target, go_on) {
+            Ok(()) => deleted.gone.push(target.clone()),
+            Err(halt) => {
+                let name = path::file_name(target).unwrap_or(target);
+                deleted.halt = Some((String::from(name), halt));
+                break;
+            }
+        }
+    }
+    deleted
+}
+
+// --- Copying and moving ----------------------------------------------------------
+
+/// Remembers the things for pasting: as copies, or to be moved. Returns
+/// what the status line says.
+pub fn copy(folder: &str, entries: &[Metadata], cut: bool) -> String {
+    clipboard::set_files(paths_of(folder, entries), cut);
+    several::copied(&names_of(entries), cut)
+}
+
+/// What became of a paste.
+pub enum Pasted {
+    /// There was nothing to paste.
+    Nothing,
+    /// The names the things have where they were pasted, and whether they
+    /// were moved there.
+    Done { names: Vec<String>, cut: bool },
+    /// The user stopped it.
+    Stopped,
+    /// It could not be done: what to tell.
+    Failed(Words),
+}
+
+/// Copies or moves the things at these paths into the folder `into`, one
+/// after the other. The first one that cannot be done ends it: what came
+/// before it is done, and the words say so.
+fn put(
+    files: &mut dyn Files,
+    sources: &[String],
+    cut: bool,
+    into: &str,
+    place: &str,
+    go_on: &mut dyn FnMut() -> bool,
+) -> Pasted {
+    if sources.is_empty() {
+        return Pasted::Nothing;
+    }
+    let done = if cut { "moved" } else { "copied" };
+    match ops::paste(files, sources, cut, into, go_on) {
+        Ok(names) => Pasted::Done { names, cut },
+        Err((_, Halt::Stopped)) => Pasted::Stopped,
+        Err((source, Halt::Error(error))) => {
+            let name = path::file_name(&source).unwrap_or(&source);
+            let mut text = match error {
+                FsError::AlreadyExists => {
+                    format!("There is already something called {name} {place}. Give one of the two another name first.")
+                }
+                FsError::NotFound => format!("{name} is not where it was any more."),
+                other => format!("{name} could not be {done} here. {}", widgets::explain(other)),
+            };
+            // The things in front of it in the row are where they were to go.
+            let before = sources.iter().position(|other| *other == source).unwrap_or(0);
+            match before {
+                0 => {}
+                1 => text.push_str(&format!(" The one thing before it was {done}.")),
+                more => text.push_str(&format!(" The {more} things before it were {done}.")),
+            }
+            let title = match (before, cut) {
+                (0, true) => "Nothing was moved",
+                (0, false) => "Nothing was copied",
+                (_, true) => "Not everything was moved",
+                (_, false) => "Not everything was copied",
+            };
+            Pasted::Failed(Words::new(title, text))
+        }
+    }
+}
+
+/// Puts what was copied or cut into the folder `into`. `place` is what
+/// the folder is called in a sentence: "in this folder", "on the desktop".
+pub fn paste(files: &mut dyn Files, into: &str, place: &str, go_on: &mut dyn FnMut() -> bool) -> Pasted {
+    let Some((sources, cut)) = clipboard::files() else {
+        return Pasted::Nothing;
+    };
+    let pasted = put(files, &sources, cut, into, place, go_on);
+    // What was cut has arrived, and is not pasted a second time.
+    if cut && matches!(pasted, Pasted::Done { .. }) && clipboard::files().is_some_and(|(now, _)| now == sources) {
+        clipboard::take();
+    }
+    pasted
+}
+
+/// Moves the things at these paths into the folder `into`: what dropping
+/// them on a folder does. The clipboard has no part in it.
+pub fn move_into(
+    files: &mut dyn Files,
+    sources: &[String],
+    into: &str,
+    place: &str,
+    go_on: &mut dyn FnMut() -> bool,
+) -> Pasted {
+    put(files, sources, true, into, place, go_on)
+}
+
+// --- Things that are dragged -----------------------------------------------------
+
+/// What letting go of the things at `sources` over the folder `into`
+/// would do: nothing, a move, or a copy if `copy` says that the key for
+/// one is held (`duffos_explorer::drop` has the rule). The Recycle Bin
+/// takes things as Delete does, whatever key is held: for it the answer is
+/// a move or nothing, and the one who asked puts them there with [`bin`].
+pub fn would_drop(sources: &[String], into: &str, copy: bool) -> Dropping {
+    drop::into_folder(sources, into, copy && !into.eq_ignore_ascii_case(bin::FOLDER))
+}
+
+/// What a window answers the system about things that are dragged over a
+/// folder of its: the effect that goes with [`would_drop`].
+pub fn effect_of(dropping: Dropping) -> Effect {
+    match dropping {
+        Dropping::Nothing => Effect::Nothing,
+        Dropping::Move => Effect::Move,
+        Dropping::Copy => Effect::Copy,
+    }
+}
+
+/// Things that were dragged are let go over the folder `into`: they are
+/// moved there, or copied, or left where they are, as [`would_drop`] says.
+/// `place` is what the folder is called in a sentence, as for [`paste`].
+/// The clipboard has no part in it. Not for the Recycle Bin: see [`bin`].
+pub fn drop_into(
+    files: &mut dyn Files,
+    sources: &[String],
+    copy: bool,
+    into: &str,
+    place: &str,
+    go_on: &mut dyn FnMut() -> bool,
+) -> Pasted {
+    match would_drop(sources, into, copy) {
+        Dropping::Nothing => Pasted::Nothing,
+        Dropping::Move => put(files, sources, true, into, place, go_on),
+        Dropping::Copy => put(files, sources, false, into, place, go_on),
+    }
+}
+
+/// Whether a program can be handed the things at these paths to open:
+/// files and no folder, and no more than [`MAX_OPENED`] of them.
+pub fn can_open_all(files: &mut dyn Files, sources: &[String]) -> bool {
+    !sources.is_empty()
+        && sources.len() <= MAX_OPENED
+        && sources.iter().all(|source| files.metadata(source).is_ok_and(|found| !found.is_dir))
+}
+
+/// The names of the things at these paths, for the words about them.
+pub fn names_in(paths: &[String]) -> Vec<&str> {
+    paths.iter().map(|path| path::file_name(path).unwrap_or(path)).collect()
+}
+
+/// Whether the clipboard holds something a paste would work with.
+pub fn can_paste() -> bool {
+    clipboard::has_files()
+}
+
+/// What "Moving..." or "Copying..." the status line says while a paste
+/// goes on.
+pub fn pasting() -> &'static str {
+    match clipboard::files() {
+        Some((_, true)) => "Moving...",
+        _ => "Copying...",
+    }
+}
+
+// --- Shortcuts -------------------------------------------------------------------
+
+/// The shortcut that leads to the thing at `target`, and what its icon is
+/// to be called. The file of a program the system knows by an id gets a
+/// shortcut that names the id, called as the program is: it goes on
+/// working when a newer version is installed. A shortcut gets one that
+/// leads where it leads. Everything else is named by its path.
+pub fn shortcut_to(target: &str) -> (String, Shortcut) {
+    let name = path::file_name(target).unwrap_or(target);
+    if let Some(known) = programs::known().into_iter().find(|known| known.file.eq_ignore_ascii_case(target)) {
+        // What the program calls itself, if a file can be called that.
+        let called = programs::about(target).ok().map(|about| about.name);
+        let label = called.filter(|label| names::check(label).is_ok()).unwrap_or_else(|| String::from(name));
+        return (label, Shortcut::to_program(&known.id));
+    }
+    if shortcut::is_named_one(name)
+        && let Ok(held) = kinds::read_shortcut(target)
+    {
+        return (String::from(shortcut::label(name)), held);
+    }
+    (String::from(name), Shortcut::to_target(target))
+}
+
+/// A shortcut that was put on the desktop.
+pub struct Made {
+    /// The name of its file in the folder of the desktop.
+    pub file: String,
+    /// What the status line says about it.
+    pub said: String,
+}
+
+/// Puts a shortcut to the thing at `target` on the desktop, under the
+/// name of the thing, or under the next free one.
+pub fn shortcut_on_desktop(files: &mut dyn Files, target: &str) -> Result<Made, Words> {
+    let (label, shortcut) = shortcut_to(target);
+    match shortcut::place(files, standard::FOLDER, &label, &shortcut) {
+        Ok(file) => {
+            let said = several::shortcut_made(&label, shortcut::label(&file));
+            Ok(Made { file, said })
+        }
+        Err(error) => Err(several::no_shortcut(&label, widgets::explain(error))),
+    }
+}
+
+/// Puts shortcuts to what was copied or cut on the desktop, one for each
+/// thing. The clipboard stays as it is: a shortcut moves nothing.
+pub fn paste_shortcuts(files: &mut dyn Files) -> Pasted {
+    let Some((sources, _)) = clipboard::files() else {
+        return Pasted::Nothing;
+    };
+    let mut names = Vec::with_capacity(sources.len());
+    for source in &sources {
+        match shortcut_on_desktop(files, source) {
+            Ok(made) => names.push(made.file),
+            Err(words) => return Pasted::Failed(words),
+        }
+    }
+    if names.is_empty() { Pasted::Nothing } else { Pasted::Done { names, cut: false } }
+}
+
+// --- Properties ------------------------------------------------------------------
+
+/// What there is to know about one file or folder: `target` is its path,
+/// `found` what the folder says about it.
+pub fn properties_of_one(
+    kinds: &mut Kinds,
+    files: &mut dyn Files,
+    target: &str,
+    found: &Metadata,
+) -> Vec<(&'static str, String)> {
+    let mut facts: Vec<(&'static str, String)> = Vec::new();
+    facts.push(("Name", found.name.clone()));
+    facts.push(("Kind", kinds.name_of(found)));
+    if !found.is_dir {
+        let shown = kinds.of(&found.name);
+        if shown.kind.content == Content::Program {
+            // What the program says about itself.
+            if let Ok(about) = programs::about(target) {
+                let version = if about.version.is_empty() { String::new() } else { format!(" {}", about.version) };
+                facts.push(("Program", format!("{}{version}", about.name)));
+            }
+        } else if shown.kind.content == Content::Shortcut {
+            facts.push(("Leads to", kinds::leads_to(target)));
+        } else if let Some(file) = shown.kind.program.as_deref().and_then(programs::file_of) {
+            let title = programs::about(&file).map_or(file, |about| about.name);
+            facts.push(("Opens with", title));
+        }
+    }
+    facts.push(("Location", way_to(path::parent(target)).join(" > ")));
+    if found.is_dir {
+        match ops::measure(files, target) {
+            Ok(measure) => {
+                facts.push(("Contains", several::contents(measure)));
+                facts.push(("Size", several::both_sizes(measure.bytes)));
+            }
+            Err(error) => facts.push(("Contains", String::from(widgets::explain(error)))),
+        }
+    } else {
+        facts.push(("Size", several::both_sizes(found.size)));
+    }
+    facts.push(("Modified", words::long_date(found.modified)));
+    facts
+}
+
+/// What there is to know about several things of one folder together:
+/// how many they are, and what they hold.
+pub fn properties_of_several(files: &mut dyn Files, folder: &str, entries: &[Metadata]) -> Vec<(&'static str, String)> {
+    let folders = entries.iter().filter(|entry| entry.is_dir).count() as u32;
+    let chosen = Measure {
+        bytes: 0,
+        files: entries.len() as u32 - folders,
+        folders,
+    };
+    let all = measure(files, folder, entries);
+    let mut facts: Vec<(&'static str, String)> = Vec::new();
+    facts.push(("Selected", format!("{} things ({})", entries.len(), several::contents(chosen).to_lowercase())));
+    facts.push(("Location", way_to(folder).join(" > ")));
+    if folders > 0 {
+        // The folders themselves, and what is in them.
+        let held = Measure {
+            folders: all.folders + folders,
+            ..all
+        };
+        facts.push(("Contains", several::contents(held)));
+    }
+    facts.push(("Size", several::both_sizes(all.bytes)));
+    facts
+}
+
+/// What there is to know about what is chosen: one thing, or several.
+pub fn properties(
+    kinds: &mut Kinds,
+    files: &mut dyn Files,
+    folder: &str,
+    entries: &[Metadata],
+) -> Vec<(&'static str, String)> {
+    match entries {
+        [one] => properties_of_one(kinds, files, &path::join(folder, &one.name), one),
+        many => properties_of_several(files, folder, many),
+    }
+}
+
+/// Whether working these properties out reads whole folders, which can
+/// take a while.
+pub fn properties_take_time(entries: &[Metadata]) -> bool {
+    entries.iter().any(|entry| entry.is_dir)
+}
+
+// --- The Recycle Bin ---------------------------------------------------------------
+
+/// Whether deleting the things at these paths puts them into the Recycle
+/// Bin. If one of them lies where the bin takes nothing from, none goes:
+/// they are deleted for good together, after the question.
+pub fn go_to_bin(targets: &[String]) -> bool {
+    !targets.is_empty() && targets.iter().all(|target| bin::takes(target))
+}
+
+/// The question about the shortcut at `target`, which was not opened
+/// because what it leads to is not there: whether it is to be deleted
+/// (the answers are [`several::NOWHERE_ANSWERS`]). `None` for any other
+/// refusal, and where the bin would not take the shortcut: then what was
+/// refused is told, and nothing is asked.
+pub fn nowhere_question(refusal: &Refusal, target: &str) -> Option<Words> {
+    (refusal.nowhere && bin::takes(target)).then(|| several::nowhere_question(&refusal.title, &refusal.text))
+}
+
+/// How putting things into the bin went.
+pub struct Binned {
+    /// The paths of what went.
+    pub gone: Vec<String>,
+    /// The paths of what did not go because the volume has no room for
+    /// what the bin writes down: the thing that found it full, and the
+    /// ones behind it.
+    pub full: Vec<String>,
+    /// The name of the thing that stopped it for another reason, and the
+    /// reason. The things behind that one were left alone.
+    pub halt: Option<(String, Trouble)>,
+}
+
+impl Binned {
+    /// What the status line says about it; empty if nothing went.
+    pub fn said(&self) -> String {
+        if self.gone.is_empty() {
+            return String::new();
+        }
+        let names: Vec<&str> = self.gone.iter().map(|target| path::file_name(target).unwrap_or(target)).collect();
+        several::binned(&names)
+    }
+
+    /// The question whether what found the volume full is to be deleted
+    /// for good; `None` if there was room.
+    pub fn full_question(&self) -> Option<Words> {
+        if self.full.is_empty() {
+            return None;
+        }
+        let names: Vec<&str> = self.full.iter().map(|target| path::file_name(target).unwrap_or(target)).collect();
+        Some(several::bin_full_question(&names))
+    }
+
+    /// What has to be told when something else went wrong.
+    pub fn failure(&self) -> Option<Words> {
+        let (name, trouble) = self.halt.as_ref()?;
+        let why = match trouble {
+            Trouble::Disk(error) => widgets::explain(*error),
+            Trouble::Never | Trouble::Taken => "What lies there does not go to the Recycle Bin.",
+        };
+        Some(several::not_binned(name, why))
+    }
+}
+
+/// Puts the things at these paths into the Recycle Bin, one after the
+/// other.
+pub fn bin(files: &mut dyn Files, targets: &[String]) -> Binned {
+    let now = duffos_sdk::files::clock();
+    let mut binned = Binned {
+        gone: Vec::new(),
+        full: Vec::new(),
+        halt: None,
+    };
+    for (index, target) in targets.iter().enumerate() {
+        match bin::put(files, target, now) {
+            Ok(_) => binned.gone.push(target.clone()),
+            Err(Trouble::Disk(FsError::NoSpace)) => {
+                binned.full = targets[index..].to_vec();
+                break;
+            }
+            Err(trouble) => {
+                let name = path::file_name(target).unwrap_or(target);
+                binned.halt = Some((String::from(name), trouble));
+                break;
+            }
+        }
+    }
+    binned
+}
+
+/// What became of bringing one thing back from the bin.
+pub enum Back {
+    /// It is back: the path it has now.
+    Done(String),
+    /// Something with its name is at its place: the question whether to
+    /// keep both. On a yes, [`restore`] is asked again with `keep_both`.
+    Taken(Words),
+    /// It could not be done: what to tell.
+    Failed(Words),
+}
+
+/// Brings one thing back from the bin to where it was.
+pub fn restore(files: &mut dyn Files, thing: &Thing, keep_both: bool) -> Back {
+    match bin::restore(files, thing, keep_both) {
+        Ok(back) => Back::Done(back),
+        Err(Trouble::Taken) => {
+            let other = bin::name_beside(files, thing);
+            Back::Taken(several::restore_taken(&thing.name, &way_to(thing.home()).join(" > "), &other))
+        }
+        Err(Trouble::Disk(error)) => Back::Failed(several::not_restored(&thing.name, widgets::explain(error))),
+        Err(Trouble::Never) => Back::Failed(several::not_restored(&thing.name, "It is not in the Recycle Bin.")),
+    }
+}
+
+/// The question before things in the bin are deleted for good.
+pub fn remove_question(files: &mut dyn Files, things: &[Thing]) -> Words {
+    let named: Vec<(&str, bool)> = things.iter().map(|thing| (thing.name.as_str(), thing.is_dir)).collect();
+    several::delete_question(&named, measure_things(files, things))
+}
+
+/// What things in the bin hold together: the files among them counted as
+/// files, and what is in the folders among them.
+pub fn measure_things(files: &mut dyn Files, things: &[Thing]) -> Measure {
+    let mut all = Measure::default();
+    for thing in things {
+        if let Ok(one) = ops::measure(files, &thing.path()) {
+            all.bytes += one.bytes;
+            all.files += one.files;
+            all.folders += one.folders;
+        }
+    }
+    all
+}
+
+/// Deletes things in the bin for good, one after the other.
+pub fn remove(files: &mut dyn Files, things: &[Thing], go_on: &mut dyn FnMut() -> bool) -> Deleted {
+    let mut deleted = Deleted {
+        gone: Vec::new(),
+        halt: None,
+    };
+    for thing in things {
+        match bin::remove(files, thing, go_on) {
+            Ok(()) => deleted.gone.push(thing.path()),
+            Err(halt) => {
+                deleted.halt = Some((thing.name.clone(), halt));
+                break;
+            }
+        }
+    }
+    deleted
+}
+
+/// The question before the bin is emptied; `None` if it holds nothing.
+pub fn empty_question(files: &mut dyn Files) -> Option<Words> {
+    let things = bin::list(files).ok()?;
+    if things.is_empty() {
+        return None;
+    }
+    let mut inside = measure_things(files, &things);
+    // The folders among the things count as folders too.
+    inside.folders += things.iter().filter(|thing| thing.is_dir).count() as u32;
+    Some(several::empty_question(things.len(), inside))
+}
+
+/// What there is to know about the bin as a whole.
+pub fn properties_of_bin(files: &mut dyn Files) -> Vec<(&'static str, String)> {
+    let things = bin::list(files).unwrap_or_default();
+    let mut inside = measure_things(files, &things);
+    // The folders among the things count as folders too.
+    inside.folders += things.iter().filter(|thing| thing.is_dir).count() as u32;
+    let mut facts: Vec<(&'static str, String)> = Vec::new();
+    facts.push(("Name", String::from(Place::Bin.label())));
+    facts.push(("Folder", String::from(bin::FOLDER)));
+    facts.push((
+        "Holds",
+        match things.len() {
+            0 => String::from("Nothing"),
+            1 => String::from("1 thing that was deleted"),
+            more => format!("{more} things that were deleted"),
+        },
+    ));
+    if !things.is_empty() {
+        facts.push(("Contains", several::contents(inside)));
+        facts.push(("Size", several::both_sizes(inside.bytes)));
+    }
+    facts
+}
+
+/// What there is to know about several things in the bin together.
+pub fn properties_of_things(files: &mut dyn Files, things: &[Thing]) -> Vec<(&'static str, String)> {
+    let folders = things.iter().filter(|thing| thing.is_dir).count() as u32;
+    let chosen = Measure {
+        bytes: 0,
+        files: things.len() as u32 - folders,
+        folders,
+    };
+    let all = measure_things(files, things);
+    let mut facts: Vec<(&'static str, String)> = Vec::new();
+    facts.push(("Selected", format!("{} things ({})", things.len(), several::contents(chosen).to_lowercase())));
+    facts.push(("Location", String::from(Place::Bin.label())));
+    if folders > 0 {
+        // The folders themselves, and what is in them.
+        let held = Measure {
+            folders: all.folders + folders,
+            ..all
+        };
+        facts.push(("Contains", several::contents(held)));
+    }
+    facts.push(("Size", several::both_sizes(all.bytes)));
+    facts
+}
+
+/// What there is to know about one thing in the bin.
+pub fn properties_of_thing(kinds: &mut Kinds, files: &mut dyn Files, thing: &Thing) -> Vec<(&'static str, String)> {
+    let found = Metadata {
+        name: thing.name.clone(),
+        is_dir: thing.is_dir,
+        size: thing.size,
+        modified: None,
+    };
+    let mut facts: Vec<(&'static str, String)> = Vec::new();
+    facts.push(("Name", thing.name.clone()));
+    facts.push(("Kind", kinds.name_of(&found)));
+    facts.push((
+        "Was in",
+        match &thing.from {
+            Some(_) => way_to(thing.home()).join(" > "),
+            None => String::from("Nobody knows: it comes back to Home"),
+        },
+    ));
+    if thing.when.is_some() {
+        facts.push(("Deleted", words::long_date(thing.when)));
+    }
+    if thing.is_dir {
+        match ops::measure(files, &thing.path()) {
+            Ok(measure) => {
+                facts.push(("Contains", several::contents(measure)));
+                facts.push(("Size", several::both_sizes(measure.bytes)));
+            }
+            Err(error) => facts.push(("Contains", String::from(widgets::explain(error)))),
+        }
+    } else {
+        facts.push(("Size", several::both_sizes(thing.size)));
+    }
+    facts
+}

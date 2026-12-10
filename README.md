@@ -29,7 +29,10 @@ here are single programs, each with a version of its own
 | Folder | What it is |
 |---|---|
 | `notepad/`, `explorer/`, `prompt/`, `settings/`, `taskmgr/` | The five programs of the desktop. They go to `/System/Apps` on the volume, and the Menu always lists them. |
-| `installer/` | The sixth program of the system: installs a program from its package. The File Explorer starts it for a file whose name ends with `.duff`. |
+| `installer/` | The sixth program of the system: installs a program from its package, into the Menu and, unless the user clears the box that offers it, with a shortcut on the desktop. The File Explorer starts it for a file whose name ends with `.duff`. |
+| `desktop/` | The seventh: the icons on the background of the screen, which are the files and folders of `/Home/Desktop`. The system starts it with the desktop, behind every window, and starts it again when it ends. The Menu does not list it. |
+| `message/` | The eighth: a question of another program, or something the user has to know, in a window of its own. A program starts it with the text and the buttons, and reads the answer from the code it ends with. |
+| `files/` | A library, not a program: what the File Explorer and the Desktop have in common. The kinds of files and their pictures, what opening a file means, copying, moving and deleting (to the Recycle Bin or for good), a shortcut to a thing put on the desktop, and the questions that are asked about it. |
 | `hello/` | The first program: says where it runs, prints the files named after it, ends with a code. Shows the SDK in sixty lines. It has no window. |
 | `peek/` | A small program with a window: shows any file as text or as numbers. It draws its own picture and says that it opens every kind of file. |
 | `clock/` | A program that is distributed as a package: Clock 1.0.0, which brings a text file along (`clock/files/`). |
@@ -43,19 +46,21 @@ here are single programs, each with a version of its own
 
 | Program | Version | Folder | Where it is |
 |---|---|---|---|
-| Notepad | 0.4.0 | `notepad/` | Part of the system: `/System/Apps/notepad.app` |
-| File Explorer | 0.4.0 | `explorer/` | Part of the system: `/System/Apps/explorer.app` |
-| Command Prompt | 0.4.0 | `prompt/` | Part of the system: `/System/Apps/prompt.app` |
-| Settings | 0.4.0 | `settings/` | Part of the system: `/System/Apps/settings.app` |
-| Task Manager | 0.4.0 | `taskmgr/` | Part of the system: `/System/Apps/taskmgr.app` |
-| Installer | 0.4.0 | `installer/` | Part of the system: `/System/Apps/installer.app` |
+| Notepad | 0.5.0 | `notepad/` | Part of the system: `/System/Apps/notepad.app` |
+| File Explorer | 0.5.0 | `explorer/` | Part of the system: `/System/Apps/explorer.app` |
+| Command Prompt | 0.5.0 | `prompt/` | Part of the system: `/System/Apps/prompt.app` |
+| Settings | 0.5.0 | `settings/` | Part of the system: `/System/Apps/settings.app` |
+| Task Manager | 0.5.0 | `taskmgr/` | Part of the system: `/System/Apps/taskmgr.app` |
+| Installer | 0.5.0 | `installer/` | Part of the system: `/System/Apps/installer.app` |
+| Desktop | 0.5.0 | `desktop/` | Part of the system: `/System/Apps/desktop.app` |
+| Message | 0.5.0 | `message/` | Part of the system: `/System/Apps/message.app` |
 | Clock | 1.0.0 | `clock/` | The package [`clock-1.0.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-1.0.0); the image of the system carries it in `/samples` |
 | Clock | 1.1.0 | `clock-seconds/` | The package [`clock-1.1.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-1.1.0); the image of the system carries it in `/samples` |
-| Peek | 0.4.0 | `peek/` | The package [`peek-0.4.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/peek-0.4.0); in the image of the system as `/samples/peek.app` |
-| Hello | 0.4.0 | `hello/` | In the image of the system as `/samples/hello.app`. It has no window, so there is no package of it |
-| Faults | 0.4.0 | `faults/` | In the image of the system as `/samples/faults.app`. It has no window, so there is no package of it |
+| Peek | 0.5.0 | `peek/` | In the image of the system as `/samples/peek.app`. The package that is released is the one of the version before, [`peek-0.4.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/peek-0.4.0); none of 0.5.0 has been released |
+| Hello | 0.5.0 | `hello/` | In the image of the system as `/samples/hello.app`. It has no window, so there is no package of it |
+| Faults | 0.5.0 | `faults/` | In the image of the system as `/samples/faults.app`. It has no window, so there is no package of it |
 
-The six programs of the system, Peek, Hello and Faults carry the version
+The eight programs of the system, Peek, Hello and Faults carry the version
 of the system they belong to, which is the version of this workspace
 (`[workspace.package]` in `Cargo.toml`). Clock has a version of its own,
 in the `Cargo.toml` of its folder. `cargo test` holds this table against
@@ -168,7 +173,7 @@ fn main() -> i32 {
   | `version` | Usually `env!("CARGO_PKG_VERSION")`, the version in `Cargo.toml`. |
   | `window: "640x400"` | The program has a window, of this size at first. Without this line it writes to whoever started it and gets no window. |
   | `window_min: "320x200"` | The window cannot be made smaller than this. |
-  | `icon` | The picture of the program: the name of one of the system's pictures (`"gear"`, `"notepad"`, `"package"` ...), or a drawing on a grid of 64 by 64, as in `clock` and `peek`: layers of one colour (`#RRGGBB`, or `tint` for the colour of text) made of `disc x y r`, `ring x y r w`, `line x1 y1 x2 y2 w`, `block x y w h r` and `outline`. |
+  | `icon` | The picture of the program, in the Menu, on its button of the taskbar, in the File Explorer and on a shortcut to it on the desktop: the name of one of the system's pictures (`"gear"`, `"notepad"`, `"package"` ...), or a drawing on a grid of 64 by 64, as in `clock` and `peek`: layers of one colour (`#RRGGBB`, or `tint` for the colour of text) made of `disc x y r`, `ring x y r w`, `line x1 y1 x2 y2 w`, `block x y w h r` and `outline`. |
   | `single: "yes"` | There is one window of the program at a time: starting it again brings that window to the front. |
   | `opens: "txt, md"` | The endings of the files the program opens; `"*"` for every file. The File Explorer offers the program under "Open with" for them, and hands it the path of the file as its first argument. |
   | `about` | A sentence about the program. It goes into the package, and the Installer shows it. |
@@ -186,10 +191,12 @@ fn main() -> i32 {
 * With the feature `gui` of the SDK: `gui::window` (the window, its
   events, drawing into it, menus), `gui::canvas`, `painter`, `font`,
   `theme` and `icons` (the drawing code the desktop itself draws with),
-  `gui::widgets` (buttons, text fields, scroll bars, dialogs, the file
-  picker, the chooser of "Open with"), `gui::text` (text that is being
-  edited), `clipboard`, and `files` (copying, moving and deleting with a
-  report of what was done).
+  `gui::widgets` (buttons, text fields, scroll bars, dialogs, which can
+  carry a box to tick under their text, the file picker, the chooser of
+  "Open with"), `gui::text` (text that is being
+  edited), `clipboard`, `drag` (things carried from one window to
+  another with the mouse; see "Dragging" below), and `files` (copying,
+  moving and deleting with a report of what was done).
 * A path that does not begin with `/` is read from the current folder of
   the program, which is the folder the prompt was in when it started it.
 * A program has one thread, and neither floating-point nor vector
@@ -205,6 +212,91 @@ fn main() -> i32 {
   of the system, which are the files in `/System/Apps`. The same holds
   for the registry: a program writes below `apps/<its id>/`, and only a
   program of the system writes `system/...` and `types/...`.
+
+### Dragging
+
+Files and folders are carried from one window to another by the system
+(`duffos_sdk::drag`), and a program takes part with a few lines. Notepad
+and the Command Prompt take what is let go on them; the File Explorer
+and the Desktop begin drags as well. Their sources show all of it.
+
+**Taking what is let go on the window.** While something is carried over
+the window the program gets `DragOver`, and says what letting go would
+do; the system shows the sign for the answer beside the pointer. Until
+the program answers, and again each time the pointer comes over the
+window, the answer is "nothing": a program that knows nothing about
+dragging takes nothing.
+
+```rust
+use duffos_sdk::drag::{self, Carried, Effect};
+
+match event {
+    // Something is carried over the window. The event has the place of
+    // the pointer in the client area and the keys that are held:
+    // `modifiers.ctrl` is how the user asks for a copy.
+    WindowEvent::DragOver { .. } => {
+        let takes = matches!(drag::carried(), Some(Carried::Files(_)));
+        window.answer_drop(if takes { Effect::Use } else { Effect::Nothing });
+    }
+    // The button was let go here. The window is in front by now, and
+    // the work is the program's.
+    WindowEvent::Drop { .. } => {
+        if let Some(Carried::Files(paths)) = drag::carried() {
+            // Open them, write their names down, move them here ...
+        }
+    }
+    // The pointer has left the window, or the drag is over.
+    WindowEvent::DragLeave => {}
+    _ => {}
+}
+```
+
+* The answers are `Effect::Nothing`, `Move`, `Copy`, and `Use` for what
+  leaves the things where they are: they are opened, or their names are
+  written down. A program that answers `Move` or `Copy` moves or copies
+  the things itself when `Drop` comes. The library `files` of this
+  folder (`act::would_drop`, `act::drop_into`) is what the File Explorer
+  and the Desktop do it with, so that a drop asks the questions and says
+  the words that Paste does.
+* `drag::carried()` says what is carried only to the program whose window
+  the pointer is over, and after `Drop` to the program that was given
+  the things. To every other program nothing is carried.
+* `Drop` is decided again from its own place and keys: the last answer
+  may be older than the last move of the pointer.
+* While a `Dialog`, a `Chooser` or a `FilePicker` of the SDK is on the
+  screen, the window takes nothing.
+
+**Beginning a drag.** `drag::Start` remembers where the left button went
+down, and says when the pointer has gone six pixels from there:
+
+```rust
+WindowEvent::MouseDown { x, y, .. } if on_a_thing => self.start.press(x, y),
+WindowEvent::MouseMove { x, y } if self.start.moved(x, y) => {
+    let carried = Carried::Files(vec![path]);
+    if drag::begin(&carried, Icon::TextFile, "notes.txt") {
+        // The system carries it, and shows the picture and the line
+        // beside the pointer.
+        self.carrying = true;
+    }
+}
+WindowEvent::MouseUp { .. } if !self.carrying => self.start.release(),
+// How it ended: a window took the things, or none did.
+WindowEvent::DragEnd { taken } => self.carrying = false,
+```
+
+* The system takes a drag only while the user holds the left button down
+  in the window of the program, and `begin` says whether it did. What is
+  carried is `Carried::Files`, absolute paths, or `Carried::Text`, 64 KiB
+  at most.
+* From then on the window hears no more of the mouse for this hold. A
+  `MouseMove` or a `MouseUp` that was on its way before may still
+  arrive: pass over both until `DragEnd`, which comes exactly once.
+* The window the drag began in gets `DragOver` and `Drop` like any
+  other, with `own: true`, and it gets `Drop` whatever it answered: a
+  program moves things inside its own window with the same code. With
+  that `Drop` its drag is over.
+* No program of this folder begins a drag of text or takes one yet, and
+  Peek and the template of `cargo xtask new` take nothing.
 
 To add a program by hand instead of with `cargo xtask new`: a new folder
 with a `Cargo.toml` like the one of `hello` (note the `[[bin]]` section)
@@ -258,12 +350,19 @@ clock-seconds /samples/clock-1.1.0.duff
 
 In DuffOS, opening a package starts the Installer. It reads the whole
 package, checks every sum and every name, says what the package holds and
-asks; then the program is in `/Apps/<its name>` and in the Menu. A version
-that is installed already is replaced after a question, and what the
-program kept in the registry stays. Settings, on the page "Apps", lists
-what was installed, with its version and what it holds on the volume,
-and takes a program off the system again: its folder, its line in the
-Menu, and its keys.
+asks, in its own window, with the buttons at the lower right; then the
+program is in `/Apps/<its name>` and in the Menu. When the question is
+about a program that is new there is a box at the lower left, "Put a
+shortcut on the desktop", which is ticked: the program gets an icon there, with the
+picture its note asks for. The shortcut is a text file that names the
+program by its id (`program = clock`), so nothing in it has to change
+when the program does. A version that is installed already is replaced
+after a question, and what the program kept in the registry stays; the
+desktop is left as it is. Settings, on the page "Apps", lists what was
+installed, with its version and what it holds on the volume, puts a
+shortcut to a program on the desktop, and takes a program off the system
+again: its folder, its line in the Menu, its shortcuts on the desktop,
+and its keys.
 
 ### How a package reaches a machine
 
@@ -294,7 +393,7 @@ and the version of the program, as the program says them of itself:
 `clock-1.1.0`, `clock-1.1.0.duff`.
 
 There is a release of every program that has a window and is not part of
-the system: Clock, in both versions, and Peek. There is none of the six
+the system: Clock, in both versions, and Peek. There is none of the eight
 programs of the system: they come with the system, in every image of it,
 and the Installer refuses a package whose program has the id of one of
 them. Hello and Faults have no window, and a program without one cannot

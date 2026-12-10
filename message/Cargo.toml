@@ -1,0 +1,19 @@
+[package]
+name = "message"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Message, a program of DuffOS: a question of another program, or something the user has to know, in a window of its own."
+
+[dependencies]
+duffos-sdk = { workspace = true, features = ["gui"] }
+# How the one who asks starts this program, and what its code means.
+files = { workspace = true }
+
+# A program runs inside DuffOS only: there is nothing in it that the test
+# runner of the build machine could start.
+[[bin]]
+name = "message"
+path = "src/main.rs"
+test = false
+bench = false

@@ -16,6 +16,7 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use duffos_sdk::drag::{self, Carried, Effect};
 use duffos_sdk::files::{self as fs, FsError, WriteMode, path};
 use duffos_sdk::gui::canvas::{Canvas, Rect};
 use duffos_sdk::gui::font::{self, CELL_H, CELL_W, Weight};
@@ -153,6 +154,9 @@ struct Notepad {
     /// The window is the one in front.
     focused: bool,
     hover: Hover,
+    /// Whether Notepad would open what is carried over the window: asked
+    /// once, when it comes. `None` while nothing is carried over it.
+    takes: Option<bool>,
     drag: Drag,
     /// The heading whose menu is open.
     open_heading: Option<usize>,
@@ -263,6 +267,7 @@ impl Notepad {
             message: String::new(),
             focused: true,
             hover: Hover::Nothing,
+            takes: None,
             drag: Drag::Nothing,
             open_heading: None,
             closed_heading: None,
@@ -629,6 +634,42 @@ impl Notepad {
                 test_line!("notepad", "refused {path}");
                 self.tell("Notepad cannot open this file", &why);
             }
+        }
+    }
+
+    /// The file that is carried over the window, or was let go on it, if
+    /// it is one Notepad opens: one thing, and not a folder. Notepad shows
+    /// one text at a time.
+    fn carried_file() -> Option<String> {
+        match drag::carried() {
+            Some(Carried::Files(paths)) => match paths.as_slice() {
+                [one] if matches!(fs::metadata(one), Ok(found) if !found.is_dir) => Some(one.clone()),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Something is carried over the window: says whether letting go of
+    /// it here would open it.
+    fn carried_over(&mut self) {
+        let takes = *self.takes.get_or_insert_with(|| Self::carried_file().is_some());
+        self.window.answer_drop(if takes { Effect::Use } else { Effect::Nothing });
+    }
+
+    /// What was carried was let go over the window: a file is opened, as
+    /// Open would open it, after the question about changes that are not
+    /// saved.
+    fn dropped(&mut self) {
+        self.takes = None;
+        match Self::carried_file() {
+            Some(path) => {
+                test_line!("notepad", "let go here: {path}");
+                if self.may_discard(false) {
+                    self.open(&path);
+                }
+            }
+            None => test_line!("notepad", "let go here: nothing Notepad opens"),
         }
     }
 
@@ -1135,6 +1176,9 @@ impl Notepad {
                     self.scroll_to(top);
                 }
             }
+            WindowEvent::DragOver { .. } => self.carried_over(),
+            WindowEvent::DragLeave | WindowEvent::DragEnd { .. } => self.takes = None,
+            WindowEvent::Drop { .. } => self.dropped(),
             WindowEvent::Menu(chosen) => {
                 self.closed_heading = self.open_heading.take();
                 self.stale = true;

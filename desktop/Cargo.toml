@@ -1,0 +1,24 @@
+[package]
+name = "desktop"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Desktop, a program of DuffOS: the icons on the background, which are the files and folders of /Home/Desktop."
+
+[dependencies]
+duffos-sdk = { workspace = true, features = ["gui"] }
+# What a shortcut is, where the icons stand and which ones a new desktop has.
+duffos-desk = { workspace = true }
+# Which icons are chosen, and the words for one thing and for several.
+duffos-explorer = { workspace = true }
+# The kinds of files, what opening one means and the questions about it:
+# shared with the File Explorer.
+files = { workspace = true }
+
+# A program runs inside DuffOS only: there is nothing in it that the test
+# runner of the build machine could start.
+[[bin]]
+name = "desktop"
+path = "src/main.rs"
+test = false
+bench = false

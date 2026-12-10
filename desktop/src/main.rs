@@ -1,0 +1,2358 @@
+//! The Desktop: the program that draws the icons of the desktop.
+//!
+//! What is on the desktop is what is in the folder `/Home/Desktop`: every
+//! file and every folder there is an icon. The program reads the folder,
+//! follows what happens in it, and draws the icons into the background of
+//! the screen, which the system gives to this program in place of a window
+//! (`window: "desktop"` in the note below). Everything else on the screen
+//! is the system's: the windows, the taskbar, the Menu.
+//!
+//! The icons stand in the cells of a grid (`duffos_desk::grid`), and the
+//! registry keeps which icon stands in which cell
+//! (`duffos_desk::places`). What an icon is, which picture it has, what
+//! opening it does and what Cut, Copy, Paste, Delete and Properties do
+//! with it is the same as in the File Explorer, because it is the same
+//! code (`files`). Which icons are chosen is kept the way the File
+//! Explorer keeps it for its list (`duffos_explorer::Selection`): one or
+//! several, with a mark that the keys move.
+//!
+//! The icons are arranged with the mouse or with the keys: dragged to
+//! other cells or into a folder, moved a cell at a time with Alt and the
+//! arrow keys, chosen by a click, by a frame drawn on the empty desktop,
+//! or with Shift, Ctrl and the arrow keys. A name is typed in place, under
+//! the icon.
+//!
+//! The program keeps no picture of the whole desktop: it draws the
+//! rectangles that changed and hands each over. When it has something to
+//! ask or to tell, the program Message shows that in a window of its own.
+
+#![no_std]
+#![no_main]
+
+extern crate alloc;
+
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use duffos_desk::grid::{Cell, Direction, Grid};
+use duffos_desk::{bin, places, shortcut, standard};
+use duffos_explorer::drop::Dropping;
+use duffos_explorer::{Selection, names, ops, several};
+use duffos_sdk::drag::{self, Carried, Effect};
+use duffos_sdk::files::{self as fs, Metadata, WriteMode, path};
+use duffos_sdk::gui::canvas::Rect;
+use duffos_sdk::gui::color::Color;
+use duffos_sdk::gui::font::{self, CELL_W};
+use duffos_sdk::gui::icons::{self, Icon};
+use duffos_sdk::gui::keyboard::{Key, KeyEvent, Modifiers};
+use duffos_sdk::gui::menu::MenuItem;
+use duffos_sdk::gui::painter::Painter;
+use duffos_sdk::gui::theme;
+use duffos_sdk::gui::widgets::{self, TextField};
+use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
+use duffos_sdk::programs::{self, Content};
+use duffos_sdk::registry::{self, Value, Watch, system};
+use duffos_sdk::system::{LogLevel, write_log};
+use duffos_sdk::{clipboard, env, println, test_line, time};
+use files::act::{self, Pasted};
+use files::ask::{self, Question};
+use files::{Disk, Kinds, Opening};
+
+duffos_sdk::program! {
+    main: main,
+    id: "desktop",
+    name: "Desktop",
+    version: env!("CARGO_PKG_VERSION"),
+    window: "desktop",
+    icon: "desktop",
+    single: "yes",
+    about: "Draws the icons of the desktop: what is in the folder Desktop.",
+}
+
+/// The folder whose files and folders are the icons.
+const FOLDER: &str = standard::FOLDER;
+/// What that folder is called in a sentence.
+const PLACE: &str = "on the desktop";
+/// Side of the picture of an icon.
+const SIDE: i32 = icons::HUGE as i32;
+/// Blank space above the picture, inside the cell.
+const PICTURE_TOP: i32 = 8;
+/// Blank space between the picture and the name.
+const NAME_GAP: i32 = 5;
+/// Height of a line of the name.
+const NAME_LINE: i32 = 17;
+/// The lines of a name that are shown.
+const NAME_LINES: usize = 2;
+/// How much of an icon shows while it goes with the pointer, of 255.
+const CARRIED_OPACITY: u8 = 150;
+/// Width and height of the field a name is typed into. It is wider than
+/// a cell: a name is longer than the two short lines an icon shows.
+const NAME_FIELD: (i32, i32) = (168, 26);
+/// How long the program waits for something to happen before it looks
+/// whether the folder, the registry or a question has something new.
+const WATCH_MS: u64 = 300;
+/// The folder is not read again sooner than this after it was read, however
+/// much is going on on the disk.
+const SETTLE_MS: u64 = 250;
+/// The background is drawn in pieces of at most this many pixels. A piece
+/// of this size is small enough for the window to keep its picture from
+/// one drawing to the next (`Window::draw_part`), and for the memory of
+/// that picture to stay with the program. The Desktop therefore asks the
+/// system for it once, when it starts: it is there for as long as the
+/// system runs, and must not need new memory to draw again what it has
+/// drawn before, least of all at the moment another program has taken
+/// what was left.
+const PIECE_PIXELS: i32 = 48 * 1024;
+/// A rectangle that changed is drawn in pieces a little smaller than
+/// that, so that none of them is larger than the largest piece of the
+/// first drawing, whatever shape it has.
+const CHANGED_PIXELS: i32 = PIECE_PIXELS - 1024;
+/// An address at which no program has memory.
+const NOWHERE: usize = 0x10;
+
+/// An item that is not chosen itself: it shows a menu of its own.
+const MORE: u16 = 0;
+const OPEN: u16 = 1;
+const SHOW_ICONS: u16 = 2;
+const REFRESH: u16 = 3;
+const OPEN_FOLDER: u16 = 4;
+const CUT: u16 = 5;
+const COPY: u16 = 6;
+const PASTE: u16 = 7;
+const RENAME: u16 = 8;
+const DELETE: u16 = 9;
+const PROPERTIES: u16 = 10;
+const NEW_FOLDER: u16 = 11;
+const NEW_TEXT_FILE: u16 = 12;
+const ARRANGE_BY_NAME: u16 = 13;
+const ARRANGE_BY_KIND: u16 = 14;
+const SETTINGS: u16 = 15;
+const EMPTY_BIN: u16 = 16;
+const PASTE_SHORTCUT: u16 = 17;
+
+/// One thing on the desktop.
+struct Item {
+    entry: Metadata,
+    /// What the icon is called: the name of the file, and for a shortcut
+    /// the name without its ending.
+    label: String,
+    /// The name as it is written below the picture, line by line.
+    lines: Vec<String>,
+    icon: Icon,
+    /// It is a shortcut: the picture gets the mark of one.
+    link: bool,
+    /// It is a shortcut that leads nowhere: the mark is a warning.
+    nowhere: bool,
+    /// It is a shortcut to the Recycle Bin: what is dropped on it is
+    /// deleted, and its picture shows whether the bin holds something.
+    bin: bool,
+    /// It was cut, and is on its way to where it will be pasted.
+    leaving: bool,
+    /// The cell the icon stands in; `None` if no cell was left for it.
+    cell: Option<Cell>,
+}
+
+/// The name of an icon as it is written below the picture: in lines that
+/// fit into a cell, [`NAME_LINES`] at most. Dots at the end stand for what
+/// is left out.
+fn lines_of(label: &str) -> Vec<String> {
+    let columns = ((duffos_desk::grid::CELL.0 - 4) / CELL_W as i32).max(4) as usize;
+    let mut lines = widgets::wrap(label, columns);
+    if lines.len() > NAME_LINES {
+        lines.truncate(NAME_LINES);
+        if let Some(last) = lines.last_mut() {
+            let kept: String = last.chars().take(columns - 3).collect();
+            *last = format!("{}...", kept.trim_end());
+        }
+    }
+    lines
+}
+
+/// What the left button of the mouse is doing while it is held.
+enum Drag {
+    Nothing,
+    /// It went down on an icon. Once the pointer has gone far enough, the
+    /// icons that are chosen go with it.
+    Icons {
+        /// The icon under the pointer when the button went down.
+        grabbed: usize,
+        from: (i32, i32),
+        moving: bool,
+        /// The icon was one of several that were chosen: if nothing is
+        /// dragged, it is chosen alone when the button is let go.
+        alone: bool,
+        /// The system carries the icons, to wherever they are let go, in
+        /// this window or in another: what the mouse does comes from it
+        /// (`DragOver`, `Drop`, `DragEnd`), no more as moves of the
+        /// pointer and the release of the button.
+        carried: bool,
+    },
+    /// It went down on the empty desktop: a frame is drawn from there,
+    /// and what it touches is chosen.
+    Frame {
+        from: (i32, i32),
+        to: (i32, i32),
+        /// What was chosen before and stays chosen: Ctrl was held.
+        kept: Vec<usize>,
+    },
+    /// It went down in the field a name is typed into.
+    Name,
+}
+
+/// Where the things that are dragged would go if the button were let go
+/// now, as the desktop shows it.
+#[derive(Clone, PartialEq, Eq)]
+enum Drop {
+    Nowhere,
+    /// Into the folder of this icon.
+    Into(usize),
+    /// To the program of this icon, which opens them.
+    Open(usize),
+    /// To other cells: each icon that moves, and its new cell.
+    Cells(Vec<(usize, Cell)>),
+    /// Things from elsewhere would stand from this cell on.
+    From(Cell),
+}
+
+/// What letting go of things that are carried here would do: things from
+/// another window, and icons of the desktop with the key for a copy held.
+/// (Icons of the desktop that are dragged without that key go as they
+/// always did: [`View::drop_at`].)
+enum Landing {
+    /// Nothing takes them here.
+    Nothing,
+    /// They go into the folder of this icon; the Recycle Bin is one.
+    Folder { index: usize, folder: String, copy: bool },
+    /// They are opened with the program of this icon.
+    Program { index: usize },
+    /// They come to the desktop, moved or as copies, and stand in this
+    /// cell and the free ones after it.
+    Desktop { cell: Option<Cell>, copy: bool },
+    /// They lie on the desktop already: their icons go to this cell and
+    /// the free ones after it.
+    Places { cell: Cell },
+}
+
+/// A name that is being typed under an icon.
+struct Naming {
+    /// The name the file has.
+    name: String,
+    /// It is a shortcut: what is typed is its name without the ending.
+    link: bool,
+    field: TextField,
+}
+
+/// What the answer to the question on the screen decides.
+enum Pending {
+    Nothing,
+    /// Whether the things at these paths are deleted for good.
+    Delete(Vec<String>),
+    /// Whether the things at these paths go to the Recycle Bin.
+    Bin(Vec<String>),
+    /// Whether the Recycle Bin is emptied.
+    Empty,
+}
+
+/// The rectangle between two points, both of them inside it.
+fn frame_of(from: (i32, i32), to: (i32, i32)) -> Rect {
+    Rect::new(from.0.min(to.0), from.1.min(to.1), (from.0 - to.0).abs() + 1, (from.1 - to.1).abs() + 1)
+}
+
+/// The four sides of a frame, each a line of pixels.
+fn sides_of(frame: Rect) -> [Rect; 4] {
+    [
+        Rect::new(frame.x, frame.y, frame.w, 1),
+        Rect::new(frame.x, frame.bottom() - 1, frame.w, 1),
+        Rect::new(frame.x, frame.y, 1, frame.h),
+        Rect::new(frame.right() - 1, frame.y, 1, frame.h),
+    ]
+}
+
+struct View {
+    window: Rc<Window>,
+    /// The size of the background.
+    size: (usize, usize),
+    grid: Grid,
+    /// The colour of the desktop.
+    backdrop: Color,
+    /// The icons are shown: the switch in Settings.
+    shown: bool,
+    /// The icons, in the order of their cells: down the first column, then
+    /// down the next. The ones without a cell come last.
+    items: Vec<Item>,
+    /// How many icons no cell was left for.
+    hidden: usize,
+    /// Which icons are chosen, and where the mark is, by their numbers in
+    /// `items`.
+    selection: Selection,
+    /// What the test scenarios were last told is chosen.
+    told: String,
+    /// What the test scenarios were last told about where the icons stand.
+    told_places: String,
+    /// The icon the pointer is over.
+    hovered: Option<usize>,
+    /// The desktop has the keyboard.
+    focused: bool,
+    drag: Drag,
+    drop: Drop,
+    /// How far the pointer has taken the icons that are dragged on the
+    /// desktop, in pixels: they are shown that far from their cells, faint,
+    /// until they are let go. `None` while none are on their way here.
+    going: Option<(i32, i32)>,
+    /// The last icon that was asked whether things can be dropped on it,
+    /// and the folder it takes them into.
+    asked: Option<(usize, Option<String>)>,
+    /// The same for the program that opens what is dropped on an icon.
+    asked_program: Option<(usize, Option<String>)>,
+    /// What the system carries over the desktop from elsewhere: the paths,
+    /// and whether a program can be handed all of them. Asked for once,
+    /// when it comes.
+    carried: Option<(Vec<String>, bool)>,
+    /// What the test scenarios were last told letting go would do.
+    told_over: String,
+    /// The name that is being typed.
+    naming: Option<Naming>,
+    /// The cell the menu of the desktop was opened in: where a new thing
+    /// is put, if the cell is free.
+    wanted: Option<Cell>,
+    kinds: Kinds,
+    /// The count of changes to the volume when the folder was last read.
+    generation: u64,
+    /// When the folder was last read.
+    read_at: u64,
+    /// The folder has to be read again.
+    stale: bool,
+    /// What the registry says about the desktop is followed with this.
+    settings: Option<Watch>,
+    /// What the registry says about the kinds of files, likewise.
+    types: Option<Watch>,
+    /// The question that is on the screen, if one is.
+    question: Option<Question>,
+    pending: Pending,
+    /// The rectangles that have to be drawn again.
+    changed: Vec<Rect>,
+    /// Everything has to be drawn again.
+    all_changed: bool,
+    /// The Recycle Bin holds something, and its icon shows it.
+    bin_full: bool,
+}
+
+impl View {
+    // --- What is on the desktop ----------------------------------------------
+
+    /// The places the registry keeps: a cell, and the name that stands in
+    /// it.
+    fn kept_places() -> Vec<(Cell, String)> {
+        let mut kept = Vec::new();
+        for (key, value) in registry::list(places::BRANCH).unwrap_or_default() {
+            let cell = places::cell_of_key(&key).or_else(|| places::cell_of(&key));
+            if let (Some(cell), Value::Text(name)) = (cell, value) {
+                kept.push((cell, name));
+            }
+        }
+        kept
+    }
+
+    /// Writes down that a thing stands in a cell.
+    fn keep_place(cell: Cell, name: &str) {
+        if let Err(error) = registry::write(&places::key(cell), &Value::Text(String::from(name))) {
+            test_line!("icons", "the place of {name} could not be kept: {}", error.message());
+        }
+    }
+
+    /// Makes the icons that stand without a kept place keep the cells they
+    /// are in, so that something new, or an icon that is moved, does not
+    /// move them.
+    fn keep_places(&self) {
+        self.keep_places_of(|_| true);
+    }
+
+    /// The same for the icons of the things that `still` are there. A cell
+    /// that is kept already is left to the name it is kept for: the icon
+    /// in it may be one that was given that name a moment ago.
+    fn keep_places_of(&self, still: impl Fn(&str) -> bool) {
+        let kept = Self::kept_places();
+        for item in &self.items {
+            let Some(cell) = item.cell else {
+                continue;
+            };
+            if !still(&item.entry.name) || kept.iter().any(|(taken, name)| *taken == cell || *name == item.entry.name) {
+                continue;
+            }
+            Self::keep_place(cell, &item.entry.name);
+        }
+    }
+
+    /// Reads the folder and works out where every icon stands. What was
+    /// chosen stays chosen, by its name.
+    fn read(&mut self) {
+        self.generation = fs::generation();
+        self.read_at = time::uptime_ms();
+        self.stale = false;
+        self.asked = None;
+        self.asked_program = None;
+        // What a shortcut leads to may have come or gone.
+        self.kinds.forget_shortcuts();
+        let entries = match fs::list(FOLDER) {
+            Ok(entries) => entries,
+            Err(error) => {
+                test_line!("icons", "{FOLDER} could not be read: {}", widgets::explain(error));
+                // The places stay as they are kept: the folder may be back.
+                self.items.clear();
+                self.hidden = 0;
+                self.selection.clear();
+                self.told = self.told_now();
+                self.hovered = None;
+                self.naming = None;
+                return;
+            }
+        };
+        let mut names: Vec<String> = entries.iter().map(|entry| entry.name.clone()).collect();
+        standard::put_in_order(&mut names);
+        // What stands on the desktop keeps its cell when something new
+        // comes, and when something goes: an icon that took a free cell
+        // does not move up into the one before it that has become free.
+        let known = |name: &String| self.items.iter().any(|item| item.entry.name == *name);
+        let gone = self.items.iter().any(|item| !names.contains(&item.entry.name));
+        if !self.items.is_empty() && (gone || !names.iter().all(known)) {
+            self.keep_places_of(|name| names.iter().any(|other| other == name));
+        }
+        let kept = Self::kept_places();
+        let layout = {
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            let kept: Vec<(Cell, &str)> = kept.iter().map(|(cell, name)| (*cell, name.as_str())).collect();
+            places::lay_out(&self.grid, &names, &kept)
+        };
+        for cell in &layout.stale {
+            let _ = registry::remove(&places::key(*cell));
+        }
+        // The Recycle Bin shows whether something is in it.
+        let bin_full = bin::holds(&mut Disk);
+        if bin_full != self.bin_full {
+            self.bin_full = bin_full;
+            test_line!("icons", "the Recycle Bin {}", if bin_full { "holds something" } else { "is empty" });
+        }
+        let mut items = Vec::with_capacity(names.len());
+        for (index, name) in names.iter().enumerate() {
+            let Some(entry) = entries.iter().find(|entry| entry.name == *name) else {
+                continue;
+            };
+            let link = !entry.is_dir && self.kinds.of(name).kind.content == Content::Shortcut;
+            let label = String::from(if link { shortcut::label(name) } else { name.as_str() });
+            let icon = self.kinds.icon_of(FOLDER, entry);
+            // A shortcut with the picture of the bin is asked where it
+            // leads: only the one that leads to the bin is the bin.
+            let to_bin = link
+                && matches!(icon, Icon::Bin)
+                && matches!(
+                    files::opening_of(&mut self.kinds, &path::join(FOLDER, name), entry),
+                    Ok(Opening::Folder(folder)) if folder.eq_ignore_ascii_case(bin::FOLDER)
+                );
+            items.push(Item {
+                lines: lines_of(&label),
+                label,
+                icon: if to_bin && bin_full { Icon::BinFull } else { icon },
+                link,
+                bin: to_bin,
+                nowhere: self.kinds.leads_nowhere(FOLDER, entry),
+                leaving: false,
+                cell: layout.shown.get(index).copied().flatten(),
+                entry: entry.clone(),
+            });
+        }
+        // The scenarios are told the icons in the order of their names, as
+        // they were before icons could be moved.
+        let labels: Vec<&str> = items.iter().map(|item| item.label.as_str()).collect();
+        let hidden = layout.hidden();
+        test_line!(
+            "icons",
+            "{FOLDER}: {} {} ({}){}",
+            labels.len(),
+            if labels.len() == 1 { "icon" } else { "icons" },
+            labels.join(", "),
+            if hidden == 0 { String::new() } else { format!("; no cell is left for {hidden} of them") }
+        );
+        let nowhere: Vec<&str> = items.iter().filter(|item| item.nowhere).map(|item| item.label.as_str()).collect();
+        if !nowhere.is_empty() {
+            test_line!("icons", "shortcuts that lead nowhere: {}", nowhere.join(", "));
+        }
+        // The pictures that programs draw for themselves.
+        let drawn: Vec<&str> = items.iter().filter(|item| item.icon.name().is_none()).map(|item| item.label.as_str()).collect();
+        if !drawn.is_empty() {
+            test_line!("icons", "with a picture of their own: {}", drawn.join(", "));
+        }
+        // From here on they are in the order of their cells: that is the
+        // order a Shift goes through them in.
+        items.sort_by_key(|item| (item.cell.is_none(), item.cell));
+        let before = core::mem::replace(&mut self.items, items);
+        let items = &self.items;
+        self.selection = self.selection.carried(|index| {
+            let name = &before.get(index)?.entry.name;
+            items.iter().position(|item| item.entry.name == *name)
+        });
+        self.hidden = hidden;
+        self.hovered = None;
+        // Where each icon stands, in the order of the cells, when that is
+        // not what was told last.
+        if env::is_test() {
+            let stand: Vec<String> = self
+                .items
+                .iter()
+                .map(|item| match item.cell {
+                    Some(cell) => format!("{} {}", item.label, places::name_of(cell)),
+                    None => format!("{} nowhere", item.label),
+                })
+                .collect();
+            let stand = stand.join(", ");
+            if stand != self.told_places {
+                test_line!("icons", "they stand at: {stand}");
+                self.told_places = stand;
+            }
+        }
+        // A change of what is chosen that comes from the folder is not
+        // told: the scenarios see what the folder holds.
+        self.told = self.told_now();
+        if let Some(naming) = &self.naming
+            && !self.items.iter().any(|item| item.entry.name == naming.name)
+        {
+            self.naming = None;
+        }
+        self.mark_leaving();
+    }
+
+    /// Notes which icons were cut and wait to be pasted somewhere.
+    fn mark_leaving(&mut self) {
+        let cut = match clipboard::files() {
+            Some((paths, true)) => paths,
+            _ => Vec::new(),
+        };
+        for index in 0..self.items.len() {
+            let full = path::join(FOLDER, &self.items[index].entry.name);
+            let leaving = cut.iter().any(|other| other.eq_ignore_ascii_case(&full));
+            if leaving != self.items[index].leaving {
+                self.items[index].leaving = leaving;
+                self.change_item(Some(index));
+            }
+        }
+    }
+
+    /// Reads what the registry says about the desktop. Returns whether it
+    /// says something else than before.
+    fn read_settings(&mut self) -> bool {
+        let (settings, _) = system::read(|key| registry::read(key).ok().flatten());
+        let backdrop = theme::backdrop(settings.backdrop);
+        let changed = backdrop != self.backdrop || settings.desktop_icons != self.shown;
+        self.backdrop = backdrop;
+        self.shown = settings.desktop_icons;
+        changed
+    }
+
+    // --- Drawing ---------------------------------------------------------------
+
+    /// The rectangle of a cell on the background.
+    fn rect_of(&self, cell: Cell) -> Option<Rect> {
+        self.grid.area(cell).map(|area| Rect::new(area.x, area.y, area.width, area.height))
+    }
+
+    /// The rectangle of the cell an icon stands in.
+    fn rect_of_item(&self, index: usize) -> Option<Rect> {
+        self.items.get(index).and_then(|item| item.cell).and_then(|cell| self.rect_of(cell))
+    }
+
+    /// The icon that stands in a cell.
+    fn item_in(&self, cell: Cell) -> Option<usize> {
+        self.items.iter().position(|item| item.cell == Some(cell))
+    }
+
+    /// The icon at a point of the background.
+    fn item_at(&self, x: i32, y: i32) -> Option<usize> {
+        if !self.shown {
+            return None;
+        }
+        self.grid.cell_at(x, y).and_then(|cell| self.item_in(cell))
+    }
+
+    /// Where the field for the name of the icon in a cell is: under the
+    /// picture, as wide as a name needs, and inside the desktop.
+    fn name_rect(&self, cell: Rect) -> Rect {
+        let (width, height) = NAME_FIELD;
+        let most = (self.size.0 as i32 - width).max(0);
+        let x = (cell.x + (cell.w - width) / 2).clamp(0, most);
+        Rect::new(x, cell.y + 2 + PICTURE_TOP + SIDE + NAME_GAP - 5, width, height)
+    }
+
+    /// Paints one icon into its cell.
+    fn paint_item(&self, painter: &mut Painter<'_, '_>, index: usize, cell: Rect) {
+        let item = &self.items[index];
+        // A little room between the marks of two icons that are neighbours.
+        let cell = cell.inset(2);
+        let chosen = self.selection.is_chosen(index);
+        // The mark is shown where it is not simply the one icon that is
+        // chosen: that is where the keys go on from.
+        let marked = self.focused && self.selection.mark() == Some(index) && self.selection.single() != Some(index);
+        // Fainter while the keyboard is elsewhere.
+        let (fill, line) = if self.focused { (46, 120) } else { (24, 60) };
+        if self.drop == Drop::Into(index) || self.drop == Drop::Open(index) {
+            // What is dragged would go into this one, or be opened by it.
+            painter.panel(
+                cell,
+                theme::RADIUS_CONTROL,
+                self.backdrop.blend(theme::ACCENT, 90),
+                self.backdrop.blend(theme::ACCENT, 200),
+            );
+        } else if chosen {
+            painter.panel(
+                cell,
+                theme::RADIUS_CONTROL,
+                self.backdrop.blend(theme::ACCENT, fill),
+                self.backdrop.blend(theme::ACCENT, if marked { 220 } else { line }),
+            );
+        } else if marked {
+            painter.stroke(cell, theme::RADIUS_CONTROL, self.backdrop.blend(theme::ACCENT, 220));
+        } else if self.hovered == Some(index) {
+            painter.round(cell, theme::RADIUS_CONTROL, self.backdrop.blend(theme::SURFACE, 130));
+        }
+        // What was cut is on its way out of here, and looks it.
+        let ink = if item.leaving { self.backdrop.blend(theme::TEXT, 110) } else { theme::TEXT };
+        // The name is in the field while it is typed.
+        let named = !self.naming.as_ref().is_some_and(|naming| naming.name == item.entry.name);
+        self.paint_look(painter, item, cell, ink, None, named);
+    }
+
+    /// Paints the picture of an icon and, if it is `named`, its name: into
+    /// the part of a cell that the mark of a chosen icon fills. With an
+    /// `opacity` both are faint, and what is below them shows through: an
+    /// icon that goes with the pointer.
+    fn paint_look(&self, painter: &mut Painter<'_, '_>, item: &Item, cell: Rect, ink: Color, opacity: Option<u8>, named: bool) {
+        let x = cell.x + (cell.w - SIDE) / 2;
+        let y = cell.y + PICTURE_TOP;
+        let mut picture = |icon: Icon, size: usize, x: i32, y: i32| match opacity {
+            Some(opacity) => painter.icon_faint(icon, size, x, y, ink, opacity),
+            None => painter.icon(icon, size, x, y, ink),
+        };
+        picture(item.icon, icons::HUGE, x, y);
+        if item.link {
+            // The mark of a shortcut, in the lower left corner of the
+            // picture: an arrow, or a warning where it leads nowhere.
+            let small = icons::SMALL as i32;
+            let mark = if item.nowhere { Icon::Warning } else { Icon::Shortcut };
+            picture(mark, icons::SMALL, x - 2, y + SIDE - small + 2);
+        }
+        if !named {
+            return;
+        }
+        let ink = match opacity {
+            Some(opacity) => self.backdrop.blend(ink, opacity),
+            None => ink,
+        };
+        for (row, line) in item.lines.iter().enumerate() {
+            painter.text(
+                cell.x + (cell.w - font::text_width(line)) / 2,
+                y + SIDE + NAME_GAP + row as i32 * NAME_LINE,
+                line,
+                ink,
+            );
+        }
+    }
+
+    /// Draws one rectangle of the background: the colour, the icons whose
+    /// cells reach into it, and what lies over them while the mouse or the
+    /// keyboard is at work.
+    fn draw_rect(&self, rect: Rect) {
+        self.window.draw_part(rect, |painter| {
+            painter.fill(rect, self.backdrop);
+            if !self.shown {
+                return;
+            }
+            for (index, item) in self.items.iter().enumerate() {
+                if let Some(cell) = item.cell.and_then(|cell| self.rect_of(cell))
+                    && !cell.intersect(&rect).is_empty()
+                {
+                    self.paint_item(painter, index, cell);
+                }
+            }
+            // The icons that are dragged, as far from their cells as the
+            // pointer has taken them: faint, over whatever stands there.
+            if let Some((across, down)) = self.going {
+                for &index in self.selection.chosen() {
+                    if let Some(cell) = self.rect_of_item(index).map(|cell| cell.translate(across, down))
+                        && !cell.intersect(&rect).is_empty()
+                    {
+                        self.paint_look(painter, &self.items[index], cell.inset(2), theme::TEXT, Some(CARRIED_OPACITY), true);
+                    }
+                }
+            }
+            // The cell things from elsewhere would stand in.
+            if let Drop::From(cell) = &self.drop
+                && let Some(cell) = self.rect_of(*cell)
+                && !cell.intersect(&rect).is_empty()
+            {
+                painter.stroke(cell.inset(2), theme::RADIUS_CONTROL, self.backdrop.blend(theme::ACCENT, 200));
+            }
+            // The frame that is being drawn.
+            if let Drag::Frame { from, to, .. } = &self.drag {
+                let frame = frame_of(*from, *to);
+                if !frame.intersect(&rect).is_empty() {
+                    painter.stroke(frame, 0, self.backdrop.blend(theme::ACCENT, 220));
+                }
+            }
+            // The name that is being typed.
+            if let Some(naming) = &self.naming
+                && !naming.field.rect().intersect(&rect).is_empty()
+            {
+                naming.field.paint(painter);
+            }
+        });
+    }
+
+    /// Draws the whole background, in pieces of [`PIECE_PIXELS`] at most:
+    /// bands as high as a row of cells, each cut into as many pieces as it
+    /// takes. The program never holds more than one piece of it.
+    fn draw_all(&self) {
+        let (width, height) = (self.size.0 as i32, self.size.1 as i32);
+        let band = duffos_desk::grid::CELL.1;
+        // The first band ends where the first row of cells ends, and is the
+        // highest: its pieces are the largest, and every later one fits
+        // into the memory of the first.
+        let first = duffos_desk::grid::MARGIN + band;
+        let piece = (PIECE_PIXELS / first).max(1);
+        let mut y = 0;
+        while y < height {
+            let bottom = if y == 0 { first } else { y + band }.min(height);
+            let mut x = 0;
+            while x < width {
+                let right = (x + piece).min(width);
+                self.draw_rect(Rect::new(x, y, right - x, bottom - y));
+                x = right;
+            }
+            y = bottom;
+        }
+    }
+
+    /// Draws a rectangle that changed, in pieces that are no larger than
+    /// those of [`Self::draw_all`].
+    fn draw_changed(&self, rect: Rect) {
+        let rect = rect.intersect(&Rect::new(0, 0, self.size.0 as i32, self.size.1 as i32));
+        if rect.is_empty() {
+            return;
+        }
+        let rows = (CHANGED_PIXELS / rect.w).max(1);
+        let mut y = rect.y;
+        while y < rect.bottom() {
+            let bottom = (y + rows).min(rect.bottom());
+            self.draw_rect(Rect::new(rect.x, y, rect.w, bottom - y));
+            y = bottom;
+        }
+    }
+
+    /// Notes that a rectangle of the background looks different now. It
+    /// is drawn when everything that has piled up has been looked at
+    /// ([`Self::show`]).
+    fn change(&mut self, rect: Rect) {
+        if !rect.is_empty() && !self.changed.contains(&rect) {
+            self.changed.push(rect);
+        }
+    }
+
+    /// Notes that the cell of an icon looks different now.
+    fn change_item(&mut self, index: Option<usize>) {
+        if let Some(rect) = index.and_then(|index| self.rect_of_item(index)) {
+            self.change(rect);
+        }
+    }
+
+    /// Notes that what a drop would do looks different now: `drop` is
+    /// what it was, or what it becomes.
+    fn change_drop(&mut self, drop: &Drop) {
+        match drop {
+            Drop::Nowhere => {}
+            Drop::Into(index) | Drop::Open(index) => self.change_item(Some(*index)),
+            Drop::From(cell) => {
+                if let Some(rect) = self.rect_of(*cell) {
+                    self.change(rect);
+                }
+            }
+            // Nothing marks the cells the dragged icons would stand in:
+            // the icons themselves are shown on their way there.
+            Drop::Cells(_) => {}
+        }
+    }
+
+    /// Shows the icons that are dragged this far from their cells, where
+    /// the pointer has taken them; `None` shows them no more.
+    fn go_with(&mut self, by: Option<(i32, i32)>) {
+        if by == self.going {
+            return;
+        }
+        let before = core::mem::replace(&mut self.going, by);
+        let cells: Vec<Rect> = self.selection.chosen().iter().filter_map(|&index| self.rect_of_item(index)).collect();
+        for cell in cells {
+            let was = before.map(|(across, down)| cell.translate(across, down));
+            let is = by.map(|(across, down)| cell.translate(across, down));
+            match (was, is) {
+                // From one move of the pointer to the next the two lie
+                // over each other: drawn as one piece.
+                (Some(was), Some(is)) if !was.intersect(&is).is_empty() => self.change(was.union(&is)),
+                (was, is) => {
+                    for rect in [was, is].into_iter().flatten() {
+                        self.change(rect);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Brings to the screen what has changed.
+    fn show(&mut self) {
+        let changed = core::mem::take(&mut self.changed);
+        if core::mem::take(&mut self.all_changed) {
+            self.draw_all();
+        } else {
+            for rect in changed {
+                self.draw_changed(rect);
+            }
+        }
+    }
+
+    // --- Choosing ----------------------------------------------------------------
+
+    /// What the test scenarios are told is chosen. For one icon, and for
+    /// none, these are the words the system used while it drew the icons
+    /// itself.
+    fn told_now(&self) -> String {
+        let label = |index: usize| self.items.get(index).map_or("?", |item| item.label.as_str());
+        match (self.selection.single(), self.selection.mark()) {
+            (Some(one), Some(mark)) if one == mark => format!("icon {} selected", label(one)),
+            (None, None) if self.selection.is_empty() => String::from("no icon selected"),
+            _ => format!("icons selected: {}", self.selection.describe(label)),
+        }
+    }
+
+    /// After what is chosen may have changed: `before` is what it was.
+    /// The icons that look different are drawn again, and the scenarios
+    /// are told.
+    fn chosen_changed(&mut self, before: &Selection) {
+        if *before == self.selection {
+            return;
+        }
+        for index in 0..self.items.len() {
+            let touched = |selection: &Selection| selection.is_chosen(index) || selection.mark() == Some(index);
+            if touched(before) || touched(&self.selection) {
+                self.change_item(Some(index));
+            }
+        }
+        let told = self.told_now();
+        if told != self.told {
+            test_line!("desktop", "{told}");
+            self.told = told;
+        }
+    }
+
+    /// Does something to what is chosen, and shows what came of it.
+    fn choose(&mut self, how: impl FnOnce(&mut Selection)) {
+        let before = self.selection.clone();
+        how(&mut self.selection);
+        self.chosen_changed(&before);
+    }
+
+    /// Chooses the icons of the things with these names, and no others.
+    fn choose_names(&mut self, names: &[String]) {
+        let found: Vec<usize> = self
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| names.iter().any(|name| name.eq_ignore_ascii_case(&item.entry.name)))
+            .map(|(index, _)| index)
+            .collect();
+        self.choose(|selection| selection.set(&found));
+    }
+
+    /// The entries of the icons that are chosen, in the order of their
+    /// cells.
+    fn chosen_entries(&self) -> Vec<Metadata> {
+        self.selection.chosen().iter().filter_map(|&index| self.items.get(index)).map(|item| item.entry.clone()).collect()
+    }
+
+    /// An arrow key: to the next icon in a direction. Alone it chooses
+    /// the icon it comes to; with Shift, everything from where the Shift
+    /// began to there, in the order of the cells; with Ctrl it moves the
+    /// mark and leaves what is chosen. With no mark, the first icon is the
+    /// one it comes to.
+    fn step(&mut self, direction: Direction, held: Modifiers) {
+        let cells: Vec<Cell> = self.items.iter().filter_map(|item| item.cell).collect();
+        let from = self.selection.mark().and_then(|index| self.items.get(index)).and_then(|item| item.cell);
+        let to = match from {
+            Some(from) => Grid::neighbour(from, direction, &cells),
+            None => self.grid.order().find(|cell| cells.contains(cell)),
+        };
+        let Some(index) = to.and_then(|cell| self.item_in(cell)) else {
+            return;
+        };
+        self.choose(|selection| {
+            if held.shift {
+                selection.extend(index);
+            } else if held.ctrl {
+                selection.mark_at(index);
+            } else {
+                selection.only(index);
+            }
+        });
+    }
+
+    /// A letter or a digit: to the next icon whose name begins with it,
+    /// from the mark on and round again.
+    fn jump_to(&mut self, typed: char) {
+        let begins = |item: &Item| item.label.chars().next().is_some_and(|first| first.to_lowercase().eq(typed.to_lowercase()));
+        let count = self.items.len();
+        let start = self.selection.mark().map_or(0, |mark| mark + 1);
+        let found = (0..count).map(|step| (start + step) % count).find(|&index| self.items[index].cell.is_some() && begins(&self.items[index]));
+        if let Some(index) = found {
+            self.choose(|selection| selection.only(index));
+        }
+    }
+
+    // --- Telling and asking ----------------------------------------------------------
+
+    /// Takes the question that is on the screen off it: nobody waits for
+    /// its answer any more.
+    fn withdraw(&mut self) {
+        if let Some(question) = self.question.take() {
+            question.withdraw();
+        }
+        self.pending = Pending::Nothing;
+    }
+
+    /// Shows something the user has to know: with the sign for something
+    /// that went wrong, or without.
+    fn show_words(&mut self, title: &str, text: &str, warning: bool) {
+        test_line!("icons", "tells: {title}: {}", text.replace('\n', " / "));
+        self.withdraw();
+        match ask::tell(title, text, warning) {
+            Ok(question) => self.question = Some(question),
+            Err(error) => test_line!("icons", "that could not be shown: {error}"),
+        }
+    }
+
+    /// Shows something that went wrong.
+    fn tell(&mut self, title: &str, text: &str) {
+        self.show_words(title, text, true);
+    }
+
+    /// Starts a program: for itself, or with a file to open.
+    fn start(&mut self, label: &str, program: &str, file: Option<&str>) {
+        match files::launch(program, file) {
+            Ok(_) => match file {
+                Some(file) => test_line!("icons", "opened {file} with {program}"),
+                None => test_line!("icons", "started {program}"),
+            },
+            Err((title, error)) => {
+                let what = if file.is_some() { "opened" } else { "started" };
+                self.tell(&format!("{title} could not be started"), &format!("{label} was not {what}: {error}."));
+            }
+        }
+    }
+
+    // --- Doing things with what is chosen -----------------------------------------------
+
+    /// Opens an icon: what the File Explorer does with the same file.
+    fn open(&mut self, index: usize) {
+        let Some(item) = self.items.get(index) else {
+            return;
+        };
+        let (label, entry) = (item.label.clone(), item.entry.clone());
+        let target = path::join(FOLDER, &entry.name);
+        test_line!("desktop", "icon {label} opened");
+        match files::opening_of(&mut self.kinds, &target, &entry) {
+            // A folder is shown by the File Explorer.
+            Ok(Opening::Folder(folder)) => match programs::file_of(programs::EXPLORER) {
+                Some(explorer) => self.start(&label, &explorer, Some(&folder)),
+                None => self.tell("The folder could not be opened", "The system has no File Explorer to show it."),
+            },
+            Ok(Opening::Program(program)) => self.start(&label, &program, None),
+            Ok(Opening::File {
+                path,
+                program: Some(program),
+                ..
+            }) => self.start(&label, &program, Some(&path)),
+            Ok(Opening::File { shown, .. }) => {
+                test_line!("icons", "no program is set for {}", entry.name);
+                self.tell(
+                    "No program is set for this file",
+                    &format!(
+                        "{} is a {}, and no program is set for such files. The File Explorer lets you choose one: open \
+                         the folder Desktop there and use \"Open with\".",
+                        entry.name, shown.kind.name
+                    ),
+                );
+            }
+            Err(refusal) => {
+                test_line!("icons", "{}", refusal.told);
+                match act::nowhere_question(&refusal, &target) {
+                    // A shortcut that leads nowhere can go to the bin.
+                    Some(words) => self.ask_bin(&words, alloc::vec![target]),
+                    None => self.tell(&refusal.title, &refusal.text),
+                }
+                self.stale |= refusal.stale;
+            }
+        }
+    }
+
+    /// Opens every icon that is chosen.
+    fn open_chosen(&mut self) {
+        let chosen = self.selection.chosen().to_vec();
+        if chosen.len() > act::MAX_OPENED {
+            let words = several::too_many_to_open(chosen.len(), act::MAX_OPENED);
+            self.tell(&words.title, &words.text);
+            return;
+        }
+        for index in chosen {
+            self.open(index);
+        }
+    }
+
+    /// Remembers what is chosen for pasting: as copies, or to be moved.
+    fn copy(&mut self, cut: bool) {
+        let entries = self.chosen_entries();
+        if entries.is_empty() {
+            return;
+        }
+        let said = act::copy(FOLDER, &entries, cut);
+        test_line!("icons", "{said}");
+        self.mark_leaving();
+    }
+
+    /// Puts what was copied or cut on the desktop.
+    fn paste(&mut self) {
+        match act::paste(&mut Disk, FOLDER, PLACE, &mut || true) {
+            Pasted::Nothing => test_line!("icons", "{}", several::NOTHING_TO_PASTE),
+            Pasted::Done { names, .. } => {
+                test_line!("icons", "pasted {} into {FOLDER}", names.join(", "));
+                self.put_at_wanted(&names);
+                self.read();
+                self.choose_names(&names);
+                self.all_changed = true;
+            }
+            Pasted::Stopped => {}
+            Pasted::Failed(words) => {
+                self.stale = true;
+                self.tell(&words.title, &words.text);
+            }
+        }
+    }
+
+    /// Puts shortcuts to what was copied or cut on the desktop: the things
+    /// themselves stay where they are.
+    fn paste_shortcuts(&mut self) {
+        match act::paste_shortcuts(&mut Disk) {
+            Pasted::Nothing => test_line!("icons", "{}", several::NOTHING_TO_PASTE),
+            Pasted::Done { names, .. } => {
+                test_line!("icons", "pasted shortcuts {} into {FOLDER}", names.join(", "));
+                self.put_at_wanted(&names);
+                self.read();
+                self.choose_names(&names);
+                self.all_changed = true;
+            }
+            Pasted::Stopped => {}
+            Pasted::Failed(words) => {
+                self.stale = true;
+                self.tell(&words.title, &words.text);
+            }
+        }
+    }
+
+    /// Gives things that are new on the desktop the cell the menu was
+    /// opened in and the free cells that follow it, down the column and
+    /// on in the next. Everything else keeps its cell. Without such a cell
+    /// the new things stand where there is room, like any others.
+    fn put_at_wanted(&mut self, names: &[String]) {
+        let Some(wanted) = self.wanted.take() else {
+            return;
+        };
+        if names.is_empty() || !self.grid.has(wanted) {
+            return;
+        }
+        self.keep_places();
+        let taken: Vec<Cell> = Self::kept_places().into_iter().map(|(cell, _)| cell).collect();
+        let free = self.grid.order().skip_while(|cell| *cell != wanted).filter(|cell| !taken.contains(cell));
+        for (name, cell) in names.iter().zip(free) {
+            Self::keep_place(cell, name);
+        }
+    }
+
+    /// Deletes what is chosen: it goes to the Recycle Bin, without a
+    /// question. With `for_good` (Shift and Delete) it is deleted for good
+    /// instead, after a question whose answer comes later
+    /// ([`Self::look`]).
+    fn delete(&mut self, for_good: bool) {
+        let entries = self.chosen_entries();
+        if entries.is_empty() {
+            return;
+        }
+        let targets = act::paths_of(FOLDER, &entries);
+        if !for_good && act::go_to_bin(&targets) {
+            self.bin_now(&targets);
+            return;
+        }
+        let words = act::delete_question(&mut Disk, FOLDER, &entries);
+        self.ask_delete(&words, targets);
+    }
+
+    /// Asks a question to which "Delete" deletes the things at these
+    /// paths for good.
+    fn ask_delete(&mut self, words: &several::Words, targets: Vec<String>) {
+        test_line!("icons", "asks: {}: {}", words.title, words.text);
+        self.withdraw();
+        match ask::ask(&words.title, &words.text, &["Delete", "Cancel"], true) {
+            Ok(question) => {
+                self.question = Some(question);
+                self.pending = Pending::Delete(targets);
+            }
+            Err(error) => test_line!("icons", "that could not be asked: {error}"),
+        }
+    }
+
+    /// Asks a question to which the first answer puts the things at these
+    /// paths into the Recycle Bin: about a shortcut that leads nowhere.
+    fn ask_bin(&mut self, words: &several::Words, targets: Vec<String>) {
+        test_line!("icons", "asks: {}: {}", words.title, words.text);
+        self.withdraw();
+        match ask::ask(&words.title, &words.text, &several::NOWHERE_ANSWERS, true) {
+            Ok(question) => {
+                self.question = Some(question);
+                self.pending = Pending::Bin(targets);
+            }
+            Err(error) => test_line!("icons", "that could not be asked: {error}"),
+        }
+    }
+
+    /// Puts the things at these paths into the Recycle Bin. On a volume
+    /// that has no room for what the bin writes down, it asks whether
+    /// they are to be deleted for good.
+    fn bin_now(&mut self, targets: &[String]) {
+        let binned = act::bin(&mut Disk, targets);
+        for target in &binned.gone {
+            test_line!("icons", "binned {target}");
+        }
+        let said = binned.said();
+        if !said.is_empty() {
+            test_line!("icons", "{said}");
+        }
+        self.read();
+        self.all_changed = true;
+        if let Some(words) = binned.full_question() {
+            self.ask_delete(&words, binned.full.clone());
+        } else if let Some(words) = binned.failure() {
+            self.tell(&words.title, &words.text);
+        }
+    }
+
+    /// Asks whether the Recycle Bin is to be emptied.
+    fn empty_bin(&mut self) {
+        let Some(words) = act::empty_question(&mut Disk) else {
+            test_line!("icons", "{}", several::BIN_IS_EMPTY);
+            return;
+        };
+        test_line!("icons", "asks: {}: {}", words.title, words.text);
+        self.withdraw();
+        match ask::ask(&words.title, &words.text, &["Empty", "Cancel"], true) {
+            Ok(question) => {
+                self.question = Some(question);
+                self.pending = Pending::Empty;
+            }
+            Err(error) => test_line!("icons", "that could not be asked: {error}"),
+        }
+    }
+
+    /// Empties the Recycle Bin: the answer was yes.
+    fn empty_bin_now(&mut self) {
+        let emptied = bin::empty(&mut Disk, &mut || true);
+        test_line!("icons", "{}", several::emptied(emptied.gone));
+        self.read();
+        self.all_changed = true;
+        if let Some((name, ops::Halt::Error(error))) = &emptied.halt {
+            let words = several::not_deleted(name, widgets::explain(*error));
+            self.tell(&words.title, &words.text);
+        }
+    }
+
+    /// Deletes the things at these paths for good: the answer was yes.
+    fn delete_now(&mut self, targets: &[String]) {
+        let deleted = act::delete(&mut Disk, targets, &mut || true);
+        for target in &deleted.gone {
+            test_line!("icons", "deleted {target}");
+        }
+        self.read();
+        self.all_changed = true;
+        if let Some(words) = deleted.failure() {
+            self.tell(&words.title, &words.text);
+        }
+    }
+
+    /// Shows what there is to know about what is chosen.
+    fn properties(&mut self) {
+        let entries = self.chosen_entries();
+        if entries.is_empty() {
+            return;
+        }
+        let facts = act::properties(&mut self.kinds, &mut Disk, FOLDER, &entries);
+        let lines: Vec<String> = facts.iter().map(|(what, fact)| format!("{what}: {fact}")).collect();
+        self.show_words("Properties", &lines.join("\n"), false);
+    }
+
+    /// Makes a folder or an empty text file on the desktop, with a name
+    /// that is free and ready to be typed over.
+    fn create(&mut self, folder: bool) {
+        let wanted = if folder { "New folder" } else { "New text file.txt" };
+        let name = names::free(wanted, &mut |name| ops::exists(&mut Disk, &path::join(FOLDER, name)));
+        let target = path::join(FOLDER, &name);
+        let made = if folder { fs::create_dir(&target) } else { fs::write(&target, &[], WriteMode::Replace) };
+        match made {
+            Ok(()) => {
+                test_line!("icons", "made {target}");
+                self.put_at_wanted(core::slice::from_ref(&name));
+                self.read();
+                self.choose_names(core::slice::from_ref(&name));
+                self.all_changed = true;
+                if let Some(index) = self.selection.single() {
+                    self.start_naming(index);
+                }
+            }
+            Err(error) => {
+                self.stale = true;
+                self.tell("That did not work", &format!("{name} could not be made. {}", widgets::explain(error)));
+            }
+        }
+    }
+
+    // --- Names ------------------------------------------------------------------------------
+
+    /// Lets the user type another name for the one icon that is chosen.
+    fn rename(&mut self) {
+        match self.selection.single() {
+            Some(index) => self.start_naming(index),
+            None if self.selection.count() > 1 => test_line!("icons", "{}", several::ONE_NAME_AT_A_TIME),
+            None => {}
+        }
+    }
+
+    /// Puts a field under an icon, with its name in it, ready to be typed
+    /// over: all of the name of a folder or a shortcut, of a file the part
+    /// in front of its ending.
+    fn start_naming(&mut self, index: usize) {
+        self.end_naming(true);
+        let (Some(item), Some(cell)) = (self.items.get(index), self.rect_of_item(index)) else {
+            return;
+        };
+        let mut field = TextField::new("");
+        field.place(self.name_rect(cell));
+        field.set_text(&item.label);
+        if item.entry.is_dir || item.link {
+            field.select_all();
+        } else {
+            field.select_first(names::split(&item.label).0.chars().count());
+        }
+        field.set_focused(true);
+        test_line!("icons", "a name for {}", item.label);
+        let rect = field.rect();
+        self.naming = Some(Naming {
+            name: item.entry.name.clone(),
+            link: item.link,
+            field,
+        });
+        self.change(rect);
+        self.change(cell);
+    }
+
+    /// Ends the typing of a name: with `keep`, the thing gets the name
+    /// that was typed, if it can have it.
+    fn end_naming(&mut self, keep: bool) {
+        let Some(naming) = self.naming.take() else {
+            return;
+        };
+        self.change(naming.field.rect());
+        let index = self.items.iter().position(|item| item.entry.name == naming.name);
+        self.change_item(index);
+        let typed = String::from(naming.field.text().trim());
+        let name = if naming.link { shortcut::file_name(&typed) } else { typed.clone() };
+        if !keep || name == naming.name {
+            test_line!("icons", "the name stays {}", naming.name);
+            return;
+        }
+        if let Err(why) = names::check(&typed) {
+            test_line!("icons", "the name stays {}", naming.name);
+            self.tell("This name cannot be used", why);
+            return;
+        }
+        let (source, target) = (path::join(FOLDER, &naming.name), path::join(FOLDER, &name));
+        // The same name in other letters is no other thing.
+        if !name.eq_ignore_ascii_case(&naming.name) && ops::exists(&mut Disk, &target) {
+            test_line!("icons", "the name stays {}", naming.name);
+            let words = several::name_taken(&typed, PLACE);
+            self.tell(&words.title, &words.text);
+            return;
+        }
+        match fs::rename(&source, &target) {
+            Ok(()) => {
+                test_line!("icons", "renamed {source} to {target}");
+                // The icon stays where it stands, under its new name.
+                self.keep_places();
+                for (cell, kept) in Self::kept_places() {
+                    if kept == naming.name {
+                        Self::keep_place(cell, &name);
+                    }
+                }
+                self.read();
+                self.choose_names(core::slice::from_ref(&name));
+                self.all_changed = true;
+            }
+            Err(error) => {
+                self.stale = true;
+                self.tell(
+                    "The name was not changed",
+                    &format!("{} could not be renamed. {}", naming.name, widgets::explain(error)),
+                );
+            }
+        }
+    }
+
+    /// A key while a name is typed.
+    fn naming_key(&mut self, key: KeyEvent) {
+        match key.key {
+            Key::Enter => self.end_naming(true),
+            Key::Escape => self.end_naming(false),
+            Key::Tab | Key::Up | Key::Down => {}
+            _ => {
+                if let Some(naming) = &mut self.naming {
+                    naming.field.key(&key);
+                    let rect = naming.field.rect();
+                    self.change(rect);
+                }
+            }
+        }
+    }
+
+    // --- Moving icons -------------------------------------------------------------------------
+
+    /// The cells of the icons that are chosen and of those that are not:
+    /// the ones that move, each with its number, and the ones that stay.
+    fn moving_and_standing(&self) -> (Vec<(usize, Cell)>, Vec<Cell>) {
+        let mut moving = Vec::new();
+        let mut standing = Vec::new();
+        for (index, item) in self.items.iter().enumerate() {
+            match item.cell {
+                Some(cell) if self.selection.is_chosen(index) => moving.push((index, cell)),
+                Some(cell) => standing.push(cell),
+                None => {}
+            }
+        }
+        (moving, standing)
+    }
+
+    /// Puts icons into other cells, and writes down where they stand now.
+    fn move_to(&mut self, moves: &[(usize, Cell)]) {
+        let moves: Vec<(String, String, Cell)> = moves
+            .iter()
+            .filter_map(|(index, cell)| self.items.get(*index).map(|item| (item.entry.name.clone(), item.label.clone(), *cell)))
+            .filter(|(name, _, cell)| !self.items.iter().any(|item| item.entry.name == *name && item.cell == Some(*cell)))
+            .collect();
+        if moves.is_empty() {
+            return;
+        }
+        // Every icon that is shown has a kept place from here on: the ones
+        // that stay must not follow the order of their names again.
+        self.keep_places();
+        // The old places go first: one icon may move into the cell another
+        // one leaves.
+        for (cell, kept) in Self::kept_places() {
+            if moves.iter().any(|(name, _, _)| *name == kept) {
+                let _ = registry::remove(&places::key(cell));
+            }
+        }
+        for (name, _, cell) in &moves {
+            Self::keep_place(*cell, name);
+        }
+        let told: Vec<String> = moves.iter().map(|(_, label, cell)| format!("{label} to {}", places::name_of(*cell))).collect();
+        test_line!("icons", "moved {}", told.join(", "));
+        self.read();
+        self.all_changed = true;
+    }
+
+    /// Alt and an arrow key: the icons that are chosen move by a cell,
+    /// past the icons that stay.
+    fn nudge(&mut self, direction: Direction) {
+        let (moving, standing) = self.moving_and_standing();
+        let cells: Vec<Cell> = moving.iter().map(|(_, cell)| *cell).collect();
+        match self.grid.stepped(&standing, &cells, direction) {
+            Some(cells) => {
+                let moves: Vec<(usize, Cell)> = moving.iter().map(|(index, _)| *index).zip(cells).collect();
+                self.move_to(&moves);
+            }
+            None if moving.is_empty() => {}
+            None => test_line!("icons", "there is no room that way"),
+        }
+    }
+
+    /// The folder that things dropped on an icon go into: the icon is a
+    /// folder, or a shortcut to one. The Recycle Bin is one of them: what
+    /// is dropped on it is deleted.
+    fn takes(&mut self, index: usize) -> Option<String> {
+        if let Some((asked, folder)) = &self.asked
+            && *asked == index
+        {
+            return folder.clone();
+        }
+        let item = self.items.get(index)?;
+        let target = path::join(FOLDER, &item.entry.name);
+        let folder = if item.entry.is_dir {
+            Some(target)
+        } else if item.link {
+            match files::opening_of(&mut self.kinds, &target, &item.entry) {
+                Ok(Opening::Folder(folder)) => Some(folder),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        self.asked = Some((index, folder.clone()));
+        folder
+    }
+
+    /// The program that files dropped on an icon are opened with: the icon
+    /// is a program, or a shortcut to one.
+    fn opens(&mut self, index: usize) -> Option<String> {
+        if let Some((asked, program)) = &self.asked_program
+            && *asked == index
+        {
+            return program.clone();
+        }
+        let item = self.items.get(index)?;
+        let target = path::join(FOLDER, &item.entry.name);
+        let program = files::program_of(&mut self.kinds, &target, &item.entry);
+        self.asked_program = Some((index, program.clone()));
+        program
+    }
+
+    /// What letting go of the dragged icons at a point would do. `from` is
+    /// where the pointer took them, by the icon `grabbed`.
+    fn drop_at(&mut self, x: i32, y: i32, grabbed: usize, from: (i32, i32)) -> Drop {
+        if let Some(over) = self.item_at(x, y)
+            && !self.selection.is_chosen(over)
+            && let Some(folder) = self.takes(over)
+        {
+            // Not a folder into itself, and nothing to where it is.
+            let sources = act::paths_of(FOLDER, &self.chosen_entries());
+            return match act::would_drop(&sources, &folder, false) {
+                Dropping::Nothing => Drop::Nowhere,
+                Dropping::Move | Dropping::Copy => Drop::Into(over),
+            };
+        }
+        // The icons are shown as far from their cells as the pointer has
+        // gone, and each goes to the cell it is shown nearest to. The one
+        // that was taken says how many cells that is, for all of them.
+        let stood = self.items.get(grabbed).and_then(|item| item.cell);
+        let Some((stood, area)) = stood.and_then(|cell| Some((cell, self.rect_of(cell)?))) else {
+            return Drop::Nowhere;
+        };
+        let middle = (area.x + area.w / 2 + x - from.0, area.y + area.h / 2 + y - from.1);
+        let Some(to) = self.grid.nearest_cell(middle.0, middle.1) else {
+            return Drop::Nowhere;
+        };
+        let columns = i32::from(to.column) - i32::from(stood.column);
+        let rows = i32::from(to.row) - i32::from(stood.row);
+        if (columns, rows) == (0, 0) {
+            return Drop::Nowhere;
+        }
+        let (moving, standing) = self.moving_and_standing();
+        let cells: Vec<Cell> = moving.iter().map(|(_, cell)| *cell).collect();
+        let placed = self.grid.dropped(&standing, &cells, columns, rows);
+        Drop::Cells(moving.iter().map(|(index, _)| *index).zip(placed).collect())
+    }
+
+    /// Moves what is chosen into the folder of an icon.
+    fn move_into(&mut self, index: usize) {
+        let Some(folder) = self.takes(index) else {
+            return;
+        };
+        let sources = act::paths_of(FOLDER, &self.chosen_entries());
+        self.put_into(&sources, &folder, false);
+    }
+
+    /// Puts the things at these paths into a folder that an icon stands
+    /// for: moved, or as copies. Into the Recycle Bin they go as Delete
+    /// puts them there.
+    fn put_into(&mut self, sources: &[String], folder: &str, copy: bool) {
+        if folder.eq_ignore_ascii_case(bin::FOLDER) {
+            self.bin_now(sources);
+            return;
+        }
+        match act::drop_into(&mut Disk, sources, copy, folder, "in that folder", &mut || true) {
+            Pasted::Done { names, cut } => {
+                let done = if cut { "moved" } else { "copied" };
+                test_line!("icons", "{done} {} into {folder}", names.join(", "));
+            }
+            Pasted::Failed(words) => self.tell(&words.title, &words.text),
+            Pasted::Nothing | Pasted::Stopped => {}
+        }
+        self.read();
+        self.all_changed = true;
+    }
+
+    /// Hands the files at these paths to the program of an icon, each to
+    /// a window of its own.
+    fn open_with(&mut self, index: usize, sources: &[String]) {
+        let Some(program) = self.opens(index) else {
+            return;
+        };
+        for source in sources {
+            let name = String::from(path::file_name(source).unwrap_or(source));
+            self.start(&name, &program, Some(source));
+        }
+    }
+
+    /// The icons that were dragged inside the desktop are let go: `drop`
+    /// is what that does, one of the things [`Self::drop_at`] says.
+    fn let_go(&mut self, drop: Drop) {
+        match drop {
+            Drop::Nowhere | Drop::From(_) | Drop::Open(_) => test_line!("icons", "dropped where they were"),
+            Drop::Into(index) => self.move_into(index),
+            Drop::Cells(cells) => self.move_to(&cells),
+        }
+    }
+
+    // --- Things the system carries ----------------------------------------------------------
+
+    /// The icons that are chosen begin to go with the pointer, and the
+    /// system is asked to carry them. Returns whether it does. It does not
+    /// if the button is up again already: then the icons go as they did
+    /// before the system carried anything, inside the desktop.
+    fn begin_carry(&mut self) -> bool {
+        let items = &self.items;
+        let label = |index: usize| items.get(index).map_or("?", |item| item.label.as_str());
+        test_line!("icons", "dragging {}", self.selection.describe(label));
+        let chosen: Vec<&Item> = self.selection.chosen().iter().filter_map(|&index| items.get(index)).collect();
+        let paths: Vec<String> = chosen.iter().map(|item| path::join(FOLDER, &item.entry.name)).collect();
+        let labels: Vec<&str> = chosen.iter().map(|item| item.label.as_str()).collect();
+        let icon = match chosen.as_slice() {
+            [one] => one.icon,
+            _ => Icon::File,
+        };
+        drag::begin(&Carried::Files(paths), icon, &several::called(&labels))
+    }
+
+    /// What letting go of the things at `paths` at a point would do; the
+    /// table in the plan of this phase, row by row. `copy` says that the
+    /// key for a copy is held, `can_open` that a program can be handed
+    /// them all.
+    fn landing(&mut self, x: i32, y: i32, paths: &[String], copy: bool, can_open: bool) -> Landing {
+        if !self.shown || paths.is_empty() {
+            return Landing::Nothing;
+        }
+        if let Some(index) = self.item_at(x, y) {
+            if let Some(folder) = self.takes(index) {
+                return match act::would_drop(paths, &folder, copy) {
+                    Dropping::Nothing => Landing::Nothing,
+                    dropping => Landing::Folder {
+                        index,
+                        folder,
+                        copy: dropping == Dropping::Copy,
+                    },
+                };
+            }
+            if self.opens(index).is_some() {
+                return if can_open { Landing::Program { index } } else { Landing::Nothing };
+            }
+        }
+        // The empty desktop, and the icon of a file: onto the desktop.
+        let cell = self.grid.nearest_cell(x, y);
+        match act::would_drop(paths, FOLDER, copy) {
+            Dropping::Move => Landing::Desktop { cell, copy: false },
+            Dropping::Copy => Landing::Desktop { cell, copy: true },
+            // They are on the desktop already, as a File Explorer shows it
+            // that shows this folder: their icons go to where they are let
+            // go. The desktop itself, and what it lies in, goes nowhere.
+            Dropping::Nothing => match cell {
+                Some(cell) if !copy && paths.iter().all(|source| path::parent(source).eq_ignore_ascii_case(FOLDER)) => {
+                    Landing::Places { cell }
+                }
+                _ => Landing::Nothing,
+            },
+        }
+    }
+
+    /// Something is carried over the desktop, and the pointer is here:
+    /// shows where the things would go, and tells the system what letting
+    /// go would do.
+    fn carried_over(&mut self, x: i32, y: i32, copy: bool, own: bool) {
+        let before = self.hovered.take();
+        self.change_item(before);
+        let taken = match &self.drag {
+            Drag::Icons {
+                grabbed, from, carried: true, ..
+            } if own && !copy => Some((*grabbed, *from)),
+            _ => None,
+        };
+        // Icons of the desktop go with the pointer, where they can be seen
+        // on their way.
+        self.go_with(taken.map(|(_, from)| (x - from.0, y - from.1)));
+        let (drop, effect, told) = if let Some((grabbed, from)) = taken {
+            // Icons of the desktop, on the desktop: as they always went.
+            let drop = self.drop_at(x, y, grabbed, from);
+            let effect = match drop {
+                Drop::Nowhere | Drop::From(_) | Drop::Open(_) => Effect::Nothing,
+                Drop::Into(_) | Drop::Cells(_) => Effect::Move,
+            };
+            (drop, effect, String::new())
+        } else {
+            let (paths, can_open) = self.carried.take().unwrap_or_else(|| {
+                let paths = match drag::carried() {
+                    Some(Carried::Files(paths)) => paths,
+                    _ => Vec::new(),
+                };
+                let can_open = act::can_open_all(&mut Disk, &paths);
+                (paths, can_open)
+            });
+            let landing = self.landing(x, y, &paths, copy, can_open);
+            self.carried = Some((paths, can_open));
+            let label = |index: usize| self.items.get(index).map_or("?", |item| item.label.as_str());
+            let how = |copy: bool| if copy { (Effect::Copy, "copy") } else { (Effect::Move, "move") };
+            match landing {
+                Landing::Nothing => (Drop::Nowhere, Effect::Nothing, String::from("nothing")),
+                Landing::Folder { index, folder, copy } => {
+                    (Drop::Into(index), how(copy).0, format!("{} into {folder}, on {}", how(copy).1, label(index)))
+                }
+                Landing::Program { index } => (Drop::Open(index), Effect::Use, format!("open with {}", label(index))),
+                Landing::Desktop { cell, copy } => {
+                    let at = cell.map_or_else(|| String::from("no cell"), places::name_of);
+                    (cell.map_or(Drop::Nowhere, Drop::From), how(copy).0, format!("{} onto the desktop, at {at}", how(copy).1))
+                }
+                Landing::Places { cell } => {
+                    (Drop::From(cell), Effect::Move, format!("the icons go to {}", places::name_of(cell)))
+                }
+            }
+        };
+        if drop != self.drop {
+            let before = core::mem::replace(&mut self.drop, drop.clone());
+            self.change_drop(&before);
+            self.change_drop(&drop);
+        }
+        if told != self.told_over {
+            if !told.is_empty() {
+                test_line!("icons", "letting go here: {told}");
+            }
+            self.told_over = told;
+        }
+        self.window.answer_drop(effect);
+    }
+
+    /// Nothing is carried over the desktop any more.
+    fn carried_away(&mut self) {
+        self.go_with(None);
+        let before = core::mem::replace(&mut self.drop, Drop::Nowhere);
+        self.change_drop(&before);
+        self.carried = None;
+        self.told_over.clear();
+    }
+
+    /// What was carried was let go over the desktop, at this point.
+    fn dropped(&mut self, x: i32, y: i32, copy: bool, own: bool) {
+        self.carried_away();
+        // What was being typed is the name.
+        self.end_naming(true);
+        let taken = match &self.drag {
+            Drag::Icons {
+                grabbed, from, carried: true, ..
+            } if own && !copy => Some((*grabbed, *from)),
+            _ => None,
+        };
+        if own {
+            // The drag that began here is over with this.
+            self.drag = Drag::Nothing;
+        }
+        if let Some((grabbed, from)) = taken {
+            // Icons of the desktop, on the desktop: as they always went.
+            // Decided again, from where the button was let go.
+            let drop = self.drop_at(x, y, grabbed, from);
+            self.let_go(drop);
+            return;
+        }
+        let paths = match drag::carried() {
+            Some(Carried::Files(paths)) => paths,
+            _ => Vec::new(),
+        };
+        let can_open = act::can_open_all(&mut Disk, &paths);
+        match self.landing(x, y, &paths, copy, can_open) {
+            Landing::Nothing => test_line!("icons", "let go where nothing takes it"),
+            Landing::Folder { folder, copy, .. } => self.put_into(&paths, &folder, copy),
+            Landing::Program { index } => self.open_with(index, &paths),
+            Landing::Desktop { cell, copy } => match act::drop_into(&mut Disk, &paths, copy, FOLDER, PLACE, &mut || true) {
+                Pasted::Done { names, cut } => {
+                    let done = if cut { "moved" } else { "copied" };
+                    test_line!("icons", "{done} {} into {FOLDER}", names.join(", "));
+                    // They stand where they were let go.
+                    self.wanted = cell;
+                    self.put_at_wanted(&names);
+                    self.read();
+                    self.choose_names(&names);
+                    self.all_changed = true;
+                }
+                Pasted::Failed(words) => {
+                    self.stale = true;
+                    self.tell(&words.title, &words.text);
+                }
+                Pasted::Nothing | Pasted::Stopped => {}
+            },
+            Landing::Places { cell } => {
+                let names: Vec<String> = act::names_in(&paths).into_iter().map(String::from).collect();
+                test_line!("icons", "put {} at {}", names.join(", "), places::name_of(cell));
+                self.stand_from(cell, &names);
+                self.read();
+                self.choose_names(&names);
+                self.all_changed = true;
+            }
+        }
+    }
+
+    /// Puts icons that stand on the desktop into a cell and the free cells
+    /// that follow it, by the names of their files. Everything else keeps
+    /// its cell.
+    fn stand_from(&mut self, first: Cell, names: &[String]) {
+        if !self.grid.has(first) {
+            return;
+        }
+        self.keep_places();
+        // The cells these icons leave are free for them.
+        let mut taken = Vec::new();
+        for (cell, kept) in Self::kept_places() {
+            if names.iter().any(|name| name.eq_ignore_ascii_case(&kept)) {
+                let _ = registry::remove(&places::key(cell));
+            } else {
+                taken.push(cell);
+            }
+        }
+        let free = self.grid.order().skip_while(|cell| *cell != first).filter(|cell| !taken.contains(cell));
+        for (name, cell) in names.iter().zip(free) {
+            Self::keep_place(cell, name);
+        }
+    }
+
+    /// The system says how the drag that began here ended.
+    fn drag_ended(&mut self, taken: bool) {
+        self.carried_away();
+        if matches!(self.drag, Drag::Icons { carried: true, .. }) {
+            self.drag = Drag::Nothing;
+            let how = if taken { "it was taken" } else { "nothing took it" };
+            test_line!("icons", "the drag is over, {how}");
+        }
+    }
+
+    /// Puts all icons in order, down the columns from the first cell: by
+    /// their names, or by their kinds and then by their names.
+    fn arrange(&mut self, by_kind: bool) {
+        let mut order: Vec<(String, String, String)> = Vec::with_capacity(self.items.len());
+        for item in &self.items {
+            let kind = if by_kind { self.kinds.name_of(&item.entry).to_lowercase() } else { String::new() };
+            order.push((kind, item.label.to_lowercase(), item.entry.name.clone()));
+        }
+        order.sort();
+        for (cell, _) in Self::kept_places() {
+            let _ = registry::remove(&places::key(cell));
+        }
+        for ((_, _, name), cell) in order.iter().zip(self.grid.order()) {
+            Self::keep_place(cell, name);
+        }
+        test_line!("icons", "arranged by {}", if by_kind { "kind" } else { "name" });
+        self.read();
+        self.all_changed = true;
+    }
+
+    // --- Menus -------------------------------------------------------------------
+
+    /// The menu for what is chosen, or for the desktop if nothing is.
+    fn show_menu(&mut self, x: i32, y: i32) {
+        let chosen = self.selection.chosen().to_vec();
+        // Whether the icons show: a mark beside the item says that they do,
+        // and choosing the item turns it around.
+        let view = |shown: bool| {
+            let icons = MenuItem::new(SHOW_ICONS, "Show the icons");
+            MenuItem::new(MORE, "View")
+                .icon(Icon::Grid)
+                .submenu(alloc::vec![if shown { icons.icon(Icon::Check) } else { icons }])
+        };
+        let items = match chosen.as_slice() {
+            [] if !self.shown => alloc::vec![
+                view(false),
+                MenuItem::new(REFRESH, "Refresh").shortcut("F5").icon(Icon::Restart),
+                MenuItem::separator(),
+                MenuItem::new(OPEN_FOLDER, "Open the folder Desktop").icon(Icon::FolderOutline),
+                MenuItem::new(SETTINGS, "Settings").icon(Icon::Settings),
+            ],
+            [] => {
+                let folder = match self.hidden {
+                    0 => String::from("Open the folder Desktop"),
+                    hidden => format!("Open the folder Desktop ({hidden} more there)"),
+                };
+                alloc::vec![
+                    view(true),
+                    MenuItem::new(MORE, "Sort by").icon(Icon::Sort).submenu(alloc::vec![
+                        MenuItem::new(ARRANGE_BY_NAME, "Name"),
+                        MenuItem::new(ARRANGE_BY_KIND, "Kind"),
+                    ]),
+                    MenuItem::new(REFRESH, "Refresh").shortcut("F5").icon(Icon::Restart),
+                    MenuItem::separator(),
+                    MenuItem::new(MORE, "New").icon(Icon::Plus).submenu(alloc::vec![
+                        MenuItem::new(NEW_FOLDER, "Folder").shortcut("Ctrl+Shift+N").icon(Icon::Folder),
+                        MenuItem::new(NEW_TEXT_FILE, "Text file").icon(Icon::TextFile),
+                    ]),
+                    MenuItem::new(PASTE, "Paste").shortcut("Ctrl+V").icon(Icon::Clipboard).enabled(act::can_paste()),
+                    MenuItem::new(PASTE_SHORTCUT, "Paste shortcut").icon(Icon::Link).enabled(act::can_paste()),
+                    MenuItem::separator(),
+                    MenuItem::new(OPEN_FOLDER, &folder).icon(Icon::FolderOutline),
+                    MenuItem::new(SETTINGS, "Settings").icon(Icon::Settings),
+                ]
+            }
+            [one] => {
+                let mut items = alloc::vec![MenuItem::new(OPEN, "Open").shortcut("Enter")];
+                // The Recycle Bin can be emptied from its icon.
+                if self.items.get(*one).is_some_and(|item| item.bin) {
+                    items.push(MenuItem::new(EMPTY_BIN, "Empty the Recycle Bin...").enabled(self.bin_full));
+                }
+                items.extend([
+                    MenuItem::separator(),
+                    MenuItem::new(CUT, "Cut").shortcut("Ctrl+X"),
+                    MenuItem::new(COPY, "Copy").shortcut("Ctrl+C"),
+                    MenuItem::separator(),
+                    MenuItem::new(RENAME, "Rename").shortcut("F2"),
+                    MenuItem::new(DELETE, "Delete").shortcut("Del"),
+                    MenuItem::separator(),
+                    MenuItem::new(PROPERTIES, "Properties").shortcut("Alt+Enter"),
+                ]);
+                items
+            }
+            _ => alloc::vec![
+                MenuItem::new(OPEN, "Open").shortcut("Enter"),
+                MenuItem::separator(),
+                MenuItem::new(CUT, "Cut").shortcut("Ctrl+X"),
+                MenuItem::new(COPY, "Copy").shortcut("Ctrl+C"),
+                MenuItem::separator(),
+                MenuItem::new(DELETE, "Delete").shortcut("Del"),
+                MenuItem::separator(),
+                MenuItem::new(PROPERTIES, "Properties").shortcut("Alt+Enter"),
+            ],
+        };
+        match chosen.as_slice() {
+            [] => test_line!("icons", "menu of the desktop"),
+            [one] => test_line!("icons", "menu of {}", self.items.get(*one).map_or("?", |item| item.label.as_str())),
+            many => test_line!("icons", "menu of {} icons", many.len()),
+        }
+        self.window.popup_menu(x, y, items);
+    }
+
+    /// The right button of the mouse: the menu of the icon under the
+    /// pointer, of everything that is chosen if that icon is part of it,
+    /// or of the desktop.
+    fn menu(&mut self, x: i32, y: i32) {
+        self.end_naming(true);
+        let over = self.item_at(x, y);
+        self.choose(|selection| match over {
+            Some(index) if selection.is_chosen(index) => {}
+            Some(index) => selection.only(index),
+            None => selection.clear(),
+        });
+        // A new thing goes where the menu was asked for.
+        self.wanted = if over.is_none() { self.grid.cell_at(x, y) } else { None };
+        self.show_menu(x, y);
+    }
+
+    /// Shift+F10: the same menu, beside the icon the mark is on, or in the
+    /// corner of the desktop.
+    fn menu_by_key(&mut self) {
+        self.wanted = None;
+        let marked = self.selection.mark().filter(|mark| self.selection.is_chosen(*mark));
+        match marked.and_then(|mark| self.rect_of_item(mark)) {
+            Some(cell) => self.show_menu(cell.x + cell.w / 2, cell.y + cell.h / 2),
+            None => {
+                self.choose(Selection::clear);
+                self.show_menu(duffos_desk::grid::MARGIN, duffos_desk::grid::MARGIN);
+            }
+        }
+    }
+
+    fn chose(&mut self, id: u16) {
+        match id {
+            OPEN => self.open_chosen(),
+            CUT => self.copy(true),
+            COPY => self.copy(false),
+            PASTE => self.paste(),
+            PASTE_SHORTCUT => self.paste_shortcuts(),
+            RENAME => self.rename(),
+            DELETE => self.delete(false),
+            EMPTY_BIN => self.empty_bin(),
+            PROPERTIES => self.properties(),
+            NEW_FOLDER => self.create(true),
+            NEW_TEXT_FILE => self.create(false),
+            ARRANGE_BY_NAME => self.arrange(false),
+            ARRANGE_BY_KIND => self.arrange(true),
+            SHOW_ICONS => {
+                let shown = !self.shown;
+                // Settings shows the same switch: the registry is where it
+                // is kept, and the answer comes back from there.
+                if let Err(error) = registry::write(system::DESKTOP_ICONS, &Value::YesNo(shown)) {
+                    test_line!("icons", "the switch could not be stored: {}", error.message());
+                }
+            }
+            REFRESH => {
+                self.kinds.forget();
+                self.kinds.forget_pictures();
+                self.read();
+                self.all_changed = true;
+            }
+            OPEN_FOLDER => match programs::file_of(programs::EXPLORER) {
+                Some(explorer) => self.start("Desktop", &explorer, Some(FOLDER)),
+                None => self.tell("The folder could not be opened", "The system has no File Explorer to show it."),
+            },
+            SETTINGS => match programs::file_of(programs::SETTINGS) {
+                Some(settings) => self.start("Settings", &settings, None),
+                None => self.tell("Settings could not be opened", "The system has no program called Settings."),
+            },
+            _ => {}
+        }
+    }
+
+    // --- What the user does --------------------------------------------------------
+
+    fn key(&mut self, key: KeyEvent) {
+        if self.naming.is_some() {
+            self.naming_key(key);
+            return;
+        }
+        let held = key.modifiers;
+        let ctrl = held.ctrl && !held.alt;
+        let alt = held.alt && !held.ctrl;
+        let direction = match key.key {
+            Key::Up => Some(Direction::Up),
+            Key::Down => Some(Direction::Down),
+            Key::Left => Some(Direction::Left),
+            Key::Right => Some(Direction::Right),
+            _ => None,
+        };
+        if let Some(direction) = direction {
+            // With Alt the icons themselves move; without, what is chosen.
+            if alt {
+                self.nudge(direction);
+            } else {
+                self.step(direction, held);
+            }
+            return;
+        }
+        match key.key {
+            Key::Enter if alt => self.properties(),
+            _ if alt => {}
+            Key::Enter => self.open_chosen(),
+            Key::Escape => self.choose(Selection::clear),
+            // With Shift, for good.
+            Key::Delete => self.delete(held.shift),
+            Key::Function(2) => self.rename(),
+            Key::Function(5) => self.chose(REFRESH),
+            Key::Function(10) if held.shift => self.menu_by_key(),
+            // Test builds of the system only: the Desktop does what no
+            // program may do, so that a scenario can see what the system
+            // makes of a Desktop that falls.
+            Key::Function(12) if env::is_crash_test() => {
+                // SAFETY: none, and none is meant: there is no memory at this
+                // address, and writing to it is the point.
+                unsafe { core::ptr::write_volatile(NOWHERE as *mut u8, 1) };
+            }
+            // The space bar takes the marked icon in or out.
+            Key::Character(' ') => self.choose(|selection| {
+                selection.toggle_mark();
+            }),
+            Key::Character('a') if ctrl => {
+                let count = self.items.iter().filter(|item| item.cell.is_some()).count();
+                self.choose(|selection| selection.all(count));
+            }
+            Key::Character('c') if ctrl => self.copy(false),
+            Key::Character('x') if ctrl => self.copy(true),
+            Key::Character('v') if ctrl => {
+                self.wanted = None;
+                self.paste();
+            }
+            Key::Character('n') if ctrl && held.shift => {
+                self.wanted = None;
+                self.create(true);
+            }
+            _ if !ctrl => {
+                if let Some(typed) = key.character.filter(|typed| typed.is_alphanumeric()) {
+                    self.jump_to(typed);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The left button of the mouse went down.
+    fn press(&mut self, x: i32, y: i32, clicks: u8, held: Modifiers) {
+        if let Some(naming) = &mut self.naming {
+            if naming.field.contains(x, y) {
+                naming.field.press(x, clicks, held.shift);
+                let rect = naming.field.rect();
+                self.drag = Drag::Name;
+                self.change(rect);
+                return;
+            }
+            // A click anywhere else: the name is what was typed.
+            self.end_naming(true);
+        }
+        let Some(index) = self.item_at(x, y) else {
+            // The empty desktop: nothing is chosen any more, unless Ctrl
+            // says that more is to come, and a frame begins.
+            let kept = if held.ctrl { self.selection.chosen().to_vec() } else { Vec::new() };
+            if !held.ctrl {
+                self.choose(Selection::clear);
+            }
+            self.drag = Drag::Frame {
+                from: (x, y),
+                to: (x, y),
+                kept,
+            };
+            return;
+        };
+        // One of several that are chosen: they stay chosen for now, because
+        // this may be the beginning of dragging them all.
+        let among = self.selection.is_chosen(index) && self.selection.count() > 1;
+        if clicks == 2 && !held.ctrl && !held.shift {
+            self.choose(|selection| selection.only(index));
+            self.open(index);
+            return;
+        }
+        self.choose(|selection| {
+            if held.ctrl {
+                selection.toggle(index);
+            } else if held.shift {
+                selection.extend(index);
+            } else if !among {
+                selection.only(index);
+            }
+        });
+        if !held.ctrl && !held.shift {
+            self.drag = Drag::Icons {
+                grabbed: index,
+                from: (x, y),
+                moving: false,
+                alone: among,
+                carried: false,
+            };
+        }
+    }
+
+    /// The pointer moved.
+    fn pointer_at(&mut self, x: i32, y: i32) {
+        match &mut self.drag {
+            Drag::Nothing => {
+                let over = self.item_at(x, y);
+                if over != self.hovered {
+                    let before = core::mem::replace(&mut self.hovered, over);
+                    self.change_item(before);
+                    self.change_item(over);
+                }
+            }
+            Drag::Name => {
+                if let Some(naming) = &mut self.naming {
+                    naming.field.drag(x);
+                    let rect = naming.field.rect();
+                    self.change(rect);
+                }
+            }
+            Drag::Icons {
+                grabbed,
+                from,
+                moving,
+                carried,
+                ..
+            } => {
+                // The system has the mouse: this was on its way before.
+                if *carried {
+                    return;
+                }
+                let (grabbed, from) = (*grabbed, *from);
+                let far = (x - from.0).abs() > drag::START_DISTANCE || (y - from.1).abs() > drag::START_DISTANCE;
+                let begins = !*moving && far;
+                if begins {
+                    *moving = true;
+                }
+                if !*moving {
+                    return;
+                }
+                if begins && self.begin_carry() {
+                    // From here on the system says where the icons are.
+                    if let Drag::Icons { carried, .. } = &mut self.drag {
+                        *carried = true;
+                    }
+                    return;
+                }
+                self.go_with(Some((x - from.0, y - from.1)));
+                let drop = self.drop_at(x, y, grabbed, from);
+                if drop != self.drop {
+                    let before = core::mem::replace(&mut self.drop, drop.clone());
+                    self.change_drop(&before);
+                    self.change_drop(&drop);
+                }
+            }
+            Drag::Frame { from, to, kept } => {
+                let before = frame_of(*from, *to);
+                *to = (x, y);
+                let frame = frame_of(*from, *to);
+                let kept = kept.clone();
+                for side in sides_of(before).into_iter().chain(sides_of(frame)) {
+                    self.change(side);
+                }
+                // What the frame touches is chosen.
+                let mut touched: Vec<usize> = Vec::new();
+                for index in 0..self.items.len() {
+                    if let Some(cell) = self.rect_of_item(index)
+                        && !cell.inset(2).intersect(&frame).is_empty()
+                    {
+                        touched.push(index);
+                    }
+                }
+                self.choose(|selection| {
+                    selection.set(&kept);
+                    selection.add(&touched);
+                });
+            }
+        }
+    }
+
+    /// The left button of the mouse was let go.
+    fn release(&mut self) {
+        // The system has the mouse, and says itself when the button is let
+        // go: this was on its way before.
+        if matches!(self.drag, Drag::Icons { carried: true, .. }) {
+            return;
+        }
+        match core::mem::replace(&mut self.drag, Drag::Nothing) {
+            Drag::Nothing => {}
+            Drag::Name => {
+                if let Some(naming) = &mut self.naming {
+                    naming.field.release();
+                }
+            }
+            Drag::Icons { grabbed, moving: false, alone, .. } => {
+                if alone {
+                    self.choose(|selection| selection.only(grabbed));
+                }
+            }
+            Drag::Icons { .. } => {
+                self.go_with(None);
+                let drop = core::mem::replace(&mut self.drop, Drop::Nowhere);
+                self.change_drop(&drop);
+                self.let_go(drop);
+            }
+            Drag::Frame { from, to, .. } => {
+                for side in sides_of(frame_of(from, to)) {
+                    self.change(side);
+                }
+                if from != to {
+                    test_line!("icons", "a frame from {} {} to {} {}", from.0, from.1, to.0, to.1);
+                }
+            }
+        }
+    }
+
+    fn event(&mut self, event: WindowEvent) {
+        match event {
+            WindowEvent::Key(key) if key.pressed && self.shown => self.key(key),
+            WindowEvent::MouseDown {
+                x,
+                y,
+                button: MouseButton::Left,
+                clicks,
+                modifiers,
+            } => self.press(x, y, clicks, modifiers),
+            WindowEvent::MouseDown {
+                x,
+                y,
+                button: MouseButton::Right,
+                ..
+            } => self.menu(x, y),
+            WindowEvent::MouseMove { x, y } => self.pointer_at(x, y),
+            WindowEvent::MouseUp {
+                button: MouseButton::Left,
+                ..
+            } => self.release(),
+            WindowEvent::MouseLeave => {
+                let before = self.hovered.take();
+                self.change_item(before);
+            }
+            WindowEvent::Focus(focused) => {
+                if focused != self.focused {
+                    self.focused = focused;
+                    if !focused {
+                        // What was being typed is the name.
+                        self.end_naming(true);
+                    }
+                    for index in 0..self.items.len() {
+                        if self.selection.is_chosen(index) || self.selection.mark() == Some(index) {
+                            self.change_item(Some(index));
+                        }
+                    }
+                }
+            }
+            WindowEvent::DragOver { x, y, modifiers, own } if self.shown => self.carried_over(x, y, modifiers.ctrl, own),
+            WindowEvent::DragLeave => self.carried_away(),
+            WindowEvent::Drop { x, y, modifiers, own } => self.dropped(x, y, modifiers.ctrl, own),
+            WindowEvent::DragEnd { taken } => self.drag_ended(taken),
+            WindowEvent::Menu(Some(id)) => self.chose(id),
+            WindowEvent::Menu(None) => self.wanted = None,
+            WindowEvent::Resized => {
+                self.naming = None;
+                self.drag = Drag::Nothing;
+                self.drop = Drop::Nowhere;
+                self.going = None;
+                self.size = self.window.size();
+                self.grid = Grid::new(self.size.0, self.size.1);
+                self.read();
+                self.all_changed = true;
+            }
+            _ => {}
+        }
+    }
+
+    /// Looks at what may have changed without the user doing anything here:
+    /// the folder, the registry, the answer to a question.
+    fn look(&mut self) {
+        if let Some(answer) = self.question.as_ref().and_then(Question::answer) {
+            self.question = None;
+            match (core::mem::replace(&mut self.pending, Pending::Nothing), answer) {
+                (Pending::Delete(targets), 0) => self.delete_now(&targets),
+                (Pending::Bin(targets), 0) => self.bin_now(&targets),
+                (Pending::Empty, 0) => self.empty_bin_now(),
+                (Pending::Delete(_) | Pending::Bin(_) | Pending::Empty, _) | (Pending::Nothing, _) => {}
+            }
+        }
+        if let Some(watch) = &mut self.types
+            && watch.wait(0).unwrap_or(false)
+        {
+            self.kinds.forget();
+            self.stale = true;
+        }
+        if let Some(watch) = &mut self.settings
+            && watch.wait(0).unwrap_or(false)
+            && self.read_settings()
+        {
+            test_line!(
+                "icons",
+                "the registry says: icons {}, colour {:02x}{:02x}{:02x}",
+                if self.shown { "shown" } else { "hidden" },
+                self.backdrop.r,
+                self.backdrop.g,
+                self.backdrop.b
+            );
+            if !self.shown {
+                self.naming = None;
+                self.drag = Drag::Nothing;
+                self.drop = Drop::Nowhere;
+                self.going = None;
+                self.selection.clear();
+                self.told = self.told_now();
+                self.hovered = None;
+            }
+            self.all_changed = true;
+        }
+        let now = time::uptime_ms();
+        // Not while a name is typed or icons are dragged: the numbers of
+        // the icons must not change under the hand.
+        let busy = self.naming.is_some() || !matches!(self.drag, Drag::Nothing);
+        if !busy && (self.stale || fs::generation() != self.generation) && now.saturating_sub(self.read_at) >= SETTLE_MS {
+            self.read();
+            // The icons have other numbers now: where something that is
+            // carried over them would go is worked out at its next move.
+            self.drop = Drop::Nowhere;
+            self.told_over.clear();
+            self.all_changed = true;
+        }
+    }
+}
+
+/// Where the program begins.
+fn main() -> i32 {
+    let Some(window) = Window::open() else {
+        println!("The Desktop draws the icons of the desktop, and the system has not given it the desktop to draw on.");
+        return 1;
+    };
+    let size = window.size();
+    let mut view = View {
+        window,
+        size,
+        grid: Grid::new(size.0, size.1),
+        backdrop: theme::DESKTOP,
+        shown: true,
+        items: Vec::new(),
+        hidden: 0,
+        selection: Selection::new(),
+        told: String::from("no icon selected"),
+        told_places: String::new(),
+        hovered: None,
+        focused: false,
+        drag: Drag::Nothing,
+        drop: Drop::Nowhere,
+        asked: None,
+        asked_program: None,
+        going: None,
+        carried: None,
+        told_over: String::new(),
+        naming: None,
+        wanted: None,
+        kinds: Kinds::default(),
+        generation: 0,
+        read_at: 0,
+        stale: false,
+        settings: Watch::new("system/desktop").ok(),
+        types: Watch::new(programs::types::BRANCH).ok(),
+        question: None,
+        pending: Pending::Nothing,
+        changed: Vec::new(),
+        all_changed: true,
+        bin_full: false,
+    };
+    view.read_settings();
+    // What a cut left in the Recycle Bin is taken away before anything is
+    // shown of it, and the log says what was found.
+    match bin::tidy(&mut Disk) {
+        Ok(tidied) => {
+            if let Some(found) = tidied.said() {
+                let _ = write_log(LogLevel::Ok, &format!("Tidied the Recycle Bin ({found})"));
+            }
+        }
+        Err(error) => {
+            let why = widgets::explain(error);
+            let _ = write_log(LogLevel::Warn, &format!("Recycle Bin — it could not be tidied: {why}"));
+        }
+    }
+    test_line!(
+        "icons",
+        "the desktop is {}x{}: {} columns of {} cells",
+        size.0,
+        size.1,
+        view.grid.columns(),
+        view.grid.rows()
+    );
+    view.read();
+    view.show();
+    loop {
+        let mut event = view.window.next_event_timeout(WATCH_MS);
+        while let Some(happened) = event {
+            if matches!(happened, WindowEvent::Close) {
+                if let Some(question) = view.question.take() {
+                    question.withdraw();
+                }
+                return 0;
+            }
+            view.event(happened);
+            event = view.window.poll_event();
+        }
+        view.look();
+        view.show();
+    }
+}

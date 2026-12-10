@@ -12,6 +12,8 @@ explorer /System/Apps/explorer.app
 settings /System/Apps/settings.app
 taskmgr /System/Apps/taskmgr.app
 installer /System/Apps/installer.app
+desktop /System/Apps/desktop.app
+message /System/Apps/message.app
 # A program that is not part of the system goes on the volume as a
 # package: a path that ends with .duff stands for the program's file and
 # what lies in its folder `files`, packed for the Installer.

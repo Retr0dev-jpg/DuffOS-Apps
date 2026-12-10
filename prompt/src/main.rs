@@ -18,6 +18,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use duffos_sdk::drag::{self, Carried, Effect};
 use duffos_sdk::files::{self as fs, FsError, Metadata, WriteMode};
 use duffos_sdk::gui::grid;
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
@@ -72,7 +73,8 @@ const MENU_SELECT_ALL: u16 = 3;
 /// * `shell| ` — a line of output,
 /// * `shell? ` — the prompt is shown and the program waits for a command,
 /// * `shell! ` — the command line that was entered,
-/// * `shell# ` — something else that happened, such as text being copied.
+/// * `shell# ` — something else that happened, such as text being copied,
+///   or files being let go over the window.
 struct Mirror {
     /// Whether the system takes such lines at all.
     on: bool,
@@ -120,6 +122,12 @@ impl Mirror {
             io::test_line(&format!("shell# copied: {shown}"));
         }
     }
+
+    fn dropped(&mut self, written: &str) {
+        if self.on {
+            io::test_line(&format!("shell# let go here: {written}"));
+        }
+    }
 }
 
 /// One running command prompt: what the shell sees of the system.
@@ -128,8 +136,23 @@ struct Session {
     mirror: Mirror,
     /// The left mouse button is held and draws a selection.
     selecting: bool,
+    /// Whether what is carried over the window is files, whose paths the
+    /// prompt takes: asked once, when they come. `None` while nothing is
+    /// carried over it.
+    takes: Option<bool>,
     /// The program that was started at the prompt and is not over yet.
     program: Option<Child>,
+}
+
+/// The paths of files as they are written at the prompt: one after the
+/// other with a blank between, and one that holds a blank in quotes, so
+/// that the command takes it as one word.
+fn written(paths: &[String]) -> String {
+    let words: Vec<String> = paths
+        .iter()
+        .map(|path| if path.contains(' ') { format!("\"{path}\"") } else { path.clone() })
+        .collect();
+    words.join(" ")
 }
 
 /// The words of the registry for a call that the system refused.
@@ -378,6 +401,23 @@ impl Session {
                 ];
                 self.terminal.window().popup_menu(x, y, items);
             }
+            // Files that are carried over the window: letting go of them
+            // writes their paths where the cursor is. This is only heard at
+            // the prompt, so a command that runs takes nothing.
+            WindowEvent::DragOver { .. } => {
+                let takes = *self.takes.get_or_insert_with(|| matches!(drag::carried(), Some(Carried::Files(_))));
+                self.terminal.window().answer_drop(if takes { Effect::Use } else { Effect::Nothing });
+            }
+            WindowEvent::DragLeave | WindowEvent::DragEnd { .. } => self.takes = None,
+            WindowEvent::Drop { .. } => {
+                self.takes = None;
+                if let Some(Carried::Files(paths)) = drag::carried() {
+                    let written = written(&paths);
+                    self.mirror.dropped(&written);
+                    self.terminal.clear_selection();
+                    return Typed::Paste(written);
+                }
+            }
             WindowEvent::Menu(Some(MENU_COPY)) => self.copy_selection(),
             WindowEvent::Menu(Some(MENU_PASTE)) => return self.paste(),
             WindowEvent::Menu(Some(MENU_SELECT_ALL)) => self.terminal.select_all(),
@@ -450,6 +490,7 @@ fn main() -> i32 {
         terminal: Terminal::new(window),
         mirror: Mirror::new(),
         selecting: false,
+        takes: None,
         program: None,
     };
     let mut shell = Shell::new();

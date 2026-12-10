@@ -9,14 +9,14 @@
 [workspace]
 resolver = "3"
 members = [
-    "hello", "faults", "peek", "notepad", "prompt", "explorer", "settings", "taskmgr", "installer", "clock",
-    "clock-seconds", "xtask"]
+    "hello", "faults", "peek", "notepad", "prompt", "explorer", "settings", "taskmgr", "installer", "desktop",
+    "message", "files", "clock", "clock-seconds", "xtask"]
 # A program is built for DuffOS only, so a plain `cargo build` or
 # `cargo test` leaves the programs alone and covers what runs here.
 default-members = ["xtask"]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 publish = false
 
@@ -29,6 +29,11 @@ duffos-sdk = { path = "../DuffOS/sdk" }
 duffos-shell = { path = "../DuffOS/crates/shell" }
 duffos-explorer = { path = "../DuffOS/crates/explorer" }
 duffos-registry = { path = "../DuffOS/crates/registry" }
+# What a shortcut is, and where the icons of the desktop stand.
+duffos-desk = { path = "../DuffOS/crates/desk" }
+# What the programs that show files have in common: a library of this
+# folder, part of the File Explorer and of the Desktop.
+files = { path = "files" }
 # What a package is: the tool of this folder makes packages with it, and
 # `faults` makes wrong ones.
 duffos-pack = { path = "../DuffOS/crates/pack" }

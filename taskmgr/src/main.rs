@@ -859,6 +859,9 @@ impl TaskManager {
                     self.scroll_to(self.top.saturating_add_signed(delta as isize * WHEEL_ROWS));
                 }
             }
+            // Nothing that is carried is taken here: the system shows that
+            // by itself, as long as the window says nothing else.
+            WindowEvent::DragOver { .. } | WindowEvent::DragLeave | WindowEvent::Drop { .. } | WindowEvent::DragEnd { .. } => {}
             WindowEvent::Menu(choice) => {
                 // The menu was for one program, whatever is chosen by now.
                 match (choice, self.menu_for.take()) {

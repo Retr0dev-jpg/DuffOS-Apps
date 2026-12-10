@@ -1,0 +1,26 @@
+//! What the programs of DuffOS that show files have in common.
+//!
+//! The File Explorer shows the files of a folder in a list, the Desktop
+//! shows those of one folder as icons. What a file is called, which picture
+//! stands for it, what opening it means and what is said when it cannot be
+//! opened is the same in both, because it is this code in both:
+//!
+//! * [`disk`]: the volume, the way every program reaches it;
+//! * [`kinds`]: the kinds of files and their pictures;
+//! * [`open`]: what opening a file or a folder does, shortcuts included;
+//! * [`ask`]: a question in a window of its own, for a program that has no
+//!   window to ask in.
+
+#![no_std]
+
+extern crate alloc;
+
+pub mod act;
+pub mod ask;
+pub mod disk;
+pub mod kinds;
+pub mod open;
+
+pub use disk::Disk;
+pub use kinds::{Kinds, SAMPLE_BYTES, Shown, holds};
+pub use open::{Opening, Refusal, folder_of, launch, opening_of, program_of};

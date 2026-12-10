@@ -7,6 +7,12 @@ description = "Settings: what the user can set about DuffOS, and what the system
 
 [dependencies]
 duffos-sdk = { workspace = true, features = ["gui"] }
+# Shortcuts on the desktop, and the icons a new desktop has.
+duffos-desk = { workspace = true }
+# The words about a shortcut that was made, or could not be.
+duffos-explorer = { workspace = true }
+# The volume, as that code reaches it.
+files = { workspace = true }
 
 # A program runs inside DuffOS only: there is nothing in it that the test
 # runner of the build machine could start.

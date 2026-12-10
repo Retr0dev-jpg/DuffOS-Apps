@@ -10,6 +10,11 @@ duffos-sdk = { workspace = true, features = ["gui"] }
 # What a window shows of a folder and what copying, moving and deleting
 # mean: everything about the program that needs no window.
 duffos-explorer = { workspace = true }
+# The Recycle Bin: what is in it, and bringing a thing back.
+duffos-desk = { workspace = true }
+# The kinds of files, what opening one means and the questions about it:
+# shared with the Desktop.
+files = { workspace = true }
 
 # A program runs inside DuffOS only: there is nothing in it that the test
 # runner of the build machine could start.

@@ -1,0 +1,20 @@
+[package]
+name = "files"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "What the programs of DuffOS that show files have in common: the kinds of files and their pictures, what opening a file means, and the questions that are asked about it."
+
+[dependencies]
+duffos-sdk = { workspace = true, features = ["gui"] }
+# What a list of files is and what copying, moving and deleting mean.
+duffos-explorer = { workspace = true }
+# What a shortcut is, and the folders of the desktop and of the bin.
+duffos-desk = { workspace = true }
+
+# The library is part of programs, which run inside DuffOS only: there is
+# nothing in it that the test runner of the build machine could start.
+[lib]
+test = false
+doctest = false
+bench = false

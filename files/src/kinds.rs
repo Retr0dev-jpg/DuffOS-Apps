@@ -1,0 +1,235 @@
+//! The kinds of files, and the pictures that stand for them.
+//!
+//! What a file is called tells its kind: the registry knows the endings.
+//! The file of a program has a picture of its own, which its note names or
+//! draws, and a shortcut shows the picture of what it leads to. Both are
+//! looked up once and kept, until the file changes.
+
+use alloc::collections::BTreeMap;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use duffos_desk::shortcut::{self, Points, Shortcut, Trouble};
+use duffos_explorer::words;
+use duffos_sdk::files::{self as fs, FsError, Metadata, Timestamp, path};
+use duffos_sdk::gui::icons::Icon;
+use duffos_sdk::packages;
+use duffos_sdk::programs::{self, Content, Kind, types};
+
+/// How much of a file is looked at to tell what it holds.
+pub const SAMPLE_BYTES: usize = 4096;
+
+/// The kind of the files with one ending, as a program shows it.
+pub struct Shown {
+    pub kind: Kind,
+    /// The picture of the kind.
+    pub icon: Icon,
+}
+
+/// The picture of a file that was looked at, and what the file was like
+/// then: a file that has changed since is looked at again.
+struct Picture {
+    size: u64,
+    modified: Option<Timestamp>,
+    icon: Icon,
+    /// The file is a shortcut: its picture depends on another file too.
+    link: bool,
+    /// It is a shortcut that cannot be read or that leads to something
+    /// that is not there.
+    nowhere: bool,
+}
+
+/// The most pictures of files that are kept.
+const MAX_PICTURES: usize = 256;
+
+/// What the system says about the kinds of files, and what the files of
+/// programs and the shortcuts say about themselves: asked once and kept,
+/// the kinds until the registry changes.
+#[derive(Default)]
+pub struct Kinds {
+    by_ending: BTreeMap<String, Rc<Shown>>,
+    /// By the path of the file, in small letters.
+    pictures: BTreeMap<String, Picture>,
+}
+
+/// The picture the file of a program asks for.
+fn program_icon(file: &str) -> Option<Icon> {
+    programs::about(file).ok().and_then(|about| Icon::from_description(&about.icon).ok())
+}
+
+/// Why a shortcut could not be read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unreadable {
+    /// The volume did not give the file.
+    Disk(FsError),
+    /// What the file holds is no shortcut that can be used.
+    Text(Trouble),
+}
+
+/// Reads the shortcut in a file.
+pub fn read_shortcut(file: &str) -> Result<Shortcut, Unreadable> {
+    // One byte more than a shortcut may have, so that one that is too long
+    // is seen to be.
+    let mut bytes: Vec<u8> = alloc::vec![0; shortcut::MAX_BYTES + 1];
+    let mut count = 0;
+    while count < bytes.len() {
+        match fs::read_at(file, count as u64, &mut bytes[count..]).map_err(Unreadable::Disk)? {
+            0 => break,
+            read => count += read,
+        }
+    }
+    Shortcut::parse(&bytes[..count]).map_err(Unreadable::Text)
+}
+
+impl Kinds {
+    /// The kind of the file with this name.
+    pub fn of(&mut self, name: &str) -> Rc<Shown> {
+        let ending = types::ending(name);
+        if let Some(shown) = self.by_ending.get(&ending) {
+            return shown.clone();
+        }
+        let kind = programs::kind_of(&ending);
+        let icon = Icon::from_description(&kind.icon).unwrap_or(Icon::File);
+        let shown = Rc::new(Shown { kind, icon });
+        self.by_ending.insert(ending, shown.clone());
+        shown
+    }
+
+    /// What the kind of an entry is called.
+    pub fn name_of(&mut self, entry: &Metadata) -> String {
+        if entry.is_dir { String::from(types::FOLDER) } else { self.of(&entry.name).kind.name.clone() }
+    }
+
+    /// The picture for an entry of `folder`. A program has its own, which
+    /// its file names or draws; a shortcut has the one it names, or that of
+    /// what it leads to.
+    pub fn icon_of(&mut self, folder: &str, entry: &Metadata) -> Icon {
+        self.picture_of(folder, entry).0
+    }
+
+    /// Whether an entry of `folder` is a shortcut that leads nowhere: one
+    /// that cannot be read, or whose program or file is not there.
+    pub fn leads_nowhere(&mut self, folder: &str, entry: &Metadata) -> bool {
+        self.picture_of(folder, entry).1
+    }
+
+    /// The picture for an entry, and whether the entry is a shortcut that
+    /// leads nowhere.
+    fn picture_of(&mut self, folder: &str, entry: &Metadata) -> (Icon, bool) {
+        if entry.is_dir {
+            return (Icon::Folder, false);
+        }
+        let shown = self.of(&entry.name);
+        if !matches!(shown.kind.content, Content::Program | Content::Shortcut) {
+            return (shown.icon, false);
+        }
+        let file = path::join(folder, &entry.name);
+        let key = file.to_ascii_lowercase();
+        if let Some(picture) = self.pictures.get(&key)
+            && picture.size == entry.size
+            && picture.modified == entry.modified
+        {
+            return (picture.icon, picture.nowhere);
+        }
+        let link = shown.kind.content == Content::Shortcut;
+        let (asked, nowhere) = if link { self.shortcut_icon(&file) } else { (program_icon(&file), false) };
+        let picture = Picture {
+            size: entry.size,
+            modified: entry.modified,
+            icon: asked.unwrap_or(shown.icon),
+            link,
+            nowhere,
+        };
+        if self.pictures.len() >= MAX_PICTURES {
+            self.pictures.clear();
+        }
+        let found = (picture.icon, picture.nowhere);
+        self.pictures.insert(key, picture);
+        found
+    }
+
+    /// The picture a shortcut shows, and whether the shortcut leads
+    /// nowhere. The picture is the one it names, else that of what it leads
+    /// to; `None` where it has neither, and then it shows the picture of
+    /// its kind.
+    fn shortcut_icon(&mut self, file: &str) -> (Option<Icon>, bool) {
+        let Ok(shortcut) = read_shortcut(file) else {
+            return (None, true);
+        };
+        let named = shortcut.icon.as_deref().and_then(|named| Icon::from_description(named).ok());
+        let (led, nowhere) = match &shortcut.points {
+            Points::Program(id) => match programs::file_of(id) {
+                Some(program) => (Some(program_icon(&program).unwrap_or(Icon::Program)), false),
+                None => (None, true),
+            },
+            Points::Target(target) => match fs::metadata(target) {
+                Ok(found) if found.is_dir => (Some(Icon::Folder), false),
+                Ok(_) => {
+                    let shown = self.of(path::file_name(target).unwrap_or(target));
+                    match shown.kind.content {
+                        Content::Program => (Some(program_icon(target).unwrap_or(shown.icon)), false),
+                        // A shortcut to a shortcut shows the picture of the kind.
+                        _ => (Some(shown.icon), false),
+                    }
+                }
+                Err(FsError::NotFound) => (None, true),
+                // The volume did not say: the shortcut may be a good one.
+                Err(_) => (None, false),
+            },
+        };
+        (named.or(led), nowhere)
+    }
+
+    /// The registry says something else now.
+    pub fn forget(&mut self) {
+        self.by_ending.clear();
+    }
+
+    /// The pictures are looked up again.
+    pub fn forget_pictures(&mut self) {
+        self.pictures.clear();
+    }
+
+    /// What a shortcut leads to may be something else now, or gone: the
+    /// pictures of the shortcuts are looked up again.
+    pub fn forget_shortcuts(&mut self) {
+        self.pictures.retain(|_, picture| !picture.link);
+    }
+}
+
+/// Where a shortcut leads, in words for the user: what Properties show.
+pub fn leads_to(file: &str) -> String {
+    let shortcut = match read_shortcut(file) {
+        Ok(shortcut) => shortcut,
+        Err(Unreadable::Disk(_)) => return String::from("Unknown: the shortcut could not be read"),
+        Err(Unreadable::Text(trouble)) => return format!("Nowhere: {trouble}"),
+    };
+    match shortcut.points {
+        Points::Program(id) => match programs::file_of(&id).map(|program| programs::about(&program).map(|about| about.name)) {
+            Some(Ok(name)) => format!("{name} (the program \"{id}\")"),
+            Some(Err(_)) => format!("The program \"{id}\""),
+            None => format!("The program \"{id}\", which this system does not have"),
+        },
+        Points::Target(target) => match fs::metadata(&target) {
+            Err(FsError::NotFound) => format!("{target}, which is not there any more"),
+            _ => target,
+        },
+    }
+}
+
+/// What a file holds, as far as its beginning and its notes tell.
+pub fn holds(target: &str, sample: &[u8]) -> Content {
+    if programs::begins_like_one(sample) && programs::about(target).is_ok() {
+        Content::Program
+    } else if packages::has_signature(sample) {
+        Content::Package
+    } else if shortcut::has_signature(sample) {
+        Content::Shortcut
+    } else if words::looks_like_text(sample) {
+        Content::Text
+    } else {
+        Content::Any
+    }
+}

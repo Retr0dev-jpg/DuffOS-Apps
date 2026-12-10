@@ -7,6 +7,10 @@ description = "The Installer of DuffOS: a program of the system that installs a 
 
 [dependencies]
 duffos-sdk = { workspace = true, features = ["gui"] }
+# The shortcut that puts a new program on the desktop.
+duffos-desk = { workspace = true }
+# The volume, as that code reaches it.
+files = { workspace = true }
 
 # A program runs inside DuffOS only: there is nothing in it that the test
 # runner of the build machine could start.

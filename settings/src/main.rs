@@ -30,6 +30,9 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 
+use duffos_desk::shortcut::{self, Points, Shortcut};
+use duffos_desk::standard;
+use duffos_explorer::several;
 use duffos_sdk::files as fs;
 use duffos_sdk::gui::canvas::{Canvas, Rect};
 use duffos_sdk::gui::font::{self, CELL_H};
@@ -43,6 +46,7 @@ use duffos_sdk::packages::{self, Installed};
 use duffos_sdk::registry::system::{self as stored, Backdrop, Settings};
 use duffos_sdk::system::{self, LogLevel, Size};
 use duffos_sdk::{env, println, registry, test_line, time};
+use files::Disk;
 
 // The size of the client area of a new window, and the smallest the
 // program can work with.
@@ -95,8 +99,25 @@ fn held_words((files, bytes): (usize, u64)) -> String {
 }
 /// Rows a list moves by for one notch of the mouse wheel.
 const WHEEL_ROWS: isize = 3;
+/// The button that puts the marked program on the desktop.
+const ON_DESKTOP: &str = "Put on the desktop";
+/// The button that puts back the icons of a new desktop.
+const PUT_BACK: &str = "Put the standard icons back";
+/// What stands above that button until it was pressed.
+const PUT_BACK_HINT: &str = "For the icons of a new desktop that are gone.";
 /// How often the page "About" looks at the system again.
 const ABOUT_REFRESH_MS: u64 = 2000;
+/// The picture of the page "Apps": four squares, in lines of the colour
+/// of the text like the pictures of the other pages. It is a drawing of
+/// this program's own: the pictures the system has for programs and for
+/// "about" are coloured ones.
+const APPS_ICON: &str =
+    "tint outline 6 6 22 22 5 5, outline 36 6 22 22 5 5, outline 6 36 22 22 5 5, outline 36 36 22 22 5 5";
+/// The picture of the page "About": the letter i in a circle, in lines.
+const ABOUT_ICON: &str = "tint ring 32 32 25 5, disc 32 20 4, line 32 30 32 46 6";
+/// The picture of the page "Keyboard": a board with a row of keys and the
+/// long key below them, in lines.
+const KEYBOARD_ICON: &str = "tint outline 4 14 56 36 6 5, block 13 23 7 6 2, block 24 23 7 6 2, block 34 23 7 6 2,                              block 45 23 7 6 2, line 21 39 43 39 5";
 
 /// The pages of the settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,11 +125,12 @@ enum Page {
     Display,
     Desktop,
     Taskbar,
+    Keyboard,
     Apps,
     About,
 }
 
-const PAGES: [Page; 5] = [Page::Display, Page::Desktop, Page::Taskbar, Page::Apps, Page::About];
+const PAGES: [Page; 6] = [Page::Display, Page::Desktop, Page::Taskbar, Page::Keyboard, Page::Apps, Page::About];
 
 impl Page {
     fn title(self) -> &'static str {
@@ -116,18 +138,22 @@ impl Page {
             Page::Display => "Display",
             Page::Desktop => "Desktop",
             Page::Taskbar => "Taskbar",
+            Page::Keyboard => "Keyboard",
             Page::Apps => "Apps",
             Page::About => "About",
         }
     }
 
+    /// The picture beside the name of the page: a few lines in the colour
+    /// of the text, for every page alike. A drawing is read once and kept.
     fn icon(self) -> Icon {
         match self {
             Page::Display => Icon::Computer,
             Page::Desktop => Icon::Pictures,
             Page::Taskbar => Icon::Taskbar,
-            Page::Apps => Icon::Package,
-            Page::About => Icon::Info,
+            Page::Keyboard => Icon::from_description(KEYBOARD_ICON).unwrap_or(Icon::Terminal),
+            Page::Apps => Icon::from_description(APPS_ICON).unwrap_or(Icon::Package),
+            Page::About => Icon::from_description(ABOUT_ICON).unwrap_or(Icon::Info),
         }
     }
 
@@ -136,6 +162,7 @@ impl Page {
             Page::Display => "The size of the screen, in pixels.",
             Page::Desktop => "What is behind the windows.",
             Page::Taskbar => "The bar at the bottom of the screen.",
+            Page::Keyboard => "The keys, and what the menus say about them.",
             Page::Apps => "The programs that were installed from packages.",
             Page::About => "This system and the computer it runs on.",
         }
@@ -148,6 +175,9 @@ enum Switch {
     DesktopIcons,
     GroupWindows,
     ShowDate,
+    /// The keys beside the items of a menu: one setting for the menus of
+    /// the system and of every program.
+    ShortcutHints,
 }
 
 impl Switch {
@@ -156,6 +186,7 @@ impl Switch {
             Switch::DesktopIcons => "Icons on the desktop",
             Switch::GroupWindows => "One button for all windows of a program",
             Switch::ShowDate => "Date beside the clock",
+            Switch::ShortcutHints => "Shortcuts beside the items of a menu",
         }
     }
 
@@ -164,6 +195,7 @@ impl Switch {
             Switch::DesktopIcons => "Shortcuts to folders and programs.",
             Switch::GroupWindows => "A click on the button shows its windows.",
             Switch::ShowDate => "Without it the taskbar shows the time alone.",
+            Switch::ShortcutHints => "Ctrl+V beside Paste, in every program.",
         }
     }
 
@@ -172,6 +204,7 @@ impl Switch {
             Switch::DesktopIcons => settings.desktop_icons,
             Switch::GroupWindows => settings.group_windows,
             Switch::ShowDate => settings.show_date,
+            Switch::ShortcutHints => settings.shortcut_hints,
         }
     }
 
@@ -180,6 +213,7 @@ impl Switch {
             Switch::DesktopIcons => settings.desktop_icons = on,
             Switch::GroupWindows => settings.group_windows = on,
             Switch::ShowDate => settings.show_date = on,
+            Switch::ShortcutHints => settings.shortcut_hints = on,
         }
     }
 }
@@ -195,6 +229,10 @@ enum Focus {
     /// The list of installed programs.
     Apps,
     Uninstall,
+    /// The button that puts the marked program on the desktop.
+    OnDesktop,
+    /// The button that puts the standard icons back.
+    PutBack,
 }
 
 /// What the pointer can be over, and pressed on.
@@ -211,6 +249,8 @@ enum Part {
     /// A row of the list of installed programs.
     App(usize),
     Uninstall,
+    OnDesktop,
+    PutBack,
 }
 
 #[derive(PartialEq, Eq)]
@@ -254,6 +294,11 @@ struct SettingsWindow {
     app_cursor: usize,
     /// The first row of the list of programs that shows.
     apps_top: usize,
+    /// What was last done for the marked program, in a sentence: it stands
+    /// in place of the line about the program until another is marked.
+    apps_said: String,
+    /// What putting the standard icons back did, in a sentence.
+    icons_said: String,
     stale: bool,
     /// What the tests were last told.
     told: String,
@@ -309,6 +354,8 @@ impl SettingsWindow {
             app_sizes: Vec::new(),
             app_cursor: 0,
             apps_top: 0,
+            apps_said: String::new(),
+            icons_said: String::new(),
             stale: true,
             told: String::new(),
         };
@@ -372,7 +419,7 @@ impl SettingsWindow {
         self.apps = packages::installed();
         self.app_sizes = self.apps.iter().map(packages::size_of).collect();
         self.app_cursor = self.app_cursor.min(self.apps.len().saturating_sub(1));
-        if self.apps.is_empty() && self.focus == Focus::Uninstall {
+        if self.apps.is_empty() && matches!(self.focus, Focus::Uninstall | Focus::OnDesktop) {
             self.focus = Focus::Apps;
         }
         self.stale = true;
@@ -449,11 +496,31 @@ impl SettingsWindow {
         )
     }
 
+    /// The button that puts the marked program on the desktop, beside the
+    /// one that takes it off.
+    fn on_desktop_rect(&self) -> Rect {
+        let uninstall = self.uninstall_rect();
+        Rect::new(uninstall.right() + 10, uninstall.y, widgets::button_width(ON_DESKTOP), theme::CONTROL_HEIGHT)
+    }
+
+    /// The button that puts the standard icons back, at the foot of the
+    /// page "Desktop".
+    fn put_back_rect(&self) -> Rect {
+        let content = self.content();
+        Rect::new(
+            content.x,
+            content.bottom() - theme::CONTROL_HEIGHT,
+            widgets::button_width(PUT_BACK),
+            theme::CONTROL_HEIGHT,
+        )
+    }
+
     /// The switches of the chosen page, from the top.
     fn switches(&self) -> &'static [Switch] {
         match self.page {
             Page::Desktop => &[Switch::DesktopIcons],
             Page::Taskbar => &[Switch::GroupWindows, Switch::ShowDate],
+            Page::Keyboard => &[Switch::ShortcutHints],
             Page::Display | Page::Apps | Page::About => &[],
         }
     }
@@ -488,15 +555,18 @@ impl SettingsWindow {
             Page::Desktop => {
                 stops.push(Focus::Switch(Switch::DesktopIcons));
                 stops.push(Focus::Colours);
+                stops.push(Focus::PutBack);
             }
             Page::Taskbar => {
                 stops.push(Focus::Switch(Switch::GroupWindows));
                 stops.push(Focus::Switch(Switch::ShowDate));
             }
+            Page::Keyboard => stops.push(Focus::Switch(Switch::ShortcutHints)),
             Page::Apps => {
                 stops.push(Focus::Apps);
                 if !self.apps.is_empty() {
                     stops.push(Focus::Uninstall);
+                    stops.push(Focus::OnDesktop);
                 }
             }
             Page::About => {}
@@ -526,7 +596,7 @@ impl SettingsWindow {
                     return Part::Restart;
                 }
             }
-            Page::Desktop | Page::Taskbar => {
+            Page::Desktop | Page::Taskbar | Page::Keyboard => {
                 for &switch in self.switches() {
                     if self.switch_rect(switch).contains(x, y) {
                         return Part::Switch(switch);
@@ -537,6 +607,9 @@ impl SettingsWindow {
                         if self.swatch_rect(backdrop).contains(x, y) {
                             return Part::Colour(backdrop);
                         }
+                    }
+                    if self.put_back_rect().contains(x, y) {
+                        return Part::PutBack;
                     }
                 }
             }
@@ -550,6 +623,9 @@ impl SettingsWindow {
                 }
                 if self.uninstall_rect().contains(x, y) {
                     return Part::Uninstall;
+                }
+                if self.on_desktop_rect().contains(x, y) {
+                    return Part::OnDesktop;
                 }
             }
             Page::About => {}
@@ -703,6 +779,15 @@ impl SettingsWindow {
             );
             painter.stroke(row, theme::RADIUS_CONTROL + 2, theme::ACCENT);
         }
+
+        // The icons of a new desktop, for where they are gone.
+        let button = self.put_back_rect();
+        let said = if self.icons_said.is_empty() { PUT_BACK_HINT } else { self.icons_said.as_str() };
+        let muted = theme::TEXT_MUTED;
+        painter.text_fitted(content.x, button.y - 12 - CELL_H as i32, said, content.w, muted, font::Weight::Regular);
+        let touch = Touch::new(self.hover == Part::PutBack, self.pressed == Part::PutBack)
+            .focused(self.focused && self.focus == Focus::PutBack);
+        widgets::button(painter, button, PUT_BACK, Look::Plain, touch);
     }
 
     fn paint_apps(&self, painter: &mut Painter<'_, '_>) {
@@ -735,6 +820,7 @@ impl SettingsWindow {
         }
 
         let about = match self.apps.get(self.app_cursor) {
+            Some(_) if !self.apps_said.is_empty() => self.apps_said.clone(),
             Some(program) => match self.app_sizes.get(self.app_cursor).copied().flatten() {
                 Some(held) => format!("{} {} is in {}: {}.", program.name, program.version, program.folder, held_words(held)),
                 None => format!("{} {} is in {}.", program.name, program.version, program.folder),
@@ -746,6 +832,10 @@ impl SettingsWindow {
             .disabled(self.apps.is_empty())
             .focused(self.focused && self.focus == Focus::Uninstall);
         widgets::button(painter, self.uninstall_rect(), "Uninstall", Look::Plain, touch);
+        let touch = Touch::new(self.hover == Part::OnDesktop, self.pressed == Part::OnDesktop)
+            .disabled(self.apps.is_empty())
+            .focused(self.focused && self.focus == Focus::OnDesktop);
+        widgets::button(painter, self.on_desktop_rect(), ON_DESKTOP, Look::Plain, touch);
     }
 
     /// The facts of the page "About": what they are called and what they
@@ -812,7 +902,7 @@ impl SettingsWindow {
         match self.page {
             Page::Display => self.paint_display(&mut painter),
             Page::Desktop => self.paint_desktop(&mut painter),
-            Page::Taskbar => {
+            Page::Taskbar | Page::Keyboard => {
                 for &switch in self.switches() {
                     self.paint_switch(&mut painter, switch);
                 }
@@ -856,6 +946,11 @@ impl SettingsWindow {
                     "Taskbar: group windows {}, date {}, keyboard on {:?}",
                     yes_no(self.settings.group_windows),
                     yes_no(self.settings.show_date),
+                    self.focus
+                ),
+                Page::Keyboard => format!(
+                    "Keyboard: shortcuts in menus {}, keyboard on {:?}",
+                    yes_no(self.settings.shortcut_hints),
                     self.focus
                 ),
                 Page::Apps if self.apps.is_empty() => format!("Apps: nothing is installed, keyboard on {:?}", self.focus),
@@ -936,6 +1031,8 @@ impl SettingsWindow {
             self.page = page;
             self.focus = Focus::Pages;
             self.stale = true;
+            self.apps_said.clear();
+            self.icons_said.clear();
             if page == Page::Apps {
                 self.read_apps();
             }
@@ -949,10 +1046,19 @@ impl SettingsWindow {
             return;
         };
         let Installed { name, version, folder, .. } = &program;
-        let question = format!(
+        self.apps_said.clear();
+        let mut question = format!(
             "Take {name} {version} off the system? Its folder {folder} is removed with everything in it, and so is what \
              the program has kept in the registry."
         );
+        // The shortcuts to it on the desktop would lead nowhere.
+        let leads_to_it = |held: &Shortcut| matches!(&held.points, Points::Program(id) if *id == program.id);
+        let shortcuts = shortcut::those_in(&mut Disk, standard::FOLDER).unwrap_or_default();
+        match shortcuts.iter().filter(|(_, held)| leads_to_it(held)).count() {
+            0 => {}
+            1 => question.push_str(" Its shortcut on the desktop goes too."),
+            _ => question.push_str(" Its shortcuts on the desktop go too."),
+        }
         if self.tell(Dialog::confirm("Uninstall", &question, &["Uninstall", "Cancel"])) != 0 {
             return;
         }
@@ -960,6 +1066,11 @@ impl SettingsWindow {
             Ok(removed) => {
                 let _ = system::write_log(LogLevel::Ok, &format!("Uninstalled {name} {version} ({folder})"));
                 test_line!("settings", "uninstalled {} {}", program.id, version);
+                let gone = shortcut::remove_those_to(&mut Disk, standard::FOLDER, &program.id);
+                if !gone.is_empty() {
+                    let _ = system::write_log(LogLevel::Ok, &format!("Took {name} off the desktop ({})", gone.join(", ")));
+                    test_line!("settings", "took off the desktop: {}", gone.join(", "));
+                }
                 if let Some(left) = removed.left {
                     let _ = system::write_log(
                         LogLevel::Warn,
@@ -979,6 +1090,57 @@ impl SettingsWindow {
             }
         }
         self.read_apps();
+    }
+
+    /// Puts a shortcut to the program that is marked on the desktop.
+    fn put_on_desktop(&mut self) {
+        let Some(program) = self.apps.get(self.app_cursor).cloned() else {
+            return;
+        };
+        self.stale = true;
+        match shortcut::place(&mut Disk, standard::FOLDER, &program.name, &Shortcut::to_program(&program.id)) {
+            Ok(link) => {
+                test_line!("settings", "put {} on the desktop as {link}", program.id);
+                self.apps_said = several::shortcut_made(&program.name, shortcut::label(&link));
+            }
+            Err(error) => {
+                let words = several::no_shortcut(&program.name, widgets::explain(error));
+                test_line!("settings", "could not put {} on the desktop: {}", program.id, widgets::explain(error));
+                self.tell(Dialog::message(&words.title, &words.text).warning());
+            }
+        }
+    }
+
+    /// Puts back the icons of a new desktop that are gone from this one.
+    fn put_back(&mut self) {
+        self.stale = true;
+        match standard::put_back(&mut Disk) {
+            Ok(written) if written.is_empty() => {
+                test_line!("settings", "no standard icon is missing");
+                self.icons_said = String::from("None of the seven is missing.");
+            }
+            Ok(written) => {
+                let labels: Vec<&str> = written.iter().map(|link| shortcut::label(link)).collect();
+                let listed = labels.join(", ");
+                let (count, were) = match labels.len() {
+                    1 => (String::from("1 standard icon"), "was"),
+                    more => (format!("{more} standard icons"), "were"),
+                };
+                let _ = system::write_log(LogLevel::Ok, &format!("Put {count} back on the desktop ({listed})"));
+                test_line!("settings", "put back on the desktop: {}", written.join(", "));
+                // The line has room for three names; more are counted.
+                self.icons_said = match labels.len() {
+                    1..=3 => format!("Put back: {listed}."),
+                    _ => format!("{count} {were} put back."),
+                };
+            }
+            Err(error) => {
+                let why = widgets::explain(error);
+                test_line!("settings", "could not put the standard icons back: {why}");
+                let text = format!("The standard icons could not be put back. {why}");
+                self.tell(Dialog::message("Desktop", &text).warning());
+            }
+        }
     }
 
     fn choose_size(&mut self, row: usize) {
@@ -1052,10 +1214,13 @@ impl SettingsWindow {
                     Key::Home => 0,
                     _ => last,
                 };
+                self.apps_said.clear();
                 self.stale = true;
             }
             (Focus::Apps, Key::Delete) => self.uninstall(),
             (Focus::Apps | Focus::Uninstall, _) if activate => self.uninstall(),
+            (Focus::OnDesktop, _) if activate => self.put_on_desktop(),
+            (Focus::PutBack, _) if activate => self.put_back(),
             (Focus::Switch(switch), _) if activate => self.flip(switch),
             (Focus::Colours, Key::Left | Key::Right) => {
                 let all = Backdrop::ALL;
@@ -1110,12 +1275,19 @@ impl SettingsWindow {
             Part::App(row) => {
                 self.focus = Focus::Apps;
                 self.app_cursor = row;
+                self.apps_said.clear();
             }
             Part::Uninstall => {
                 if !self.apps.is_empty() {
                     self.focus = Focus::Uninstall;
                 }
             }
+            Part::OnDesktop => {
+                if !self.apps.is_empty() {
+                    self.focus = Focus::OnDesktop;
+                }
+            }
+            Part::PutBack => self.focus = Focus::PutBack,
             Part::Nothing => {}
         }
     }
@@ -1143,6 +1315,12 @@ impl SettingsWindow {
         }
         if pressed == Part::Uninstall && self.part_at(x, y) == Part::Uninstall {
             self.uninstall();
+        }
+        if pressed == Part::OnDesktop && self.part_at(x, y) == Part::OnDesktop {
+            self.put_on_desktop();
+        }
+        if pressed == Part::PutBack && self.part_at(x, y) == Part::PutBack {
+            self.put_back();
         }
     }
 
@@ -1190,10 +1368,14 @@ impl SettingsWindow {
                 if self.page == Page::Apps && self.apps_rect().contains(x, y) {
                     let last = self.apps.len().saturating_sub(1);
                     self.app_cursor = self.app_cursor.saturating_add_signed(delta as isize * WHEEL_ROWS).min(last);
+                    self.apps_said.clear();
                     self.stale = true;
                 }
             }
             WindowEvent::Menu(_) => {}
+            // Nothing that is carried is taken here: the system shows that
+            // by itself, as long as the window says nothing else.
+            WindowEvent::DragOver { .. } | WindowEvent::DragLeave | WindowEvent::Drop { .. } | WindowEvent::DragEnd { .. } => {}
         }
         Flow::Go
     }
