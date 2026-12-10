@@ -56,7 +56,7 @@ here are single programs, each with a version of its own
 | Message | 0.5.0 | `message/` | Part of the system: `/System/Apps/message.app` |
 | Clock | 1.0.0 | `clock/` | The package [`clock-1.0.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-1.0.0); the image of the system carries it in `/samples` |
 | Clock | 1.1.0 | `clock-seconds/` | The package [`clock-1.1.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-1.1.0); the image of the system carries it in `/samples` |
-| Peek | 0.5.0 | `peek/` | In the image of the system as `/samples/peek.app`. The package that is released is the one of the version before, [`peek-0.4.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/peek-0.4.0); none of 0.5.0 has been released |
+| Peek | 0.5.0 | `peek/` | The package [`peek-0.5.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/peek-0.5.0); in the image of the system as `/samples/peek.app` |
 | Hello | 0.5.0 | `hello/` | In the image of the system as `/samples/hello.app`. It has no window, so there is no package of it |
 | Faults | 0.5.0 | `faults/` | In the image of the system as `/samples/faults.app`. It has no window, so there is no package of it |
 
