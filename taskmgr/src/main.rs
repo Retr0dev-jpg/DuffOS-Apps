@@ -2,7 +2,8 @@
 //!
 //! Shows what runs: the programs, each with its window and the memory it
 //! has, and the tasks of the kernel, with the share of the processor each
-//! of them had during the last second. From here a program can be brought
+//! of them had during the last second, and how much the network has sent
+//! and received since the system started. From here a program can be brought
 //! to the front, and it can be ended: it is told to end, and if it has not
 //! after a few seconds the system ends it; one that does not take what
 //! happens to its window any more is ended at once.
@@ -31,6 +32,7 @@ use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Dialog, Look, Scrollbar, Touch};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
+use duffos_sdk::net::{self, words};
 use duffos_sdk::system::{self, Activity, Task, Tasks};
 use duffos_sdk::{env, println, test_line, time};
 
@@ -62,6 +64,12 @@ const MARGIN: i32 = 16;
 /// The three boxes at the top: processor, memory and tasks.
 const TILE_HEIGHT: i32 = 62;
 const TILE_GAP: i32 = 12;
+/// How the width of the window is shared among the four boxes: the one
+/// about the memory says the most.
+const TILE_SHARES: [i32; 4] = [2, 3, 2, 2];
+/// An arrow that points down, for what the network has received; the one
+/// that points up is a picture of the system.
+const ARROW_DOWN: &str = "tint line 32 14 32 50 6, line 32 50 18 36 6, line 32 50 46 36 6";
 /// Height of the line that names the columns of the table.
 const HEADING: i32 = 26;
 /// Height of a row of the table.
@@ -226,9 +234,13 @@ struct TaskManager {
     shares: Vec<(u32, u32)>,
     /// The share of the processor that was in use, in tenths of a percent.
     busy: u32,
+    /// The network as it stood at the last look.
+    network: net::Status,
     stale: bool,
     /// What the tests were last told.
     told: String,
+    /// What they were last told about the network.
+    told_network: String,
 }
 
 impl TaskManager {
@@ -249,8 +261,10 @@ impl TaskManager {
             before: Tasks::default(),
             shares: Vec::new(),
             busy: 0,
+            network: net::status(),
             stale: true,
             told: String::new(),
+            told_network: String::new(),
         };
         if let Ok(now) = system::tasks() {
             this.list(&now.tasks);
@@ -296,6 +310,7 @@ impl TaskManager {
         self.busy = 1000 - idle.min(1000);
         self.list(&now.tasks);
         self.before = now;
+        self.network = net::status();
     }
 
     /// Looks at what runs without measuring anything: for the moment after
@@ -374,8 +389,11 @@ impl TaskManager {
     // --- Layout -------------------------------------------------------------
 
     fn tile_rect(&self, index: i32) -> Rect {
-        let width = (self.size.0 - 2 * MARGIN - 2 * TILE_GAP) / 3;
-        Rect::new(MARGIN + index * (width + TILE_GAP), MARGIN, width, TILE_HEIGHT)
+        let gaps = TILE_GAP * (TILE_SHARES.len() as i32 - 1);
+        let unit = (self.size.0 - 2 * MARGIN - gaps) / TILE_SHARES.iter().sum::<i32>();
+        let before: i32 = TILE_SHARES.iter().take(index as usize).sum();
+        let share = TILE_SHARES.get(index as usize).copied().unwrap_or(1);
+        Rect::new(MARGIN + before * unit + index * TILE_GAP, MARGIN, share * unit, TILE_HEIGHT)
     }
 
     /// The table, with its line around it.
@@ -497,6 +515,28 @@ impl TaskManager {
         }
     }
 
+    /// The box about the network: what was sent, with an arrow up, and
+    /// what was received, with an arrow down. In words where the computer
+    /// has no adapter.
+    fn paint_network(&self, painter: &mut Painter<'_, '_>, index: i32) {
+        let tile = self.tile_rect(index);
+        painter.round(tile, theme::RADIUS_PANEL, theme::CHROME);
+        painter.text_fitted(tile.x + 12, tile.y + 9, "Network", tile.w - 24, theme::TEXT_MUTED, Weight::Regular);
+        if self.network.state == net::State::NoAdapter {
+            painter.text_fitted(tile.x + 12, tile.y + 27, "no adapter", tile.w - 24, theme::TEXT_MUTED, Weight::Regular);
+            return;
+        }
+        let side = icons::SMALL as i32;
+        let down = Icon::from_description(ARROW_DOWN).unwrap_or(Icon::ChevronDown);
+        let counters = self.network.counters;
+        for (row, (arrow, bytes)) in [(Icon::Up, counters.sent_bytes), (down, counters.received_bytes)].into_iter().enumerate() {
+            let y = tile.y + 26 + row as i32 * 17;
+            painter.icon(arrow, icons::SMALL, tile.x + 12, y, theme::TEXT_MUTED);
+            let amount = words::amount(bytes);
+            painter.text_fitted(tile.x + 12 + side + 4, y, &amount, tile.w - 24 - side - 4, theme::TEXT, Weight::Bold);
+        }
+    }
+
     fn paint(&self, canvas: &mut Canvas<'_>) {
         canvas.clear(theme::SURFACE.to_native());
         let mut painter = Painter::new(canvas);
@@ -512,6 +552,7 @@ impl TaskManager {
         let most = self.before.max_tasks.max(1) as u64;
         let tasks = format!("{count} of {most}");
         self.paint_tile(&mut painter, 2, "Tasks", &tasks, Some(count * 1000 / most));
+        self.paint_network(&mut painter, 3);
 
         let table = self.table_rect();
         let on_list = self.focused && self.focus == Focus::List;
@@ -621,6 +662,20 @@ impl TaskManager {
             if told != self.told {
                 test_line!("taskmgr", "{told}");
                 self.told = told;
+            }
+            // The box about the network, whenever it shows other amounts.
+            let network = match self.network.state {
+                net::State::NoAdapter => String::from("no adapter"),
+                state => format!(
+                    "{}, sent {}, received {}",
+                    state.words(),
+                    words::amount(self.network.counters.sent_bytes),
+                    words::amount(self.network.counters.received_bytes)
+                ),
+            };
+            if network != self.told_network {
+                test_line!("taskmgr", "network: {network}");
+                self.told_network = network;
             }
         }
     }
@@ -872,6 +927,9 @@ impl TaskManager {
                     _ => {}
                 }
             }
+            // Asked for again: the window came to the front, and there is
+            // nothing it could be asked to open.
+            WindowEvent::Again => {}
         }
         Flow::Go
     }

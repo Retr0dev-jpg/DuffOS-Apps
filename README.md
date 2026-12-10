@@ -32,11 +32,13 @@ here are single programs, each with a version of its own
 | `installer/` | The sixth program of the system: installs a program from its package, into the Menu and, unless the user clears the box that offers it, with a shortcut on the desktop. The File Explorer starts it for a file whose name ends with `.duff`. |
 | `desktop/` | The seventh: the icons on the background of the screen, which are the files and folders of `/Home/Desktop`. The system starts it with the desktop, behind every window, and starts it again when it ends. The Menu does not list it. |
 | `message/` | The eighth: a question of another program, or something the user has to know, in a window of its own. A program starts it with the text and the buttons, and reads the answer from the code it ends with. |
+| `regedit/` | The ninth: the Registry Editor. The registry as folders and values, with the defaults of the system shown where nothing is stored; a value is changed, made or deleted there. |
 | `files/` | A library, not a program: what the File Explorer and the Desktop have in common. The kinds of files and their pictures, what opening a file means, copying, moving and deleting (to the Recycle Bin or for good), a shortcut to a thing put on the desktop, and the questions that are asked about it. |
 | `hello/` | The first program: says where it runs, prints the files named after it, ends with a code. Shows the SDK in sixty lines. It has no window. |
 | `peek/` | A small program with a window: shows any file as text or as numbers. It draws its own picture and says that it opens every kind of file. |
-| `clock/` | A program that is distributed as a package: Clock 1.0.0, which brings a text file along (`clock/files/`). |
-| `clock-seconds/` | Clock 1.1.0: the source of `clock`, built so that it shows the seconds too. It is there so that a newer version can be installed over an older one. |
+| `knock/` | A small program for the network: sends a line to a port of a machine and shows the answer, over TCP or UDP, or listens on a port and answers who connects. It shows the network of the SDK, and the scenarios of the system use it to hold a connection open while the program is ended. It has no window. |
+| `clock/` | A program that is distributed as a package: Clock 2.0.0, which brings a text file along (`clock/files/`). Four pages: the time, alarms, a timer, and a stopwatch with laps. |
+| `clock-seconds/` | Clock 2.1.0: the source of `clock`, built so that the page Clock can show the seconds too. It is there so that a newer version can be installed over an older one. |
 | `faults/` | Does on purpose what a program may not do (reads kernel memory, divides by zero, never ends ...), to show that the system ends it and nothing else. It also writes packages that are wrong, for the Installer to refuse. The scenarios of the system run every mode of it. |
 | `xtask/` | The tool of this folder (`cargo xtask ...`). |
 | `programs.txt` | The list of the programs, and where each goes on the volume of DuffOS. |
@@ -46,22 +48,24 @@ here are single programs, each with a version of its own
 
 | Program | Version | Folder | Where it is |
 |---|---|---|---|
-| Notepad | 0.5.0 | `notepad/` | Part of the system: `/System/Apps/notepad.app` |
-| File Explorer | 0.5.0 | `explorer/` | Part of the system: `/System/Apps/explorer.app` |
-| Command Prompt | 0.5.0 | `prompt/` | Part of the system: `/System/Apps/prompt.app` |
-| Settings | 0.5.0 | `settings/` | Part of the system: `/System/Apps/settings.app` |
-| Task Manager | 0.5.0 | `taskmgr/` | Part of the system: `/System/Apps/taskmgr.app` |
-| Installer | 0.5.0 | `installer/` | Part of the system: `/System/Apps/installer.app` |
-| Desktop | 0.5.0 | `desktop/` | Part of the system: `/System/Apps/desktop.app` |
-| Message | 0.5.0 | `message/` | Part of the system: `/System/Apps/message.app` |
-| Clock | 1.0.0 | `clock/` | The package [`clock-1.0.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-1.0.0); the image of the system carries it in `/samples` |
-| Clock | 1.1.0 | `clock-seconds/` | The package [`clock-1.1.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-1.1.0); the image of the system carries it in `/samples` |
-| Peek | 0.5.0 | `peek/` | The package [`peek-0.5.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/peek-0.5.0); in the image of the system as `/samples/peek.app` |
-| Hello | 0.5.0 | `hello/` | In the image of the system as `/samples/hello.app`. It has no window, so there is no package of it |
-| Faults | 0.5.0 | `faults/` | In the image of the system as `/samples/faults.app`. It has no window, so there is no package of it |
+| Notepad | 0.6.0 | `notepad/` | Part of the system: `/System/Apps/notepad.app` |
+| File Explorer | 0.6.0 | `explorer/` | Part of the system: `/System/Apps/explorer.app` |
+| Command Prompt | 0.6.0 | `prompt/` | Part of the system: `/System/Apps/prompt.app` |
+| Settings | 0.6.0 | `settings/` | Part of the system: `/System/Apps/settings.app` |
+| Task Manager | 0.6.0 | `taskmgr/` | Part of the system: `/System/Apps/taskmgr.app` |
+| Installer | 0.6.0 | `installer/` | Part of the system: `/System/Apps/installer.app` |
+| Desktop | 0.6.0 | `desktop/` | Part of the system: `/System/Apps/desktop.app` |
+| Message | 0.6.0 | `message/` | Part of the system: `/System/Apps/message.app` |
+| Registry Editor | 0.6.0 | `regedit/` | Part of the system: `/System/Apps/regedit.app` |
+| Clock | 2.0.0 | `clock/` | The package `clock-2.0.0.duff`, which the image of the system carries in `/samples`. There is no release of 2.0.0 yet; the last one is [`clock-1.0.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-1.0.0), the clock before alarms, timer and stopwatch |
+| Clock | 2.1.0 | `clock-seconds/` | The package `clock-2.1.0.duff`, which the image of the system carries in `/samples`. There is no release of 2.1.0 yet; the last one is [`clock-1.1.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-1.1.0) |
+| Peek | 0.6.0 | `peek/` | In the image of the system as `/samples/peek.app`. The last package that was released is [`peek-0.5.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/peek-0.5.0); there is none of 0.6.0 yet |
+| Hello | 0.6.0 | `hello/` | In the image of the system as `/samples/hello.app`. It has no window, so there is no package of it |
+| Faults | 0.6.0 | `faults/` | In the image of the system as `/samples/faults.app`. It has no window, so there is no package of it |
+| Knock | 0.6.0 | `knock/` | In the image of the system as `/samples/knock.app`. It has no window, so there is no package of it |
 
-The eight programs of the system, Peek, Hello and Faults carry the version
-of the system they belong to, which is the version of this workspace
+The nine programs of the system, Peek, Hello, Faults and Knock carry the
+version of the system they belong to, which is the version of this workspace
 (`[workspace.package]` in `Cargo.toml`). Clock has a version of its own,
 in the `Cargo.toml` of its folder. `cargo test` holds this table against
 those files and against `programs.txt`: a version that is raised and a
@@ -173,10 +177,19 @@ fn main() -> i32 {
   | `version` | Usually `env!("CARGO_PKG_VERSION")`, the version in `Cargo.toml`. |
   | `window: "640x400"` | The program has a window, of this size at first. Without this line it writes to whoever started it and gets no window. |
   | `window_min: "320x200"` | The window cannot be made smaller than this. |
-  | `icon` | The picture of the program, in the Menu, on its button of the taskbar, in the File Explorer and on a shortcut to it on the desktop: the name of one of the system's pictures (`"gear"`, `"notepad"`, `"package"` ...), or a drawing on a grid of 64 by 64, as in `clock` and `peek`: layers of one colour (`#RRGGBB`, or `tint` for the colour of text) made of `disc x y r`, `ring x y r w`, `line x1 y1 x2 y2 w`, `block x y w h r` and `outline`. |
+  | `icon` | The picture of the program, in the Menu, on its button of the taskbar, in the File Explorer and on a shortcut to it on the desktop: the name of one of the system's pictures (`"gear"`, `"notepad"`, `"package"` ...), or a drawing on a grid of 64 by 64, as in `clock` and `peek`: layers of one colour (`#RRGGBB`, or `tint` for the colour of text) made of `disc x y r`, `ring x y r w`, `line x1 y1 x2 y2 w`, `block x y w h r` and `outline`. Never an emoji: see the rule below the table. |
   | `single: "yes"` | There is one window of the program at a time: starting it again brings that window to the front. |
   | `opens: "txt, md"` | The endings of the files the program opens; `"*"` for every file. The File Explorer offers the program under "Open with" for them, and hands it the path of the file as its first argument. |
   | `about` | A sentence about the program. It goes into the package, and the Installer shows it. |
+
+  **No emoji as icons** (a rule of the project). The picture of a program
+  and every picture inside its window (on a button, in a list, beside an
+  item of a menu) is one of the system's pictures (`gui::icons`, by name)
+  or a drawing of the program's own, made of the shapes above. No emoji,
+  and no other character, stands in for an icon; the font of the system
+  has none of them. A picture the system lacks is drawn: as the program's
+  own, or, for a program of the system, as a new picture in
+  `crates/gfx/src/icons.rs` of the DuffOS repository.
 
 * What the SDK offers: `env` (arguments, the path of the program, its
   current folder), `io` and the macros `print!` and `println!` (the output
@@ -187,7 +200,8 @@ fn main() -> i32 {
   keys, `apps/<id>/...`, and reading the rest), `programs` (what a file
   says about its program, the programs the system knows, the kind of a
   file), `packages` (reading, installing and removing packages: only a
-  program of the system may write where they go).
+  program of the system may write where they go), `net` (the network; see
+  "The network" below).
 * With the feature `gui` of the SDK: `gui::window` (the window, its
   events, drawing into it, menus), `gui::canvas`, `painter`, `font`,
   `theme` and `icons` (the drawing code the desktop itself draws with),
@@ -298,6 +312,62 @@ WindowEvent::DragEnd { taken } => self.carrying = false,
 * No program of this folder begins a drag of text or takes one yet, and
   Peek and the template of `cargo xtask new` take nothing.
 
+### The network
+
+Since DuffOS 0.6 a program reaches the network through the module `net`
+of the SDK. It needs no feature and no window. `knock/` is the example:
+
+```rust
+use duffos_sdk::net::{self, Tcp};
+use duffos_sdk::println;
+
+fn knock(machine: &str, port: u16, words: &str) -> Result<(), duffos_sdk::Error> {
+    // The addresses of a name, from the name servers; five seconds at most.
+    let address = net::resolve(machine, 5000)?[0];
+    let mut connection = Tcp::connect(address, port, 10_000)?;
+    connection.send_all(words.as_bytes(), 5000)?;
+    let mut answer = [0u8; 512];
+    let read = connection.receive(&mut answer, 5000)?;
+    println!("{address} answered {read} bytes");
+    Ok(())
+    // The connection is closed here, where it goes out of scope.
+}
+```
+
+* `net::status()` says how the network stands: whether there is an
+  adapter DuffOS knows, whether the cable is in, the address with its
+  mask, gateway and name servers and who gave it, the time from the
+  network, and what was sent and received. `net::resolve` asks the name
+  servers (an address in writing is answered without asking),
+  `net::ping` sends one echo request, `net::neighbours` and
+  `net::sockets` are the lists `arp` and `netstat` show. `net::renew` and
+  `net::release`, which `ipconfig` and Settings use, are for the
+  programs of the system.
+* `Tcp`: `connect`, or `open`, `listen` and `accept`; then `send`,
+  `send_all` and `receive`, which gives 0 when the other side has closed.
+  A listening socket takes one connection and becomes that connection;
+  to take the next, the program listens again with a new one.
+* `Udp`: `open`, `bind` (port 0 lets the system choose one), `send_to`
+  and `receive_from`. A datagram carries `net::MAX_DATAGRAM` (1472)
+  bytes at most.
+* Everything that waits takes the longest it may wait, in milliseconds,
+  and fails with `Error::TimedOut` after that. A wait also ends, with
+  `Error::Interrupted`, when the program is being ended, and in a
+  program with a window when the user presses Ctrl+C or closes the
+  window. `net::describe(error)` gives the sentence the system has for
+  an error ("the other computer refused the connection").
+* A program has `net::MAX_SOCKETS` (8) sockets at most. What it has open
+  is closed when it ends, however it ends: by returning, by a panic, or
+  ended by the system. A `Tcp` or a `Udp` that goes out of scope is
+  closed at once.
+* The system speaks IPv4, and no TLS: a server that only speaks HTTPS
+  cannot be read. Without an adapter, a cable or an address every call
+  fails at once with the error that says which of them is missing.
+* `net::words` has amounts of bytes and spans of time in the words the
+  system uses ("2.4 MB", "1 h 59 min"), and `net::Manual` checks an
+  address that a user typed against its mask and its gateway, with a
+  sentence for what is wrong. Settings uses both.
+
 To add a program by hand instead of with `cargo xtask new`: a new folder
 with a `Cargo.toml` like the one of `hello` (note the `[[bin]]` section)
 and a `src/main.rs`, its name in `members` of the workspace's
@@ -312,7 +382,7 @@ program and the files that go with it.
 cargo xtask pack clock
 ```
 
-builds the program and writes `target/packages/clock-1.0.0.duff`; a
+builds the program and writes `target/packages/clock-2.0.0.duff`; a
 second argument names another file to write. What goes in:
 
 * the program, as `<id>.app`;
@@ -344,8 +414,8 @@ A line of `programs.txt` whose path ends with `.duff` puts the package of
 a program on the volume instead of its file:
 
 ```
-clock         /samples/clock-1.0.0.duff
-clock-seconds /samples/clock-1.1.0.duff
+clock         /samples/clock-2.0.0.duff
+clock-seconds /samples/clock-2.1.0.duff
 ```
 
 In DuffOS, opening a package starts the Installer. It reads the whole
@@ -366,8 +436,10 @@ and its keys.
 
 ### How a package reaches a machine
 
-DuffOS has no network, and it reads one volume: its own. A package gets
-to a machine as a file on that volume.
+DuffOS reads one volume: its own. A package gets to a machine as a file
+on that volume. Since 0.6 the system has a network, but no HTTPS, and
+the page of a release speaks nothing else: DuffOS cannot fetch a package
+from GitHub.
 
 * **With the image.** A line in `programs.txt` (above) puts the package
   into the image that `cargo xtask` builds in `../DuffOS`; a package that
@@ -380,6 +452,14 @@ to a machine as a file on that volume.
   partition of the kind other systems show as a drive, so a package can
   be copied onto a stick or a disk that DuffOS was written to, while
   DuffOS is not running from it. That has not been tried.
+* **Over the network, from a server that speaks plain HTTP.** `curl -o
+  /Home/clock.duff http://<server>/clock-1.1.0.duff` at the Command
+  Prompt writes what such a server has to a file, for instance from
+  another computer on the same network that serves a folder. The
+  scenarios of the system fetch files of 300 KB and of 2.5 MB this way
+  and compare them byte for byte; a package was not fetched this way
+  yet. The Installer checks the sums of a package wherever it came
+  from.
 
 On a live system (the ISO image) the volume is kept in memory: what is
 installed there is gone when the machine is switched off.
@@ -393,11 +473,14 @@ and the version of the program, as the program says them of itself:
 `clock-1.1.0`, `clock-1.1.0.duff`.
 
 There is a release of every program that has a window and is not part of
-the system: Clock, in both versions, and Peek. There is none of the eight
+the system: Clock, in both versions, and Peek. There is none of the nine
 programs of the system: they come with the system, in every image of it,
 and the Installer refuses a package whose program has the id of one of
-them. Hello and Faults have no window, and a program without one cannot
-be packed.
+them. Hello, Faults and Knock have no window, and a program without one
+cannot be packed. Peek 0.6.0, which is built with DuffOS 0.6.0, has no
+release yet; the last one is `peek-0.5.0`. Nor have Clock 2.0.0 and
+2.1.0: the releases `clock-1.0.0` and `clock-1.1.0` are the clock before
+it had alarms, a timer and a stopwatch.
 
 A package from that page has not been installed on a machine yet. The
 installations that were tried began with a package the image carried,

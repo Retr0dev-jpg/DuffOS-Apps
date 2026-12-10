@@ -1,0 +1,316 @@
+//! A sample DuffOS program that uses the network: it knocks at a port of a
+//! machine and shows what answers.
+//!
+//! ```text
+//! knock.app tcp <machine> <port> <words>    connects, sends the words as a
+//!                                           line, shows the line that
+//!                                           comes back
+//! knock.app udp <machine> <port> <words>    the same with one datagram
+//! knock.app listen <port>                   waits for a machine to
+//!                                           connect, takes a line from it
+//!                                           and answers it
+//! knock.app hold <machine> <port>           connects and stays connected
+//!                                           until the other side ends it,
+//!                                           or Ctrl+C
+//! knock.app crash <machine> <port>          connects, and then does what
+//!                                           a program may not do
+//! knock.app sockets                         opens sockets until the system
+//!                                           gives no more
+//! ```
+//!
+//! A machine is named by its address (`10.77.0.1`) or by its name
+//! (`files.lab`), which the name servers of the computer are asked for.
+
+#![no_std]
+#![no_main]
+
+extern crate alloc;
+
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::hint::black_box;
+
+use duffos_sdk::net::{self, Ipv4, Tcp, Udp};
+use duffos_sdk::{Error, env, println};
+
+duffos_sdk::program! {
+    main: main,
+    id: "knock",
+    name: "Knock",
+    version: env!("CARGO_PKG_VERSION"),
+}
+
+/// How long a name server gets for its answer.
+const NAME_MS: u64 = 12_000;
+/// How long a machine gets to take a connection.
+const CONNECT_MS: u64 = 5_000;
+/// How long a machine gets for its answer.
+const ANSWER_MS: u64 = 5_000;
+/// How long `listen` waits for a machine to connect.
+const LISTEN_MS: u64 = 60_000;
+/// How long one wait of `hold` is; it waits again after each.
+const HOLD_MS: u64 = 10_000;
+/// The longest line that is taken.
+const LINE: usize = 512;
+
+/// The words for an error, where the words of the system would not tell
+/// enough at this place.
+fn words(error: Error) -> &'static str {
+    match error {
+        Error::TimedOut => "no answer",
+        other => net::describe(other),
+    }
+}
+
+/// The address of a machine that is named by its address or by its name.
+/// Says what is wrong if there is none.
+fn address_of(machine: &str) -> Option<Ipv4> {
+    if let Some(address) = Ipv4::parse(machine) {
+        return Some(address);
+    }
+    match net::resolve(machine, NAME_MS) {
+        Ok(addresses) => match addresses.first() {
+            Some(address) => {
+                println!("knock: {machine} is {address}");
+                Some(*address)
+            }
+            None => {
+                println!("knock: {machine}: the name servers gave no address");
+                None
+            }
+        },
+        Err(error) => {
+            println!("knock: {machine}: {}", net::describe(error));
+            None
+        }
+    }
+}
+
+/// A port from its text. Says what is wrong if it is none.
+fn port_of(text: &str) -> Option<u16> {
+    match text.parse::<u16>() {
+        Ok(port) if port != 0 => Some(port),
+        _ => {
+            println!("knock: \"{text}\" is not a port (a number from 1 to 65535)");
+            None
+        }
+    }
+}
+
+/// What was received, as a line: without its end, and with what is not
+/// text made visible.
+fn line_of(bytes: &[u8]) -> String {
+    let text = String::from_utf8_lossy(bytes);
+    String::from(text.trim_end_matches(['\r', '\n']))
+}
+
+/// Reads from a connection until a line is whole, the other side ends the
+/// connection or the line would be too long.
+fn read_line(connection: &mut Tcp, timeout_ms: u64) -> Result<Vec<u8>, Error> {
+    let mut line = Vec::new();
+    let mut piece = [0u8; 128];
+    while line.len() < LINE && !line.contains(&b'\n') {
+        match connection.receive(&mut piece, timeout_ms)? {
+            0 => break,
+            received => line.extend_from_slice(&piece[..received]),
+        }
+    }
+    if let Some(end) = line.iter().position(|byte| *byte == b'\n') {
+        line.truncate(end + 1);
+    }
+    Ok(line)
+}
+
+/// Connects to a port of a machine and says so.
+fn connect(machine: &str, port: &str) -> Option<(Tcp, Ipv4, u16)> {
+    let (address, port) = (address_of(machine)?, port_of(port)?);
+    match Tcp::connect(address, port, CONNECT_MS) {
+        Ok(connection) => {
+            println!("knock: connected to {address}:{port}");
+            Some((connection, address, port))
+        }
+        Err(error) => {
+            println!("knock: {address}:{port}: {}", words(error));
+            None
+        }
+    }
+}
+
+fn tcp(machine: &str, port: &str, said: &[&str]) -> i32 {
+    let Some((mut connection, address, port)) = connect(machine, port) else {
+        return 1;
+    };
+    let mut line = said.join(" ");
+    line.push('\n');
+    if let Err(error) = connection.send_all(line.as_bytes(), ANSWER_MS) {
+        println!("knock: {address}:{port}: the line could not be sent: {}", words(error));
+        return 1;
+    }
+    match read_line(&mut connection, ANSWER_MS) {
+        Ok(answer) if answer.is_empty() => {
+            println!("knock: {address}:{port} ended the connection without an answer");
+            1
+        }
+        Ok(answer) => {
+            println!("knock: {address}:{port} answered over TCP: {}", line_of(&answer));
+            0
+        }
+        Err(error) => {
+            println!("knock: {address}:{port}: {}", words(error));
+            1
+        }
+    }
+}
+
+fn udp(machine: &str, port: &str, said: &[&str]) -> i32 {
+    let (Some(address), Some(port)) = (address_of(machine), port_of(port)) else {
+        return 1;
+    };
+    let mut socket = match Udp::open() {
+        Ok(socket) => socket,
+        Err(error) => {
+            println!("knock: no socket: {}", net::describe(error));
+            return 1;
+        }
+    };
+    let line = said.join(" ");
+    if let Err(error) = socket.send_to(line.as_bytes(), address, port, ANSWER_MS) {
+        println!("knock: {address}:{port}: the datagram could not be sent: {}", words(error));
+        return 1;
+    }
+    let mut answer = [0u8; LINE];
+    match socket.receive_from(&mut answer, ANSWER_MS) {
+        Ok((received, from, from_port)) => {
+            println!("knock: {from}:{from_port} answered over UDP: {}", line_of(&answer[..received]));
+            0
+        }
+        Err(error) => {
+            println!("knock: {address}:{port}: {}", words(error));
+            1
+        }
+    }
+}
+
+fn listen(port: &str) -> i32 {
+    let Some(port) = port_of(port) else {
+        return 1;
+    };
+    let mut socket = match Tcp::open() {
+        Ok(socket) => socket,
+        Err(error) => {
+            println!("knock: no socket: {}", net::describe(error));
+            return 1;
+        }
+    };
+    if let Err(error) = socket.listen(port) {
+        println!("knock: port {port}: {}", net::describe(error));
+        return 1;
+    }
+    println!("knock: listening on port {port}");
+    let (from, from_port) = match socket.accept(LISTEN_MS) {
+        Ok(from) => from,
+        Err(Error::TimedOut) => {
+            println!("knock: no machine connected to port {port}");
+            return 1;
+        }
+        Err(error) => {
+            println!("knock: port {port}: {}", net::describe(error));
+            return 1;
+        }
+    };
+    println!("knock: {from}:{from_port} connected");
+    match read_line(&mut socket, ANSWER_MS) {
+        Ok(line) => {
+            let heard = line_of(&line);
+            println!("knock: {from}:{from_port} said: {heard}");
+            let mut answer = String::from("knock heard: ");
+            answer.push_str(&heard);
+            answer.push('\n');
+            if let Err(error) = socket.send_all(answer.as_bytes(), ANSWER_MS) {
+                println!("knock: the answer could not be sent: {}", words(error));
+                return 1;
+            }
+            0
+        }
+        Err(error) => {
+            println!("knock: {from}:{from_port}: {}", words(error));
+            1
+        }
+    }
+}
+
+fn hold(machine: &str, port: &str) -> i32 {
+    let Some((mut connection, address, port)) = connect(machine, port) else {
+        return 1;
+    };
+    println!("knock: holding the connection (Ctrl+C ends it)");
+    let mut piece = [0u8; 128];
+    loop {
+        match connection.receive(&mut piece, HOLD_MS) {
+            Ok(0) => {
+                println!("knock: {address}:{port} ended the connection");
+                return 0;
+            }
+            Ok(received) => println!("knock: {address}:{port} said: {}", line_of(&piece[..received])),
+            Err(Error::TimedOut) => {}
+            Err(error) => {
+                println!("knock: {address}:{port}: {}", words(error));
+                return 1;
+            }
+        }
+    }
+}
+
+fn crash(machine: &str, port: &str) -> i32 {
+    let Some((_connection, _, _)) = connect(machine, port) else {
+        return 1;
+    };
+    println!("knock: now I read through a null pointer, with the connection open");
+    // SAFETY: none; the read is expected to end the program.
+    let found = unsafe { core::ptr::read_volatile(black_box(0usize) as *const u8) };
+    println!("knock: I READ {found:#x} THROUGH A NULL POINTER.");
+    3
+}
+
+fn sockets() -> i32 {
+    let mut open = Vec::new();
+    let refused = loop {
+        match Tcp::open() {
+            Ok(socket) => open.push(socket),
+            Err(error) => break error,
+        }
+        if open.len() > 64 {
+            println!("knock: THE SYSTEM GAVE MORE THAN 64 SOCKETS.");
+            return 3;
+        }
+    };
+    println!(
+        "knock: the system gave {} sockets and refused the next one: {}",
+        open.len(),
+        net::describe(refused)
+    );
+    if open.len() == net::MAX_SOCKETS { 0 } else { 1 }
+}
+
+fn main() -> i32 {
+    let arguments: Vec<&str> = env::arguments().collect();
+    match arguments.as_slice() {
+        ["tcp", machine, port, said @ ..] if !said.is_empty() => tcp(machine, port, said),
+        ["udp", machine, port, said @ ..] if !said.is_empty() => udp(machine, port, said),
+        ["listen", port] => listen(port),
+        ["hold", machine, port] => hold(machine, port),
+        ["crash", machine, port] => crash(machine, port),
+        ["sockets"] => sockets(),
+        _ => {
+            println!("A program that knocks at a port of a machine on the network. Start it with one of:");
+            println!("  tcp <machine> <port> <words>   connect, send the words, show the answer");
+            println!("  udp <machine> <port> <words>   the same with one datagram");
+            println!("  listen <port>                  wait for a machine to connect and answer it");
+            println!("  hold <machine> <port>          connect and stay connected");
+            println!("  crash <machine> <port>         connect, then do what a program may not do");
+            println!("  sockets                        open sockets until the system gives no more");
+            println!("A machine is named by its address or by its name.");
+            if arguments.is_empty() { 0 } else { 2 }
+        }
+    }
+}

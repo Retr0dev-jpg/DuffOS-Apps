@@ -1196,6 +1196,9 @@ impl Notepad {
                     }
                 }
             }
+            // For programs with one window at most: every start of
+            // Notepad has a window of its own.
+            WindowEvent::Again => {}
         }
         Flow::Go
     }

@@ -312,10 +312,10 @@ fn notes(made: &duffos_pack::host::Made, file: &str, system: &str) -> String {
         made.bytes.len().div_ceil(1024)
     );
     let made_for = format!("Made for DuffOS {system}: the program was built against the SDK of that version.");
-    let reaches = "DuffOS has no network: a package gets to a machine as a file on the volume of the system, where a \
-                   double click on it in the File Explorer starts the Installer. The README of this repository says \
-                   how a file gets there. A package is not signed: its sums show that it arrived as it was made, not \
-                   who made it.";
+    let reaches = "DuffOS cannot fetch this file from here: its network has no HTTPS. A package gets to a machine as \
+                   a file on the volume of the system, where a double click on it in the File Explorer starts the \
+                   Installer. The README of this repository says how a file gets there. A package is not signed: its \
+                   sums show that it arrived as it was made, not who made it.";
     [title.as_str(), what.as_str(), table.as_str(), made_for.as_str(), reaches].join("\n\n") + "\n"
 }
 
@@ -616,6 +616,10 @@ mod tests {
         assert!(words.contains("`sha256sum --check clock-1.1.0.duff.sha256`"), "{words}");
         assert!(words.contains("Made for DuffOS 0.4.0:"), "{words}");
         assert!(words.ends_with("not who made it.\n"), "{words}");
+        // The system has a network since 0.6, without HTTPS: the words say
+        // why the package is not fetched from the page they stand on.
+        assert!(words.contains("its network has no HTTPS"), "{words}");
+        assert!(!words.contains("has no network"), "{words}");
 
         // A program that says nothing about itself gets no empty sentence.
         made.description.about.clear();

@@ -17,11 +17,17 @@
 //! the volume, and takes one off again: out of the Menu, off the volume
 //! and out of the registry. How that is done is in
 //! `duffos_pack::install`, the same code the Installer installs with.
+//!
+//! The page "Network" is in `network.rs`. A click on the sign of the
+//! network in the taskbar starts Settings with the word `network`, and
+//! the program opens on that page; the name of any page does the same.
 
 #![no_std]
 #![no_main]
 
 extern crate alloc;
+
+mod network;
 
 use alloc::format;
 use alloc::rc::Rc;
@@ -47,6 +53,8 @@ use duffos_sdk::registry::system::{self as stored, Backdrop, Settings};
 use duffos_sdk::system::{self, LogLevel, Size};
 use duffos_sdk::{env, println, registry, test_line, time};
 use files::Disk;
+
+use crate::network::{Control, NetworkPage};
 
 // The size of the client area of a new window, and the smallest the
 // program can work with.
@@ -107,6 +115,8 @@ const PUT_BACK: &str = "Put the standard icons back";
 const PUT_BACK_HINT: &str = "For the icons of a new desktop that are gone.";
 /// How often the page "About" looks at the system again.
 const ABOUT_REFRESH_MS: u64 = 2000;
+/// How often the page "Network" looks at the network while it shows.
+const NETWORK_REFRESH_MS: u64 = 1000;
 /// The picture of the page "Apps": four squares, in lines of the colour
 /// of the text like the pictures of the other pages. It is a drawing of
 /// this program's own: the pictures the system has for programs and for
@@ -126,11 +136,20 @@ enum Page {
     Desktop,
     Taskbar,
     Keyboard,
+    Network,
     Apps,
     About,
 }
 
-const PAGES: [Page; 6] = [Page::Display, Page::Desktop, Page::Taskbar, Page::Keyboard, Page::Apps, Page::About];
+const PAGES: [Page; 7] = [
+    Page::Display,
+    Page::Desktop,
+    Page::Taskbar,
+    Page::Keyboard,
+    Page::Network,
+    Page::Apps,
+    Page::About,
+];
 
 impl Page {
     fn title(self) -> &'static str {
@@ -139,6 +158,7 @@ impl Page {
             Page::Desktop => "Desktop",
             Page::Taskbar => "Taskbar",
             Page::Keyboard => "Keyboard",
+            Page::Network => "Network",
             Page::Apps => "Apps",
             Page::About => "About",
         }
@@ -152,6 +172,7 @@ impl Page {
             Page::Desktop => Icon::Pictures,
             Page::Taskbar => Icon::Taskbar,
             Page::Keyboard => Icon::from_description(KEYBOARD_ICON).unwrap_or(Icon::Terminal),
+            Page::Network => Icon::Network,
             Page::Apps => Icon::from_description(APPS_ICON).unwrap_or(Icon::Package),
             Page::About => Icon::from_description(ABOUT_ICON).unwrap_or(Icon::Info),
         }
@@ -163,6 +184,7 @@ impl Page {
             Page::Desktop => "What is behind the windows.",
             Page::Taskbar => "The bar at the bottom of the screen.",
             Page::Keyboard => "The keys, and what the menus say about them.",
+            Page::Network => "The cable, the address, the name of the computer.",
             Page::Apps => "The programs that were installed from packages.",
             Page::About => "This system and the computer it runs on.",
         }
@@ -233,6 +255,8 @@ enum Focus {
     OnDesktop,
     /// The button that puts the standard icons back.
     PutBack,
+    /// Something on the page "Network".
+    Network(Control),
 }
 
 /// What the pointer can be over, and pressed on.
@@ -251,6 +275,8 @@ enum Part {
     Uninstall,
     OnDesktop,
     PutBack,
+    /// Something on the page "Network".
+    Network(Control),
 }
 
 #[derive(PartialEq, Eq)]
@@ -299,6 +325,8 @@ struct SettingsWindow {
     apps_said: String,
     /// What putting the standard icons back did, in a sentence.
     icons_said: String,
+    /// The page "Network".
+    network: NetworkPage,
     stale: bool,
     /// What the tests were last told.
     told: String,
@@ -356,6 +384,7 @@ impl SettingsWindow {
             apps_top: 0,
             apps_said: String::new(),
             icons_said: String::new(),
+            network: NetworkPage::new(),
             stale: true,
             told: String::new(),
         };
@@ -521,7 +550,7 @@ impl SettingsWindow {
             Page::Desktop => &[Switch::DesktopIcons],
             Page::Taskbar => &[Switch::GroupWindows, Switch::ShowDate],
             Page::Keyboard => &[Switch::ShortcutHints],
-            Page::Display | Page::Apps | Page::About => &[],
+            Page::Display | Page::Network | Page::Apps | Page::About => &[],
         }
     }
 
@@ -562,6 +591,7 @@ impl SettingsWindow {
                 stops.push(Focus::Switch(Switch::ShowDate));
             }
             Page::Keyboard => stops.push(Focus::Switch(Switch::ShortcutHints)),
+            Page::Network => stops.extend(self.network.stops().into_iter().map(Focus::Network)),
             Page::Apps => {
                 stops.push(Focus::Apps);
                 if !self.apps.is_empty() {
@@ -613,6 +643,11 @@ impl SettingsWindow {
                     }
                 }
             }
+            Page::Network => {
+                if let Some(control) = self.network.control_at(x, y) {
+                    return Part::Network(control);
+                }
+            }
             Page::Apps => {
                 let list = self.apps_rect().inset(1);
                 if list.contains(x, y) {
@@ -636,6 +671,13 @@ impl SettingsWindow {
     /// Brings the scroll bar of the list of sizes up to date, and the list
     /// of programs to where its marked row shows.
     fn arrange(&mut self) {
+        self.network.place(self.content());
+        // The field the keyboard is on shows it, and no other does.
+        let on_field = match self.focus {
+            Focus::Network(control) if self.focused && self.page == Page::Network => Some(control),
+            _ => None,
+        };
+        self.network.set_focus(on_field, false);
         let visible = self.visible_apps();
         self.apps_top = self.apps_top.min(self.apps.len().saturating_sub(visible));
         if self.app_cursor < self.apps_top {
@@ -907,6 +949,17 @@ impl SettingsWindow {
                     self.paint_switch(&mut painter, switch);
                 }
             }
+            Page::Network => {
+                let on = |part: Part| match part {
+                    Part::Network(control) => Some(control),
+                    _ => None,
+                };
+                let focus = match self.focus {
+                    Focus::Network(control) if self.focused => Some(control),
+                    _ => None,
+                };
+                self.network.paint(&mut painter, on(self.hover), on(self.pressed), focus);
+            }
             Page::Apps => self.paint_apps(&mut painter),
             Page::About => self.paint_about(&mut painter),
         }
@@ -953,6 +1006,16 @@ impl SettingsWindow {
                     yes_no(self.settings.shortcut_hints),
                     self.focus
                 ),
+                Page::Network => {
+                    // What a field holds while the keyboard is on it.
+                    let typed = match self.focus {
+                        Focus::Network(control) if NetworkPage::is_field(control) => {
+                            format!(" holding \"{}\"", self.network.text_of(control))
+                        }
+                        _ => String::new(),
+                    };
+                    format!("{}, keyboard on {:?}{typed}", self.network.told(), self.focus)
+                }
                 Page::Apps if self.apps.is_empty() => format!("Apps: nothing is installed, keyboard on {:?}", self.focus),
                 Page::Apps => format!(
                     "Apps: {} installed ({}), marked {}, keyboard on {:?}",
@@ -1036,6 +1099,69 @@ impl SettingsWindow {
             if page == Page::Apps {
                 self.read_apps();
             }
+            if page == Page::Network {
+                self.network.enter();
+            }
+        }
+    }
+
+    /// Shows the page with this name, if there is one: what the program
+    /// was started with, or was asked for while it ran.
+    fn open(&mut self, what: &str) {
+        if let Some(page) = PAGES.into_iter().find(|page| page.title().eq_ignore_ascii_case(what.trim())) {
+            self.show_page(page);
+        }
+    }
+
+    // --- The page "Network" -----------------------------------------------------
+
+    /// Asks the DHCP server anew. The window says so before the wait for
+    /// the answer begins, which can take seconds.
+    fn renew(&mut self) {
+        self.network.say_asking();
+        self.stale = true;
+        self.refresh();
+        self.network.renew();
+        self.stale = true;
+    }
+
+    /// What the space bar, Enter or a click does to something on the page.
+    fn network_act(&mut self, control: Control) {
+        match control {
+            Control::Renew => self.renew(),
+            Control::Automatic => self.network.flip_automatic(),
+            Control::Address | Control::Mask | Control::Gateway | Control::Dns | Control::Apply => self.network.apply(),
+            Control::Name | Control::SetName => self.network.set_name(),
+            Control::Time => self.network.flip_time(),
+        }
+        // What the keyboard was on may be gone: the fields of an address
+        // by hand, or the button that renews.
+        if !self.stops().contains(&self.focus) {
+            self.focus = Focus::Network(Control::Automatic);
+        }
+        self.stale = true;
+    }
+
+    fn network_key(&mut self, control: Control, key: KeyEvent) {
+        let field = NetworkPage::is_field(control);
+        match key.key {
+            Key::Enter => self.network_act(control),
+            Key::Character(' ') if !field => self.network_act(control),
+            // Up, Down and Escape are not for a field of one line.
+            Key::Up | Key::Down | Key::Escape => {}
+            _ if field => {
+                self.network.key(control, &key);
+                self.stale = true;
+            }
+            _ => {}
+        }
+    }
+
+    /// The page shows things that change by themselves: looks at them.
+    fn tick(&mut self) {
+        match self.page {
+            Page::Network => self.stale |= self.network.read(),
+            _ => self.stale = true,
         }
     }
 
@@ -1173,6 +1299,11 @@ impl SettingsWindow {
         let at = stops.iter().position(|stop| *stop == self.focus).unwrap_or(0);
         let next = if forward { (at + 1) % stops.len() } else { (at + stops.len() - 1) % stops.len() };
         self.focus = stops[next];
+        // A field the keyboard comes to has its text selected: typing
+        // replaces it.
+        if let Focus::Network(control) = self.focus {
+            self.network.set_focus(Some(control), true);
+        }
         self.stale = true;
     }
 
@@ -1180,6 +1311,7 @@ impl SettingsWindow {
         let activate = matches!(key.key, Key::Enter | Key::Character(' '));
         match (self.focus, key.key) {
             (_, Key::Tab) => self.step_focus(!key.modifiers.shift),
+            (Focus::Network(control), _) => self.network_key(control, key),
             (Focus::Pages, Key::Up | Key::Down) => {
                 let at = PAGES.iter().position(|page| *page == self.page).unwrap_or(0);
                 let next = if key.key == Key::Down { (at + 1).min(PAGES.len() - 1) } else { at.saturating_sub(1) };
@@ -1241,11 +1373,25 @@ impl SettingsWindow {
         }
     }
 
-    fn mouse_down(&mut self, x: i32, y: i32) {
+    fn mouse_down(&mut self, x: i32, y: i32, clicks: u8, shift: bool) {
         let part = self.part_at(x, y);
         self.pressed = part;
         self.stale = true;
         match part {
+            Part::Network(control) => {
+                self.focus = Focus::Network(control);
+                match control {
+                    // A switch turns when the button goes down, like the
+                    // switches of the other pages.
+                    Control::Automatic | Control::Time => self.network_act(control),
+                    _ if NetworkPage::is_field(control) => {
+                        self.network.set_focus(Some(control), false);
+                        self.network.press(control, x, clicks, shift);
+                    }
+                    // A button acts when it is let go.
+                    _ => {}
+                }
+            }
             Part::Page(page) => {
                 self.show_page(page);
                 self.focus = Focus::Pages;
@@ -1293,6 +1439,10 @@ impl SettingsWindow {
     }
 
     fn mouse_move(&mut self, x: i32, y: i32) {
+        if self.page == Page::Network && self.network.drag(x) {
+            self.stale = true;
+            return;
+        }
         if self.scroll.dragging() {
             if let Some(top) = self.scroll.drag(x, y) {
                 self.scroll_to(top);
@@ -1309,7 +1459,13 @@ impl SettingsWindow {
     fn mouse_up(&mut self, x: i32, y: i32) {
         let pressed = core::mem::replace(&mut self.pressed, Part::Nothing);
         self.scroll.release();
+        self.network.release();
         self.stale = true;
+        if let Part::Network(control @ (Control::Renew | Control::Apply | Control::SetName)) = pressed
+            && self.part_at(x, y) == pressed
+        {
+            self.network_act(control);
+        }
         if pressed == Part::Restart && self.part_at(x, y) == Part::Restart {
             self.restart();
         }
@@ -1338,6 +1494,13 @@ impl SettingsWindow {
                 // what was installed.
                 self.read_settings();
                 self.read_apps();
+                self.network.read();
+            }
+            // Settings was asked for again, with a page to show.
+            WindowEvent::Again => {
+                if let Some(what) = self.window.asked() {
+                    self.open(&what);
+                }
             }
             WindowEvent::Key(key) if key.pressed => self.key(key),
             WindowEvent::Key(_) => {}
@@ -1345,8 +1508,9 @@ impl SettingsWindow {
                 x,
                 y,
                 button: MouseButton::Left,
-                ..
-            } => self.mouse_down(x, y),
+                clicks,
+                modifiers,
+            } => self.mouse_down(x, y, clicks, modifiers.shift),
             WindowEvent::MouseDown { .. } => {}
             WindowEvent::MouseMove { x, y } => self.mouse_move(x, y),
             WindowEvent::MouseUp {
@@ -1385,16 +1549,20 @@ impl SettingsWindow {
 /// closed.
 fn run(window: Rc<Window>) {
     let mut settings = SettingsWindow::new(window);
+    // The page the program was started for, if it was started for one.
+    if let Some(what) = env::arguments().next() {
+        settings.open(what);
+    }
     loop {
         settings.refresh();
-        // The page "About" shows things that change by themselves.
-        let event = if settings.page == Page::About {
-            settings.window.next_event_timeout(ABOUT_REFRESH_MS)
-        } else {
-            Some(settings.window.next_event())
+        // Two pages show things that change by themselves.
+        let event = match settings.page {
+            Page::About => settings.window.next_event_timeout(ABOUT_REFRESH_MS),
+            Page::Network => settings.window.next_event_timeout(NETWORK_REFRESH_MS),
+            _ => Some(settings.window.next_event()),
         };
         let Some(mut event) = event else {
-            settings.stale = true;
+            settings.tick();
             continue;
         };
         // Everything that has piled up, before the window is drawn again.

@@ -483,7 +483,7 @@ fn damaged(folder: &str) -> i32 {
 
 /// The package the wrong ones are made of: a good one, which the system
 /// carries as a sample.
-const GOOD_PACKAGE: &str = "/samples/clock-1.0.0.duff";
+const GOOD_PACKAGE: &str = "/samples/clock-2.0.0.duff";
 /// The length of the file that makes a package take a while to install.
 const LONG_BYTES: usize = 8 * 1024 * 1024;
 

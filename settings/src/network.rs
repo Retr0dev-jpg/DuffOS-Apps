@@ -1,0 +1,914 @@
+//! The page "Network" of Settings.
+//!
+//! Three groups, from what the computer has to what can be set, each under
+//! a heading of its own:
+//!
+//! * **Connection**: the state, with the speed of the cable; the adapter;
+//!   its MAC address.
+//! * **Address**: whether a DHCP server gives the address or the user
+//!   does; the address, the mask, the gateway and the name server, in two
+//!   columns; the lease, with the button "Renew" beside it. With the
+//!   switch off, the four values become four fields in the same places,
+//!   and "Renew" becomes "Apply": nothing else on the page moves.
+//! * **This computer**: its name, which the DHCP server is told, and
+//!   whether the clock is set from the network.
+//!
+//! What the page did, or why it could not, is said where it was done:
+//! about the address beside its button, in two lines if need be, in the
+//! place of the lease; about the name and the clock beside the heading
+//! "This computer".
+//!
+//! Like every setting, these are values of the registry, in the branch
+//! `system/network` (`duffos_registry::network` names them and says how
+//! they are read). The kernel reads them again a moment after a change and
+//! acts at once. An address by hand is checked here before it is written,
+//! with the check the kernel makes itself, so that what is wrong with it
+//! is said beside the fields and nothing half-right reaches the registry.
+
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec;
+use alloc::vec::Vec;
+
+use duffos_sdk::Error;
+use duffos_sdk::gui::canvas::Rect;
+use duffos_sdk::gui::color::Color;
+use duffos_sdk::gui::font::{self, Weight};
+use duffos_sdk::gui::keyboard::KeyEvent;
+use duffos_sdk::gui::painter::{Painter, text_y};
+use duffos_sdk::gui::theme;
+use duffos_sdk::gui::widgets::{self, Look, TextField, Touch};
+use duffos_sdk::net::{self, Clock, Ipv4, MAX_COMPUTER_NAME, Manual, Source, State, Status, Zone, mask_of, words};
+use duffos_sdk::registry::network::{self as stored, Address, Network};
+use duffos_sdk::registry::{self, Value};
+
+/// Height of the heading of a group, with the line under it.
+const HEADING: i32 = 22;
+/// Room between the end of a group and the next heading.
+const GAP: i32 = 6;
+/// Height of a line of what the system says about the network.
+const FACT_ROW: i32 = 19;
+/// How many such lines the group "Connection" has.
+const FACTS: i32 = 3;
+/// Where a value begins, from the left edge of the page. The text of a
+/// field of the first column begins there too, so that a value and the
+/// field that takes its place stand in one column.
+const VALUE: i32 = 80;
+/// How far inside a field its text begins (as the SDK's fields have it).
+const FIELD_INSET: i32 = 8;
+/// Height of a row of controls.
+const ROW: i32 = 30;
+/// Height of the row with the button of the address: beside the button,
+/// room for two lines of text.
+const ACTION_ROW: i32 = 36;
+/// Room between those two lines.
+const LINE_SPACE: i32 = 2;
+/// Height of the row of the switch for the time, which has two lines.
+const TIME_ROW: i32 = 44;
+/// Width of a field for an address: fifteen characters and the room
+/// around them.
+const ADDRESS_FIELD: i32 = 138;
+/// Where the field of the first column begins, where the name of the
+/// second column begins, and where its field does, from the left edge of
+/// the page.
+const COLUMNS: (i32, i32, i32) = (VALUE - FIELD_INSET, 222, 286);
+/// Width of the field for the name of the computer, which begins where
+/// those of the first column do.
+const NAME_FIELD: i32 = 190;
+
+/// The group a sentence of the page is about: it is said there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum About {
+    /// The address: beside "Renew" or "Apply".
+    Address,
+    /// The name and the clock: beside the heading "This computer".
+    Computer,
+}
+
+/// What the page shows of the network, as words: compared to know
+/// whether it has to be drawn again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Shown {
+    state: String,
+    adapter: String,
+    mac: String,
+    address: String,
+    mask: String,
+    gateway: String,
+    dns: String,
+    /// How much of the lease is left, and of how much.
+    lease: String,
+    /// The DHCP server it is from, if it is known: a second line.
+    from: String,
+    /// The line below the switch for the time.
+    time: String,
+}
+
+/// The state of the network in a few words, small letter first.
+fn state_words(status: &Status) -> &'static str {
+    match status.state {
+        State::Connected => "connected",
+        State::NoAddress if status.released => "no address: it was given back",
+        State::NoAddress if status.automatic => "no address yet: asking a DHCP server",
+        State::NoAddress => "no address yet",
+        State::NoCable => "the cable is out",
+        State::NoAdapter => "no network adapter that DuffOS knows",
+    }
+}
+
+/// Paints `words` in the middle of `row`, in one line or, if they need
+/// it, in two, broken at a space. What does not fit in two ends in three
+/// dots.
+fn paint_lines(painter: &mut Painter<'_, '_>, row: Rect, words: &str, color: Color) {
+    if font::text_width(words) <= row.w {
+        painter.text(row.x, text_y(row), words, color);
+        return;
+    }
+    // The longest beginning that fits and ends before a space.
+    let mut cut = None;
+    for (index, letter) in words.char_indices() {
+        if letter == ' ' {
+            if font::text_width(&words[..index]) > row.w {
+                break;
+            }
+            cut = Some(index);
+        }
+    }
+    let Some(cut) = cut else {
+        painter.text_fitted(row.x, text_y(row), words, row.w, color, Weight::Regular);
+        return;
+    };
+    let line = font::CELL_H as i32;
+    let top = row.y + (row.h - (2 * line + LINE_SPACE)) / 2;
+    painter.text(row.x, top, &words[..cut], color);
+    painter.text_fitted(row.x, top + line + LINE_SPACE, words[cut..].trim_start(), row.w, color, Weight::Regular);
+}
+
+/// What the keyboard can be on, and the pointer over, on this page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Control {
+    /// The button that asks the DHCP server anew.
+    Renew,
+    /// The switch: a DHCP server gives the address.
+    Automatic,
+    Address,
+    Mask,
+    Gateway,
+    Dns,
+    /// The button that puts the address by hand to use.
+    Apply,
+    /// The field for the name of the computer.
+    Name,
+    /// The button that puts that name to use.
+    SetName,
+    /// The switch: the clock is set from the network.
+    Time,
+}
+
+/// The fields, in the order of Tab.
+const FIELDS: [Control; 5] = [Control::Address, Control::Mask, Control::Gateway, Control::Dns, Control::Name];
+
+pub struct NetworkPage {
+    /// The network as the system last told it.
+    status: Status,
+    /// The settings as the registry last had them.
+    stored: Network,
+    /// What the switch for the address shows. It is off as soon as the
+    /// user turns it off; the registry hears of it with "Apply".
+    automatic: bool,
+    address: TextField,
+    mask: TextField,
+    gateway: TextField,
+    dns: TextField,
+    name: TextField,
+    /// What was last done here, or why it could not be done.
+    said: String,
+    /// That sentence is about something that is wrong.
+    wrong: bool,
+    /// And the group it is about, where it is said.
+    about: About,
+    /// The part of the window the page has.
+    content: Rect,
+}
+
+/// The settings of the network as the registry has them now.
+fn stored_network() -> Network {
+    stored::read(|key| registry::read(key).ok().flatten()).0
+}
+
+/// Writes values to the registry, one after the other; the first that
+/// cannot be written ends it.
+fn write(values: Vec<(&'static str, Value)>) -> Result<(), Error> {
+    for (key, value) in values {
+        registry::write(key, &value)?;
+    }
+    Ok(())
+}
+
+/// A sentence from words that begin with a small letter.
+fn sentence(words: &str) -> String {
+    let mut text = String::new();
+    let mut letters = words.chars();
+    if let Some(first) = letters.next() {
+        text.extend(first.to_uppercase());
+    }
+    text.push_str(letters.as_str());
+    text.push('.');
+    text
+}
+
+/// The address a field holds; `Ok(None)` if the field is empty or says
+/// `none`, `Err` if what it holds is no address.
+fn optional(text: &str) -> Result<Option<Ipv4>, ()> {
+    let text = text.trim();
+    if text.is_empty() || text.eq_ignore_ascii_case(stored::NONE) {
+        return Ok(None);
+    }
+    Ipv4::parse(text).map(Some).ok_or(())
+}
+
+impl NetworkPage {
+    pub fn new() -> Self {
+        let mut page = Self {
+            status: net::status(),
+            stored: stored_network(),
+            automatic: true,
+            address: TextField::new("192.168.1.50"),
+            mask: TextField::new("255.255.255.0"),
+            gateway: TextField::new("none"),
+            dns: TextField::new("none"),
+            name: TextField::new("duffos"),
+            said: String::new(),
+            wrong: false,
+            about: About::Address,
+            content: Rect::new(0, 0, 0, 0),
+        };
+        page.take_stored();
+        page
+    }
+
+    /// Shows what the registry has: the switch, the fields, the name.
+    fn take_stored(&mut self) {
+        self.automatic = !matches!(self.stored.address, Address::Manual(_));
+        self.fill_fields();
+        self.name.set_text(&self.stored.computer_name);
+    }
+
+    /// Fills the four fields of an address by hand: with what is set, or,
+    /// where nothing is, with what the computer has now, to begin from.
+    fn fill_fields(&mut self) {
+        let text = |address: Option<Ipv4>| address.map(|address| address.to_string()).unwrap_or_default();
+        let (address, mask, gateway, dns) = match self.stored.address {
+            Address::Manual(manual) => (
+                Some(manual.address),
+                Some(mask_of(manual.prefix)),
+                manual.gateway,
+                manual.dns,
+            ),
+            _ => (
+                self.status.address,
+                self.status.address.map(|_| self.status.mask()),
+                self.status.gateway,
+                self.status.dns.first().copied(),
+            ),
+        };
+        self.address.set_text(&text(address));
+        self.mask.set_text(&text(mask));
+        self.gateway.set_text(&text(gateway));
+        self.dns.set_text(&text(dns));
+    }
+
+    /// Reads the network and its settings again. Says whether anything of
+    /// what the page shows is different now. What the user is typing stays
+    /// unless the settings were changed from elsewhere.
+    pub fn read(&mut self) -> bool {
+        let status = net::status();
+        let stored = stored_network();
+        let mut changed = false;
+        if stored != self.stored {
+            self.stored = stored;
+            self.take_stored();
+            changed = true;
+        }
+        if status != self.status {
+            // The seconds of the lease and of the clock run all the time;
+            // they are shown in minutes.
+            changed |= self.shown_of(&status) != self.shown_of(&self.status);
+            changed |= status.state != self.status.state || status.automatic != self.status.automatic;
+            self.status = status;
+        }
+        changed
+    }
+
+    /// The user has come to this page: nothing of an earlier visit is
+    /// still said.
+    pub fn enter(&mut self) {
+        self.said.clear();
+        self.wrong = false;
+        self.read();
+        self.take_stored();
+    }
+
+    // --- What the system says ---------------------------------------------------
+
+    /// What the page shows of `status`, as words.
+    fn shown_of(&self, status: &Status) -> Shown {
+        let none = || String::from("none");
+        let text = |address: Option<Ipv4>| address.map_or_else(none, |address| address.to_string());
+        let has_adapter = status.state != State::NoAdapter;
+        let state = match status.state {
+            State::Connected if status.link.up => format!("{} ({})", state_words(status), status.link),
+            _ => String::from(state_words(status)),
+        };
+        let servers = status.dns.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
+        let (lease, from) = match (status.source, status.lease) {
+            (Source::Dhcp, lease) => {
+                let lease = if lease == 0 {
+                    String::from("without an end")
+                } else {
+                    // Whole minutes, so that the line does not change every second.
+                    let left = if status.lease_left >= 120 { status.lease_left / 60 * 60 } else { status.lease_left / 10 * 10 };
+                    format!("{} left of {}", words::span(left), words::span(lease))
+                };
+                (lease, status.dhcp_server.map_or(String::new(), |server| format!("from {server}")))
+            }
+            (Source::Manual, _) => (String::from("none: set by hand"), String::new()),
+            (Source::Nobody, _) => (none(), String::new()),
+        };
+        Shown {
+            state,
+            adapter: if has_adapter && !status.adapter.is_empty() { status.adapter.clone() } else { none() },
+            mac: if has_adapter { status.mac.to_string() } else { none() },
+            address: text(status.address),
+            mask: if status.address.is_some() { status.mask().to_string() } else { none() },
+            gateway: text(status.gateway),
+            dns: if servers.is_empty() { none() } else { servers },
+            lease,
+            from,
+            time: self.time_words_of(status),
+        }
+    }
+
+    /// The line below the switch for the time.
+    fn time_words_of(&self, status: &Status) -> String {
+        if !self.stored.time_from_network {
+            return String::from("The clock of the computer is used.");
+        }
+        match status.clock {
+            Clock::Set {
+                server,
+                seconds_ago,
+                zone_minutes,
+            } => {
+                let ago = if seconds_ago >= 120 { seconds_ago / 60 * 60 } else { 0 };
+                let when = if ago == 0 { String::from("just now") } else { format!("{} ago", words::span(ago)) };
+                format!("Set from {server} {when}, zone {}.", Zone(zone_minutes))
+            }
+            Clock::Waiting if status.state == State::Connected => {
+                String::from("No time server has answered yet; the clock of the computer is used.")
+            }
+            _ => String::from("Once the computer has an address; until then, the clock of the computer."),
+        }
+    }
+
+    /// Whether there is a DHCP server to ask anew.
+    fn can_renew(&self) -> bool {
+        self.status.automatic && !matches!(self.status.state, State::NoAdapter | State::NoCable)
+    }
+
+    // --- Layout ---------------------------------------------------------------
+
+    /// Tells the page which part of the window it has, and the fields
+    /// where they are.
+    pub fn place(&mut self, content: Rect) {
+        self.content = content;
+        for control in FIELDS {
+            let rect = self.rect_of(control);
+            if let Some(field) = self.field_mut(control) {
+                field.place(rect);
+            }
+        }
+    }
+
+    /// The top of the heading "Address".
+    fn address_heading(&self) -> i32 {
+        self.content.y + HEADING + FACTS * FACT_ROW + GAP
+    }
+
+    /// The top of the row of the switch for the address.
+    fn switch_top(&self) -> i32 {
+        self.address_heading() + HEADING
+    }
+
+    /// The top of one of the two rows of the address: the address and the
+    /// mask, then the gateway and the name server.
+    fn values_top(&self, row: i32) -> i32 {
+        self.switch_top() + ROW + row * ROW
+    }
+
+    /// The top of the row with the lease, or what was said, and the button.
+    fn action_top(&self) -> i32 {
+        self.values_top(2)
+    }
+
+    /// The top of the heading "This computer".
+    fn computer_heading(&self) -> i32 {
+        self.action_top() + ACTION_ROW + GAP
+    }
+
+    /// The top of the row of the name of the computer.
+    fn name_top(&self) -> i32 {
+        self.computer_heading() + HEADING
+    }
+
+    fn rect_of(&self, control: Control) -> Rect {
+        let content = self.content;
+        let height = theme::CONTROL_HEIGHT;
+        let field = |column: i32, row: i32| {
+            let x = content.x + if column == 0 { COLUMNS.0 } else { COLUMNS.2 };
+            let width = ADDRESS_FIELD.min(content.right() - x).max(40);
+            Rect::new(x, self.values_top(row) + (ROW - height) / 2, width, height)
+        };
+        // "Renew" and "Apply" take turns at the end of the row of the lease.
+        let button = |label: &str| {
+            let width = widgets::button_width(label);
+            Rect::new(content.right() - width, self.action_top() + (ACTION_ROW - height) / 2, width, height)
+        };
+        match control {
+            Control::Renew => button("Renew"),
+            Control::Automatic => Rect::new(content.x - 8, self.switch_top(), content.w + 16, ROW - 2),
+            Control::Address => field(0, 0),
+            Control::Mask => field(1, 0),
+            Control::Gateway => field(0, 1),
+            Control::Dns => field(1, 1),
+            Control::Apply => button("Apply"),
+            Control::Name => Rect::new(
+                content.x + COLUMNS.0,
+                self.name_top() + (ROW - height) / 2,
+                NAME_FIELD.min(content.right() - content.x - COLUMNS.0 - 92).max(40),
+                height,
+            ),
+            Control::SetName => {
+                let name = self.rect_of(Control::Name);
+                Rect::new(name.right() + 8, name.y, widgets::button_width("Set"), height)
+            }
+            Control::Time => Rect::new(content.x - 8, self.name_top() + ROW, content.w + 16, TIME_ROW - 4),
+        }
+    }
+
+    /// Where the keyboard can go on this page, in the order of Tab: from
+    /// the top down, as the page shows them.
+    pub fn stops(&self) -> Vec<Control> {
+        let mut stops = vec![Control::Automatic];
+        if !self.automatic {
+            stops.extend([Control::Address, Control::Mask, Control::Gateway, Control::Dns, Control::Apply]);
+        } else if self.can_renew() {
+            stops.push(Control::Renew);
+        }
+        stops.extend([Control::Name, Control::SetName, Control::Time]);
+        stops
+    }
+
+    /// What of this page is at a point of the window.
+    pub fn control_at(&self, x: i32, y: i32) -> Option<Control> {
+        self.stops().into_iter().find(|&control| self.rect_of(control).contains(x, y))
+    }
+
+    // --- The fields -----------------------------------------------------------
+
+    fn field(&self, control: Control) -> Option<&TextField> {
+        match control {
+            Control::Address => Some(&self.address),
+            Control::Mask => Some(&self.mask),
+            Control::Gateway => Some(&self.gateway),
+            Control::Dns => Some(&self.dns),
+            Control::Name => Some(&self.name),
+            _ => None,
+        }
+    }
+
+    fn field_mut(&mut self, control: Control) -> Option<&mut TextField> {
+        match control {
+            Control::Address => Some(&mut self.address),
+            Control::Mask => Some(&mut self.mask),
+            Control::Gateway => Some(&mut self.gateway),
+            Control::Dns => Some(&mut self.dns),
+            Control::Name => Some(&mut self.name),
+            _ => None,
+        }
+    }
+
+    /// Whether the control is a field to type into.
+    pub fn is_field(control: Control) -> bool {
+        FIELDS.contains(&control)
+    }
+
+    /// Tells the fields which of them has the keyboard, if any. One that
+    /// the keyboard has come to with Tab has all of its text selected, so
+    /// that typing replaces it.
+    pub fn set_focus(&mut self, focus: Option<Control>, select: bool) {
+        for control in FIELDS {
+            let focused = focus == Some(control);
+            if let Some(field) = self.field_mut(control) {
+                if focused && select && !field.is_focused() {
+                    field.select_all();
+                }
+                field.set_focused(focused);
+            }
+        }
+    }
+
+    /// A key for the field the keyboard is on. Says whether it was one.
+    pub fn key(&mut self, control: Control, key: &KeyEvent) -> bool {
+        match self.field_mut(control) {
+            Some(field) => {
+                let _ = field.key(key);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The left button went down in a field.
+    pub fn press(&mut self, control: Control, x: i32, clicks: u8, extend: bool) {
+        if let Some(field) = self.field_mut(control) {
+            field.press(x, clicks, extend);
+        }
+    }
+
+    /// The pointer moved with the button held. Says whether a field is
+    /// selecting text with it.
+    pub fn drag(&mut self, x: i32) -> bool {
+        let mut selecting = false;
+        for control in FIELDS {
+            if let Some(field) = self.field_mut(control)
+                && field.is_selecting()
+            {
+                field.drag(x);
+                selecting = true;
+            }
+        }
+        selecting
+    }
+
+    pub fn release(&mut self) {
+        for control in FIELDS {
+            if let Some(field) = self.field_mut(control) {
+                field.release();
+            }
+        }
+    }
+
+    // --- What can be done -------------------------------------------------------
+
+    /// Says something about the address.
+    fn say(&mut self, words: impl Into<String>) {
+        self.said = words.into();
+        self.wrong = false;
+        self.about = About::Address;
+    }
+
+    /// Says what is wrong about the address.
+    fn say_wrong(&mut self, words: impl Into<String>) {
+        self.said = words.into();
+        self.wrong = true;
+        self.about = About::Address;
+    }
+
+    /// Says something about the name or the clock.
+    fn say_computer(&mut self, words: impl Into<String>) {
+        self.said = words.into();
+        self.wrong = false;
+        self.about = About::Computer;
+    }
+
+    /// Says what is wrong about the name or the clock.
+    fn say_computer_wrong(&mut self, words: impl Into<String>) {
+        self.said = words.into();
+        self.wrong = true;
+        self.about = About::Computer;
+    }
+
+    /// What is said while the DHCP server is being asked; the window is
+    /// drawn with it before [`NetworkPage::renew`] waits for the answer.
+    pub fn say_asking(&mut self) {
+        self.say("Asking a DHCP server for an address...");
+    }
+
+    /// Asks the DHCP server anew and waits for the answer.
+    pub fn renew(&mut self) {
+        let asked = net::renew();
+        self.read();
+        match (asked, self.status.address) {
+            (Ok(()), Some(address)) => match self.status.dhcp_server {
+                Some(server) => self.say(format!("The DHCP server {server} gave {address}.")),
+                None => self.say(format!("The address is {address}.")),
+            },
+            (Ok(()), None) => self.say("A DHCP server is being asked."),
+            (Err(Error::TimedOut), _) => self.say_wrong("No DHCP server answered; the network goes on asking."),
+            (Err(Error::NotAllowed), _) => self.say_wrong("The address is set by hand: there is no DHCP server to ask."),
+            (Err(Error::Interrupted), _) => self.say(""),
+            (Err(error), _) => self.say_wrong(sentence(net::describe(error))),
+        }
+    }
+
+    /// Turns the switch for the address. "On" is put to use at once; "off"
+    /// shows the fields, and the address is in use with "Apply".
+    pub fn flip_automatic(&mut self) {
+        if self.automatic {
+            self.automatic = false;
+            self.fill_fields();
+            self.say("Type the address and choose Apply.");
+            return;
+        }
+        if matches!(self.stored.address, Address::Automatic) {
+            // Nothing was applied by hand: the switch only goes back.
+            self.automatic = true;
+            self.say("");
+            return;
+        }
+        match write(stored::automatic_values()) {
+            Ok(()) => {
+                self.read();
+                self.automatic = true;
+                self.say("A DHCP server is asked for the address.");
+            }
+            Err(error) => self.say_wrong(format!("The setting could not be changed: {}.", error.message())),
+        }
+    }
+
+    /// Puts the address in the fields to use, if it is one.
+    pub fn apply(&mut self) {
+        let Some(address) = Ipv4::parse(self.address.text().trim()) else {
+            self.say_wrong("The address is not one: four numbers with points between, such as 192.168.1.50.");
+            return;
+        };
+        let mask = match self.mask.text().trim() {
+            "" => Some(stored::DEFAULT_MASK),
+            text => Ipv4::parse(text),
+        };
+        let Some(mask) = mask else {
+            self.say_wrong("The mask is not one (255.255.255.0 is).");
+            return;
+        };
+        let Ok(gateway) = optional(&self.gateway.text()) else {
+            self.say_wrong("The gateway is not an address. Leave the field empty if there is none.");
+            return;
+        };
+        let Ok(dns) = optional(&self.dns.text()) else {
+            self.say_wrong("The DNS server is not an address. Leave the field empty if there is none.");
+            return;
+        };
+        let manual = match Manual::check(address, mask, gateway, dns) {
+            Ok(manual) => manual,
+            Err(error) => {
+                self.say_wrong(sentence(&error.to_string()));
+                return;
+            }
+        };
+        if self.stored.address == Address::Manual(manual) {
+            self.say("This address is in use already.");
+            return;
+        }
+        // The address itself is written last: until then the other three
+        // values are those of an address that is not in use yet, or they
+        // change together with it a moment later.
+        let mut values = stored::manual_values(&manual);
+        values.rotate_left(1);
+        match write(values) {
+            Ok(()) => {
+                self.read();
+                self.say(format!("The address is set by hand: {address}."));
+            }
+            Err(error) => {
+                self.read();
+                self.say_wrong(format!("The setting could not be changed: {}.", error.message()));
+            }
+        }
+    }
+
+    /// Gives the computer the name in the field, if it is one. (The
+    /// sentences are short: they stand beside the heading "This computer".)
+    pub fn set_name(&mut self) {
+        let name = self.name.text();
+        let name = name.trim();
+        if name.len() > MAX_COMPUTER_NAME {
+            self.say_computer_wrong(format!("A name has {MAX_COMPUTER_NAME} letters at most."));
+            return;
+        }
+        let Some(value) = stored::name_value(name) else {
+            self.say_computer_wrong("Letters, digits and - between them.");
+            return;
+        };
+        if name == self.stored.computer_name {
+            self.say_computer(format!("It is called {name} already."));
+            return;
+        }
+        match write(vec![value]) {
+            Ok(()) => {
+                let name = String::from(name);
+                self.read();
+                self.say_computer(format!("The computer is called {name} now."));
+            }
+            Err(error) => self.say_computer_wrong(format!("Not changed: {}.", error.message())),
+        }
+    }
+
+    /// Turns the switch for the time from the network.
+    pub fn flip_time(&mut self) {
+        let on = !self.stored.time_from_network;
+        match write(vec![stored::time_value(on)]) {
+            Ok(()) => {
+                self.read();
+                self.say_computer("");
+            }
+            Err(error) => self.say_computer_wrong(format!("Not changed: {}.", error.message())),
+        }
+    }
+
+    // --- Painting -------------------------------------------------------------
+
+    /// A row with a name, a line below it if there is one, and a switch at
+    /// its right end.
+    fn paint_switch(&self, painter: &mut Painter<'_, '_>, row: Rect, name: &str, hint: Option<&str>, on: bool, touch: Touch) {
+        if touch.hovered {
+            painter.round(row, theme::RADIUS_CONTROL, theme::HOVER);
+        }
+        let (width, height) = widgets::SWITCH_SIZE;
+        let knob = Rect::new(row.right() - 8 - width, row.y + (row.h - height) / 2, width, height);
+        let word = if on { "On" } else { "Off" };
+        let word_x = knob.x - 10 - font::text_width(word);
+        painter.text(word_x, text_y(knob), word, theme::TEXT_MUTED);
+        let room = word_x - 12 - (row.x + 8);
+        match hint {
+            Some(hint) => {
+                painter.text_fitted(row.x + 8, row.y + 3, name, room, theme::TEXT, Weight::Regular);
+                painter.text_fitted(row.x + 8, row.y + 3 + 19, hint, room, theme::TEXT_MUTED, Weight::Regular);
+            }
+            None => {
+                painter.text_fitted(row.x + 8, text_y(row), name, room, theme::TEXT, Weight::Regular);
+            }
+        }
+        widgets::switch(painter, knob, on, touch);
+    }
+
+    /// The heading of a group at `y`, with a line under it. What was said
+    /// about the group, if anything, follows the heading on its line.
+    fn paint_heading(&self, painter: &mut Painter<'_, '_>, y: i32, title: &str, about: About) {
+        let content = self.content;
+        painter.text_fitted(content.x, y, title, content.w, theme::TEXT_MUTED, Weight::Bold);
+        painter.fill(Rect::new(content.x, y + font::CELL_H as i32 + 2, content.w, 1), theme::DIVIDER);
+        if about == About::Computer && self.about == About::Computer && !self.said.is_empty() {
+            let x = content.x + font::text_width(title) + 16;
+            let color = if self.wrong { theme::DANGER } else { theme::TEXT_MUTED };
+            painter.text_fitted(x, y, &self.said, content.right() - x, color, Weight::Regular);
+        }
+    }
+
+    /// Paints the page. `hover`, `pressed` and `focus` say where the
+    /// pointer is, what it holds, and where the keyboard is, if on this
+    /// page at all.
+    pub fn paint(&self, painter: &mut Painter<'_, '_>, hover: Option<Control>, pressed: Option<Control>, focus: Option<Control>) {
+        let content = self.content;
+        let touch = |control: Control| Touch::new(hover == Some(control), pressed == Some(control)).focused(focus == Some(control));
+        let shown = self.shown_of(&self.status);
+
+        // Connection.
+        self.paint_heading(painter, content.y, "Connection", About::Address);
+        let facts = [("State", &shown.state), ("Adapter", &shown.adapter), ("MAC", &shown.mac)];
+        for (row, (name, value)) in facts.into_iter().enumerate() {
+            let y = content.y + HEADING + row as i32 * FACT_ROW;
+            painter.text(content.x, y, name, theme::TEXT_MUTED);
+            painter.text_fitted(content.x + VALUE, y, value, content.right() - (content.x + VALUE), theme::TEXT, Weight::Regular);
+        }
+
+        // Address: the switch, then the four values, as words or as fields
+        // in the same places.
+        self.paint_heading(painter, self.address_heading(), "Address", About::Address);
+        self.paint_switch(
+            painter,
+            self.rect_of(Control::Automatic),
+            "Address from a DHCP server",
+            None,
+            self.automatic,
+            touch(Control::Automatic),
+        );
+        let values = [
+            (Control::Address, "Address", 0, &shown.address),
+            (Control::Mask, "Mask", COLUMNS.1, &shown.mask),
+            (Control::Gateway, "Gateway", 0, &shown.gateway),
+            (Control::Dns, "DNS", COLUMNS.1, &shown.dns),
+        ];
+        for (control, name, x, value) in values {
+            let rect = self.rect_of(control);
+            painter.text(content.x + x, text_y(rect), name, theme::TEXT_MUTED);
+            if self.automatic {
+                let left = rect.x + FIELD_INSET;
+                painter.text_fitted(left, text_y(rect), value, content.right() - left, theme::TEXT, Weight::Regular);
+            }
+        }
+        if !self.automatic {
+            for field in [&self.address, &self.mask, &self.gateway, &self.dns] {
+                field.paint(painter);
+            }
+        }
+
+        // The lease and "Renew", or "Apply"; what was said about the
+        // address stands in the place of the lease.
+        let button = if self.automatic {
+            let rect = self.rect_of(Control::Renew);
+            widgets::button(painter, rect, "Renew", Look::Plain, touch(Control::Renew).disabled(!self.can_renew()));
+            rect
+        } else {
+            let rect = self.rect_of(Control::Apply);
+            widgets::button(painter, rect, "Apply", Look::Primary, touch(Control::Apply));
+            rect
+        };
+        let row = Rect::new(content.x, self.action_top(), button.x - 10 - content.x, ACTION_ROW);
+        if self.about == About::Address && !self.said.is_empty() {
+            let color = if self.wrong { theme::DANGER } else { theme::TEXT_MUTED };
+            paint_lines(painter, row, &self.said, color);
+        } else if self.automatic {
+            let x = content.x + VALUE;
+            let room = row.right() - x;
+            let y = if shown.from.is_empty() {
+                text_y(row)
+            } else {
+                let line = font::CELL_H as i32;
+                let top = row.y + (row.h - (2 * line + LINE_SPACE)) / 2;
+                painter.text_fitted(x, top + line + LINE_SPACE, &shown.from, room, theme::TEXT_MUTED, Weight::Regular);
+                top
+            };
+            painter.text(content.x, y, "Lease", theme::TEXT_MUTED);
+            painter.text_fitted(x, y, &shown.lease, room, theme::TEXT, Weight::Regular);
+        } else {
+            let words = match self.stored.address {
+                Address::Manual(_) => "The address is set by hand.",
+                _ => "Type the address and choose Apply.",
+            };
+            painter.text_fitted(row.x, text_y(row), words, row.w, theme::TEXT_MUTED, Weight::Regular);
+        }
+
+        // This computer.
+        self.paint_heading(painter, self.computer_heading(), "This computer", About::Computer);
+        let name = self.rect_of(Control::Name);
+        painter.text(content.x, text_y(name), "Name", theme::TEXT_MUTED);
+        self.name.paint(painter);
+        widgets::button(painter, self.rect_of(Control::SetName), "Set", Look::Plain, touch(Control::SetName));
+        self.paint_switch(
+            painter,
+            self.rect_of(Control::Time),
+            "Time from the network",
+            Some(&shown.time),
+            self.stored.time_from_network,
+            touch(Control::Time),
+        );
+    }
+
+    /// What the page shows, in one line: for the automated tests. (Its
+    /// words are those of the page before its groups, which the
+    /// scenarios wait for.)
+    pub fn told(&self) -> String {
+        let status = &self.status;
+        let none = || String::from("none");
+        let address_words = match status.address {
+            Some(address) => format!("{address}, mask {}", status.mask()),
+            None => none(),
+        };
+        let servers = status.dns.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
+        let ways = format!(
+            "{}, DNS {}",
+            status.gateway.map_or_else(none, |gateway| gateway.to_string()),
+            if servers.is_empty() { none() } else { servers }
+        );
+        let adapter = if status.state != State::NoAdapter { status.adapter_words() } else { none() };
+        let address = match self.stored.address {
+            Address::Automatic => String::from("from a DHCP server"),
+            Address::Manual(manual) => format!(
+                "by hand {}/{} gateway {} DNS {}",
+                manual.address,
+                manual.prefix,
+                manual.gateway.map_or(String::from("none"), |gateway| gateway.to_string()),
+                manual.dns.map_or(String::from("none"), |dns| dns.to_string())
+            ),
+            Address::Unusable => String::from("by hand, and not usable"),
+        };
+        let mut told = format!(
+            "Network: {}; adapter {adapter}; address {address_words}; gateway {ways}; set {address}{}; name {}; time from the network {}",
+            state_words(status),
+            if !self.automatic && !matches!(self.stored.address, Address::Manual(_)) { ", fields open" } else { "" },
+            self.stored.computer_name,
+            if self.stored.time_from_network { "yes" } else { "no" },
+        );
+        if !self.said.is_empty() {
+            told.push_str(if self.wrong { "; wrong: " } else { "; said: " });
+            told.push_str(&self.said);
+        }
+        told
+    }
+
+    /// What a field holds: for the automated tests.
+    pub fn text_of(&self, control: Control) -> String {
+        self.field(control).map(TextField::text).unwrap_or_default()
+    }
+}

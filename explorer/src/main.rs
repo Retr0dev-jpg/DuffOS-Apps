@@ -2851,6 +2851,9 @@ impl View {
                     }
                 }
             }
+            // For programs with one window at most: every start of the
+            // File Explorer has a window of its own.
+            WindowEvent::Again => {}
         }
         Flow::Go
     }

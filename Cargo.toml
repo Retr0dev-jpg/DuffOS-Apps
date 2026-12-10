@@ -10,13 +10,13 @@
 resolver = "3"
 members = [
     "hello", "faults", "peek", "notepad", "prompt", "explorer", "settings", "taskmgr", "installer", "desktop",
-    "message", "files", "clock", "clock-seconds", "xtask"]
+    "message", "regedit", "files", "clock", "clock-seconds", "knock", "xtask"]
 # A program is built for DuffOS only, so a plain `cargo build` or
 # `cargo test` leaves the programs alone and covers what runs here.
 default-members = ["xtask"]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 publish = false
 

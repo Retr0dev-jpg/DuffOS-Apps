@@ -26,8 +26,10 @@ use duffos_sdk::gui::menu::MenuItem;
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
 use duffos_sdk::process::{self, Child, Exit};
 use duffos_sdk::registry::{self, Value, key};
-use duffos_sdk::{Error, clipboard, env, io, println, system};
+use duffos_sdk::net::{self, Ipv4, Neighbour, Pong, SocketInfo, Status, Tcp};
+use duffos_sdk::{Error, clipboard, env, io, println, system, time};
 use duffos_shell::editor::{Edit, LineEditor};
+use duffos_shell::net::NetError;
 use duffos_shell::{Env, Outcome, ProgramEnd, ProgramRead, Shell};
 
 use terminal::Terminal;
@@ -142,6 +144,25 @@ struct Session {
     takes: Option<bool>,
     /// The program that was started at the prompt and is not over yet.
     program: Option<Child>,
+    /// The connections a command has open, each with the number the shell
+    /// knows it by. One that is taken out of the list is closed.
+    connections: Vec<(u32, Tcp)>,
+    next_connection: u32,
+}
+
+/// An error of the network as the commands tell them apart.
+fn net_error(error: Error) -> NetError {
+    match error {
+        Error::NoNetwork => NetError::NoNetwork,
+        Error::NameNotKnown => NetError::NameNotKnown,
+        Error::NoNameServer => NetError::NoNameServer,
+        Error::TimedOut => NetError::TimedOut,
+        Error::Refused => NetError::Refused,
+        Error::ConnectionClosed | Error::NotConnected | Error::NoSuchSocket => NetError::Closed,
+        Error::Interrupted => NetError::Interrupted,
+        Error::NotAllowed => NetError::NotAllowed,
+        other => NetError::Other(String::from(other.message())),
+    }
 }
 
 /// The paths of files as they are written at the prompt: one after the
@@ -303,6 +324,80 @@ impl Env for Session {
                 fs::error(error)
             )),
         }
+    }
+
+    // The network. A call that waits ends by itself when Ctrl+C is
+    // pressed in the window; the key stays among the events, where
+    // `interrupted` finds it.
+
+    fn net_status(&mut self) -> Status {
+        net::status()
+    }
+
+    fn net_renew(&mut self) -> Result<(), NetError> {
+        net::renew().map_err(net_error)
+    }
+
+    fn net_release(&mut self) -> Result<(), NetError> {
+        net::release().map_err(net_error)
+    }
+
+    fn net_resolve(&mut self, name: &str, timeout_ms: u64) -> Result<Vec<Ipv4>, NetError> {
+        net::resolve(name, timeout_ms).map_err(net_error)
+    }
+
+    fn net_ping(&mut self, address: Ipv4, number: u16, timeout_ms: u64) -> Result<Pong, NetError> {
+        net::ping(address, number, timeout_ms).map_err(net_error)
+    }
+
+    fn net_neighbours(&mut self) -> Vec<Neighbour> {
+        net::neighbours()
+    }
+
+    fn net_sockets(&mut self) -> Result<Vec<SocketInfo>, NetError> {
+        net::sockets().map_err(net_error)
+    }
+
+    fn net_connect(&mut self, address: Ipv4, port: u16, timeout_ms: u64) -> Result<u32, NetError> {
+        let connection = Tcp::connect(address, port, timeout_ms).map_err(net_error)?;
+        let number = self.next_connection;
+        self.next_connection = self.next_connection.wrapping_add(1);
+        self.connections.push((number, connection));
+        Ok(number)
+    }
+
+    fn net_send(&mut self, connection: u32, bytes: &[u8], timeout_ms: u64) -> Result<usize, NetError> {
+        let (_, connection) = self
+            .connections
+            .iter_mut()
+            .find(|(number, _)| *number == connection)
+            .ok_or(NetError::Closed)?;
+        connection.send(bytes, timeout_ms).map_err(net_error)
+    }
+
+    fn net_receive(&mut self, connection: u32, buffer: &mut [u8], timeout_ms: u64) -> Result<usize, NetError> {
+        let (_, connection) = self
+            .connections
+            .iter_mut()
+            .find(|(number, _)| *number == connection)
+            .ok_or(NetError::Closed)?;
+        let received = connection.receive(buffer, timeout_ms).map_err(net_error);
+        // A long answer keeps the command busy; the window follows.
+        self.terminal.render_if_due();
+        received
+    }
+
+    fn net_close(&mut self, connection: u32) {
+        self.connections.retain(|(number, _)| *number != connection);
+    }
+
+    fn wait_ms(&mut self, milliseconds: u64) {
+        let _ = time::sleep_ms(milliseconds);
+        self.terminal.render_if_due();
+    }
+
+    fn now_ms(&mut self) -> u64 {
+        time::uptime_ms()
     }
 }
 
@@ -492,6 +587,8 @@ fn main() -> i32 {
         selecting: false,
         takes: None,
         program: None,
+        connections: Vec::new(),
+        next_connection: 1,
     };
     let mut shell = Shell::new();
     let mut editor = LineEditor::new();

@@ -4,21 +4,21 @@ version = 4
 
 [[package]]
 name = "clock"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "duffos-sdk",
 ]
 
 [[package]]
 name = "clock-seconds"
-version = "1.1.0"
+version = "2.1.0"
 dependencies = [
  "duffos-sdk",
 ]
 
 [[package]]
 name = "desktop"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "duffos-desk",
  "duffos-explorer",
@@ -28,11 +28,11 @@ dependencies = [
 
 [[package]]
 name = "duffos-abi"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "duffos-desk"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "duffos-explorer",
  "duffos-fs",
@@ -41,25 +41,25 @@ dependencies = [
 
 [[package]]
 name = "duffos-exe"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "duffos-abi",
 ]
 
 [[package]]
 name = "duffos-explorer"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "duffos-fs",
 ]
 
 [[package]]
 name = "duffos-fs"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "duffos-gfx"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "duffos-kcore",
  "noto-sans-mono-bitmap",
@@ -67,11 +67,15 @@ dependencies = [
 
 [[package]]
 name = "duffos-kcore"
-version = "0.5.0"
+version = "0.6.0"
+
+[[package]]
+name = "duffos-net"
+version = "0.6.0"
 
 [[package]]
 name = "duffos-pack"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "duffos-exe",
  "duffos-registry",
@@ -79,20 +83,22 @@ dependencies = [
 
 [[package]]
 name = "duffos-registry"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "duffos-kcore",
+ "duffos-net",
 ]
 
 [[package]]
 name = "duffos-sdk"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "duffos-abi",
  "duffos-exe",
  "duffos-fs",
  "duffos-gfx",
  "duffos-kcore",
+ "duffos-net",
  "duffos-pack",
  "duffos-registry",
  "duffos-text",
@@ -100,19 +106,20 @@ dependencies = [
 
 [[package]]
 name = "duffos-shell"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "duffos-fs",
  "duffos-kcore",
+ "duffos-net",
 ]
 
 [[package]]
 name = "duffos-text"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "explorer"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "duffos-desk",
  "duffos-explorer",
@@ -122,7 +129,7 @@ dependencies = [
 
 [[package]]
 name = "faults"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "duffos-pack",
  "duffos-sdk",
@@ -130,7 +137,7 @@ dependencies = [
 
 [[package]]
 name = "files"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "duffos-desk",
  "duffos-explorer",
@@ -139,14 +146,14 @@ dependencies = [
 
 [[package]]
 name = "hello"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "duffos-sdk",
 ]
 
 [[package]]
 name = "installer"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "duffos-desk",
  "duffos-sdk",
@@ -154,8 +161,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "knock"
+version = "0.6.0"
+dependencies = [
+ "duffos-sdk",
+]
+
+[[package]]
 name = "message"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "duffos-sdk",
  "files",
@@ -163,7 +177,7 @@ dependencies = [
 
 [[package]]
 name = "notepad"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "duffos-sdk",
 ]
@@ -176,14 +190,14 @@ checksum = "09b7b72dee69e4110d1b91fb8d497c1b74a54082da5738dff84136142c4f767b"
 
 [[package]]
 name = "peek"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "duffos-sdk",
 ]
 
 [[package]]
 name = "prompt"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "duffos-registry",
  "duffos-sdk",
@@ -191,8 +205,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "regedit"
+version = "0.6.0"
+dependencies = [
+ "duffos-registry",
+ "duffos-sdk",
+]
+
+[[package]]
 name = "settings"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "duffos-desk",
  "duffos-explorer",
@@ -202,14 +224,14 @@ dependencies = [
 
 [[package]]
 name = "taskmgr"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "duffos-sdk",
 ]
 
 [[package]]
 name = "xtask"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "duffos-pack",
 ]
