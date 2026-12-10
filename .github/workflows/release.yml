@@ -38,7 +38,7 @@ env:
   # repository DuffOS. The programs are built against its SDK. It is moved
   # on when a new version of the system is out and the programs here have
   # followed it.
-  SYSTEM: v0.5.0
+  SYSTEM: v0.6.0
   RELEASE: ${{ inputs.release || github.ref_name }}
 
 jobs:

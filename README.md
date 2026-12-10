@@ -57,9 +57,9 @@ here are single programs, each with a version of its own
 | Desktop | 0.6.0 | `desktop/` | Part of the system: `/System/Apps/desktop.app` |
 | Message | 0.6.0 | `message/` | Part of the system: `/System/Apps/message.app` |
 | Registry Editor | 0.6.0 | `regedit/` | Part of the system: `/System/Apps/regedit.app` |
-| Clock | 2.0.0 | `clock/` | The package `clock-2.0.0.duff`, which the image of the system carries in `/samples`. There is no release of 2.0.0 yet; the last one is [`clock-1.0.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-1.0.0), the clock before alarms, timer and stopwatch |
-| Clock | 2.1.0 | `clock-seconds/` | The package `clock-2.1.0.duff`, which the image of the system carries in `/samples`. There is no release of 2.1.0 yet; the last one is [`clock-1.1.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-1.1.0) |
-| Peek | 0.6.0 | `peek/` | In the image of the system as `/samples/peek.app`. The last package that was released is [`peek-0.5.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/peek-0.5.0); there is none of 0.6.0 yet |
+| Clock | 2.0.0 | `clock/` | The package [`clock-2.0.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-2.0.0); the image of the system carries it in `/samples`. The clock before alarms, timer and stopwatch is [`clock-1.0.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-1.0.0) |
+| Clock | 2.1.0 | `clock-seconds/` | The package [`clock-2.1.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-2.1.0); the image of the system carries it in `/samples`. The one before is [`clock-1.1.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-1.1.0) |
+| Peek | 0.6.0 | `peek/` | The package [`peek-0.6.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/peek-0.6.0); in the image of the system as `/samples/peek.app` |
 | Hello | 0.6.0 | `hello/` | In the image of the system as `/samples/hello.app`. It has no window, so there is no package of it |
 | Faults | 0.6.0 | `faults/` | In the image of the system as `/samples/faults.app`. It has no window, so there is no package of it |
 | Knock | 0.6.0 | `knock/` | In the image of the system as `/samples/knock.app`. It has no window, so there is no package of it |
@@ -477,10 +477,9 @@ the system: Clock, in both versions, and Peek. There is none of the nine
 programs of the system: they come with the system, in every image of it,
 and the Installer refuses a package whose program has the id of one of
 them. Hello, Faults and Knock have no window, and a program without one
-cannot be packed. Peek 0.6.0, which is built with DuffOS 0.6.0, has no
-release yet; the last one is `peek-0.5.0`. Nor have Clock 2.0.0 and
-2.1.0: the releases `clock-1.0.0` and `clock-1.1.0` are the clock before
-it had alarms, a timer and a stopwatch.
+cannot be packed. The releases `clock-1.0.0` and `clock-1.1.0` are the
+clock before it had alarms, a timer and a stopwatch; `clock-2.0.0` and
+`clock-2.1.0` are the one of DuffOS 0.6.0.
 
 A package from that page has not been installed on a machine yet. The
 installations that were tried began with a package the image carried,
