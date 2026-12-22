@@ -50,7 +50,7 @@ const KERNEL_LOW: usize = 0x10_0000;
 /// and returns the code to end with if it was a call that is refused.
 type Mode = fn() -> i32;
 
-const MODES: [(&str, &str, Mode); 17] = [
+const MODES: [(&str, &str, Mode); 18] = [
     ("read-kernel", "reads memory of the kernel", read_kernel),
     ("write-kernel", "writes to memory of the kernel", write_kernel),
     ("jump-kernel", "jumps to an address of the kernel", jump_kernel),
@@ -64,6 +64,7 @@ const MODES: [(&str, &str, Mode); 17] = [
     ("run-data", "jumps into its own data", run_data),
     ("loop", "never ends and never calls the system", endless),
     ("memory", "asks for more memory than a program may have", memory),
+    ("given-back", "reads memory that it has given back", given_back),
     ("bad-pointer", "hands a system call addresses that are not its own", bad_pointer),
     ("bad-call", "makes a system call that does not exist", bad_call),
     ("registry", "changes keys of the registry that are not its own", registry_keys),
@@ -222,6 +223,29 @@ fn memory() -> i32 {
         after.used / (1024 * 1024)
     );
     if refusal == Error::NoMemory && after.used <= after.limit { 0 } else { 3 }
+}
+
+fn given_back() -> i32 {
+    let Ok(block) = mem::map(mem::PAGE_BYTES) else {
+        println!("faults: THERE IS NOT ONE PAGE FOR ME.");
+        return 3;
+    };
+    // The write makes the processor look up where the page is, and it keeps
+    // the answer. The system has to see to it that it is forgotten when the
+    // page goes back.
+    // SAFETY: the block is this program's until it is given back.
+    unsafe { core::ptr::write_volatile(block.as_ptr(), 0xA5) };
+    // SAFETY: none; the block is used after this, which is expected to end
+    // the program.
+    let found = unsafe {
+        if let Err(error) = mem::unmap(block, mem::PAGE_BYTES) {
+            println!("faults: THE SYSTEM DOES NOT TAKE MY PAGE BACK ({}).", error.message());
+            return 3;
+        }
+        core::ptr::read_volatile(black_box(block.as_ptr()))
+    };
+    println!("faults: I READ {found:#x} FROM MEMORY I HAD GIVEN BACK.");
+    3
 }
 
 /// Makes a system call with an address that is not this program's, and
