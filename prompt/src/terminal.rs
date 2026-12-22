@@ -230,7 +230,12 @@ impl Terminal {
 
     /// Makes the styles again if things are to look otherwise. Returns
     /// whether they are.
+    ///
+    /// The system is asked for that here, as it is for the size of the
+    /// window: while a command runs, or a program that was started here,
+    /// what happens to the window stays in its queue.
     fn follow_look(&mut self) -> bool {
+        appearance::refresh();
         if self.styles.look == appearance::changes() {
             return false;
         }

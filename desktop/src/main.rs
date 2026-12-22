@@ -2206,13 +2206,18 @@ impl View {
             WindowEvent::Menu(Some(id)) => self.chose(id),
             WindowEvent::Menu(None) => self.wanted = None,
             WindowEvent::Resized => {
-                self.naming = None;
-                self.drag = Drag::Nothing;
-                self.drop = Drop::Nowhere;
-                self.going = None;
-                self.size = self.window.size();
-                self.grid = Grid::new(self.size.0, self.size.1);
-                self.read();
+                let size = self.window.size();
+                // The same size means that things are to look otherwise. The
+                // icons and their cells stay as they are then.
+                if size != self.size {
+                    self.naming = None;
+                    self.drag = Drag::Nothing;
+                    self.drop = Drop::Nowhere;
+                    self.going = None;
+                    self.size = size;
+                    self.grid = Grid::new(size.0, size.1);
+                    self.read();
+                }
                 self.all_changed = true;
             }
             _ => {}
@@ -2263,6 +2268,11 @@ impl View {
         // the icons must not change under the hand.
         let busy = self.naming.is_some() || !matches!(self.drag, Drag::Nothing);
         if !busy && (self.stale || fs::generation() != self.generation) && now.saturating_sub(self.read_at) >= SETTLE_MS {
+            // Reading the folder takes a while. A change in how things look
+            // is written to the volume, so it comes together with a reason
+            // to read: the background is not to follow the windows only when
+            // that is done.
+            self.show();
             self.read();
             // The icons have other numbers now: where something that is
             // carried over them would go is worked out at its next move.
