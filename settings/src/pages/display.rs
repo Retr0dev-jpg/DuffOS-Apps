@@ -223,7 +223,7 @@ impl page::Page for Display {
         let settings = place.settings();
         let list = Self::sizes_rect(area);
         let focused = place.keyboard_on() == Some(Part::Sizes);
-        painter.panel(list, theme::RADIUS_CONTROL, theme::SURFACE, if focused { theme::ACCENT } else { theme::BORDER });
+        painter.panel(list, theme::RADIUS_CONTROL, theme::SURFACE, if focused { theme::ACCENT_MARK } else { theme::BORDER });
         let chosen = self.chosen_row(settings);
         for row in self.top..(self.top + Self::visible_rows(area)).min(self.size_rows()) {
             let area = self.size_row_rect(area, row);
@@ -234,7 +234,7 @@ impl page::Page for Display {
                 painter.round(highlight, theme::RADIUS_CONTROL, theme::HOVER);
             }
             if row == chosen {
-                painter.icon(Icon::Check, icons::SMALL, area.x + 8, area.y + (area.h - icons::SMALL as i32) / 2, theme::ACCENT);
+                painter.icon(Icon::Check, icons::SMALL, area.x + 8, area.y + (area.h - icons::SMALL as i32) / 2, theme::ACCENT_MARK);
             }
             let size = self.size_of_row(row);
             let name = size.map_or(String::from("Automatic"), |size| format!("{size}"));

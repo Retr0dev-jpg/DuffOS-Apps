@@ -1012,7 +1012,7 @@ impl Editor {
             theme::RADIUS_CONTROL,
             theme::SURFACE,
             if on_list {
-                theme::ACCENT
+                theme::ACCENT_MARK
             } else {
                 theme::BORDER
             },
@@ -1073,7 +1073,7 @@ impl Editor {
             theme::RADIUS_CONTROL,
             theme::SURFACE,
             if on_list {
-                theme::ACCENT
+                theme::ACCENT_MARK
             } else {
                 theme::BORDER
             },

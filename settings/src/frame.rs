@@ -231,7 +231,7 @@ impl Frame {
             if index == self.chosen {
                 painter.round(row, theme::RADIUS_CONTROL, theme::SELECTION);
                 if self.focused && on_list {
-                    painter.stroke(row, theme::RADIUS_CONTROL, theme::ACCENT);
+                    painter.stroke(row, theme::RADIUS_CONTROL, theme::ACCENT_MARK);
                 }
             } else if self.over == Some(index) {
                 painter.round(row, theme::RADIUS_CONTROL, theme::HOVER_CHROME);

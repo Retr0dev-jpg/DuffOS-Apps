@@ -910,7 +910,7 @@ impl View {
             let target = Target::Place(index);
             if self.takes() == Some(target) {
                 // What is carried would go here.
-                painter.panel(area, theme::RADIUS_CONTROL, theme::SELECTION, theme::ACCENT);
+                painter.panel(area, theme::RADIUS_CONTROL, theme::SELECTION, theme::ACCENT_MARK);
             } else if self.drag == Drag::Button(target) && self.hover == target {
                 painter.round(area, theme::RADIUS_CONTROL, theme::PRESSED);
             } else if here == Some(place) {
@@ -944,7 +944,7 @@ impl View {
             }
             if self.takes() == Some(Target::Row(index)) {
                 // What is carried would go onto this disk.
-                painter.panel(area, theme::RADIUS_CONTROL, theme::SELECTION, theme::ACCENT);
+                painter.panel(area, theme::RADIUS_CONTROL, theme::SELECTION, theme::ACCENT_MARK);
             } else if self.model.is_chosen(index) {
                 let color = if active { theme::SELECTION } else { theme::HOVER_CHROME };
                 painter.round(area, theme::RADIUS_CONTROL, color);
@@ -970,7 +970,7 @@ impl View {
             let filled = (u128::from(used) * inside.w as u128 / u128::from(disk.total_bytes)) as i32;
             // A disk with something on it shows that, however little it is.
             let filled = if used > 0 { filled.max(2).min(inside.w) } else { 0 };
-            let color = if disk.free_bytes < disk.total_bytes / 10 { theme::DANGER } else { theme::ACCENT };
+            let color = if disk.free_bytes < disk.total_bytes / 10 { theme::DANGER } else { theme::ACCENT_MARK };
             painter.fill(Rect::new(inside.x, inside.y, filled, inside.h), color);
             let free = Rect::new(x, bar.bottom() + 4, room, 18);
             painter.text_fitted(x, text_y(free), &disk_room(disk), room, theme::TEXT_MUTED, Weight::Regular);
@@ -1027,8 +1027,8 @@ impl View {
                 (fill, marked)
             };
             match (fill, marked) {
-                (Some(color), true) => painter.panel(band, theme::RADIUS_CONTROL, color, theme::ACCENT),
-                (None, true) => painter.panel(band, theme::RADIUS_CONTROL, theme::SURFACE, theme::ACCENT),
+                (Some(color), true) => painter.panel(band, theme::RADIUS_CONTROL, color, theme::ACCENT_MARK),
+                (None, true) => painter.panel(band, theme::RADIUS_CONTROL, theme::SURFACE, theme::ACCENT_MARK),
                 (Some(color), false) => painter.round(band, theme::RADIUS_CONTROL, color),
                 (None, false) => {}
             }
@@ -1090,7 +1090,7 @@ impl View {
         if self.takes() == Some(Target::List) {
             // What is carried would go into the folder that is shown.
             let around = Rect::new(layout.list.x + 2, layout.list.y + 1, layout.right - layout.list.x - 4, layout.list.h - 2);
-            painter.stroke(around, theme::RADIUS_CONTROL, theme::ACCENT);
+            painter.stroke(around, theme::RADIUS_CONTROL, theme::ACCENT_MARK);
         }
         self.scrollbar.paint(painter, self.hover == Target::Scrollbar);
 

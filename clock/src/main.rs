@@ -103,8 +103,6 @@ const STATUS: i32 = theme::STATUS_HEIGHT;
 const ALARM_ROW: i32 = 44;
 /// The side of a small square button: a day of the week.
 const CHIP: i32 = 28;
-/// The colour of the fastest lap.
-const GREEN: Color = Color::hex(0x2E8B6A);
 
 const DAYS: [&str; 7] = [
     "Sunday",
@@ -1508,7 +1506,7 @@ impl App {
             painter.panel(rect, theme::RADIUS_CONTROL, fill, theme::BORDER);
         }
         if self.focused && self.focus == Focus::On(ctl) {
-            painter.stroke(rect.inset(-2), theme::RADIUS_CONTROL + 2, theme::ACCENT);
+            painter.stroke(rect.inset(-2), theme::RADIUS_CONTROL + 2, theme::ACCENT_MARK);
         }
         let color = if on { theme::ON_ACCENT } else { theme::TEXT };
         painter.text(
@@ -1592,7 +1590,7 @@ impl App {
             painter.round(row, theme::RADIUS_CONTROL, theme::HOVER);
         }
         if self.focused && self.focus == Focus::On(ctl) {
-            painter.stroke(row, theme::RADIUS_CONTROL, theme::ACCENT);
+            painter.stroke(row, theme::RADIUS_CONTROL, theme::ACCENT_MARK);
         }
         painter.fill(Rect::new(row.x, row.bottom() + 1, row.w, 1), theme::DIVIDER);
         let (main, faint) = if alarm.on {
@@ -1661,7 +1659,7 @@ impl App {
         if self.dial {
             let radius = ((area.w).min(date_y - 12 - area.y) / 2).max(20);
             let centre = (area.x + area.w / 2, area.y + radius);
-            disc(painter, centre, radius, theme::ACCENT);
+            disc(painter, centre, radius, theme::ACCENT_MARK);
             disc(painter, centre, radius - 5, theme::SURFACE);
             marks(painter, centre, radius - 14);
             let minutes = i32::from(now.hour % 12) * 60 + i32::from(now.minute);
@@ -1803,7 +1801,7 @@ impl App {
         };
         for step in 0..60 {
             let color = if step < lit {
-                theme::ACCENT
+                theme::ACCENT_MARK
             } else {
                 theme::BORDER
             };
@@ -1898,7 +1896,7 @@ impl App {
             (0, small_radius - 4),
             seconds / 60 % 30 * 20 + seconds % 60 / 3,
             3,
-            theme::ACCENT,
+            theme::ACCENT_MARK,
         );
         hand(
             painter,
@@ -1954,7 +1952,7 @@ impl App {
             let lap = times[index];
             let (mark, color) = match (times.len() > 2, Some(lap) == fastest, Some(lap) == slowest)
             {
-                (true, true, _) => ("fastest", GREEN),
+                (true, true, _) => ("fastest", theme::GOOD),
                 (true, _, true) => ("slowest", theme::DANGER),
                 _ => ("", theme::TEXT),
             };
@@ -1975,15 +1973,15 @@ impl App {
         let Some(ring) = self.rings.first() else {
             return;
         };
-        painter.tint(Rect::new(0, 0, self.size.0, self.size.1), theme::TEXT, 90);
+        painter.tint(Rect::new(0, 0, self.size.0, self.size.1), theme::SHADE, 90);
         let panel = self.ring_rect();
         painter.shadow(panel, theme::RADIUS_PANEL, theme::SHADOW_FOCUSED);
         painter.panel(panel, theme::RADIUS_PANEL, theme::SURFACE, theme::BORDER);
         // No sound: the panel blinks until it is answered.
         if (time::uptime_ms() / BLINK_MS).is_multiple_of(2) {
-            painter.stroke(panel, theme::RADIUS_PANEL, theme::ACCENT);
-            painter.stroke(panel.inset(1), theme::RADIUS_PANEL - 1, theme::ACCENT);
-            painter.stroke(panel.inset(2), theme::RADIUS_PANEL - 2, theme::ACCENT);
+            painter.stroke(panel, theme::RADIUS_PANEL, theme::ACCENT_MARK);
+            painter.stroke(panel.inset(1), theme::RADIUS_PANEL - 1, theme::ACCENT_MARK);
+            painter.stroke(panel.inset(2), theme::RADIUS_PANEL - 2, theme::ACCENT_MARK);
         }
         let picture = self.pictures[if *ring == Ring::Timer { 2 } else { 1 }];
         let side = icons::LARGE as i32;
@@ -1992,7 +1990,7 @@ impl App {
             icons::LARGE,
             panel.x + (panel.w - side) / 2,
             panel.y + 16,
-            theme::ACCENT,
+            theme::ACCENT_MARK,
         );
         let (big, words) = match ring {
             Ring::Alarm { time, name, .. } => (time.clone(), name.clone()),
@@ -2055,7 +2053,7 @@ impl App {
             if page == self.page {
                 painter.round(row, theme::RADIUS_CONTROL, theme::SELECTION);
                 if self.focused && self.focus == Focus::Pages {
-                    painter.stroke(row, theme::RADIUS_CONTROL, theme::ACCENT);
+                    painter.stroke(row, theme::RADIUS_CONTROL, theme::ACCENT_MARK);
                 }
             } else if self.hover == Part::Page(page) {
                 painter.round(row, theme::RADIUS_CONTROL, theme::HOVER_CHROME);

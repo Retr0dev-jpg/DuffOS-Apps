@@ -510,7 +510,7 @@ impl TaskManager {
             painter.round(track, 2, theme::BORDER);
             let filled = (track.w as u64 * part.min(1000) / 1000) as i32;
             if filled > 0 {
-                painter.round(Rect::new(track.x, track.y, filled.max(4), track.h), 2, theme::ACCENT);
+                painter.round(Rect::new(track.x, track.y, filled.max(4), track.h), 2, theme::ACCENT_MARK);
             }
         }
     }
@@ -556,7 +556,7 @@ impl TaskManager {
 
         let table = self.table_rect();
         let on_list = self.focused && self.focus == Focus::List;
-        let line = if on_list { theme::ACCENT } else { theme::BORDER };
+        let line = if on_list { theme::ACCENT_MARK } else { theme::BORDER };
         painter.panel(table, theme::RADIUS_CONTROL, theme::SURFACE, line);
         let heading = Rect::new(table.x + 1, table.y + 1, table.w - 2, HEADING);
         painter.round_corners(heading, theme::RADIUS_CONTROL - 1, theme::CHROME, Corners::TOP);

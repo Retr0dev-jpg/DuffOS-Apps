@@ -600,17 +600,17 @@ impl View {
                 cell,
                 theme::RADIUS_CONTROL,
                 self.backdrop.blend(theme::ACCENT, 90),
-                self.backdrop.blend(theme::ACCENT, 200),
+                self.backdrop.blend(theme::ACCENT_MARK, 200),
             );
         } else if chosen {
             painter.panel(
                 cell,
                 theme::RADIUS_CONTROL,
                 self.backdrop.blend(theme::ACCENT, fill),
-                self.backdrop.blend(theme::ACCENT, if marked { 220 } else { line }),
+                self.backdrop.blend(theme::ACCENT_MARK, if marked { 220 } else { line }),
             );
         } else if marked {
-            painter.stroke(cell, theme::RADIUS_CONTROL, self.backdrop.blend(theme::ACCENT, 220));
+            painter.stroke(cell, theme::RADIUS_CONTROL, self.backdrop.blend(theme::ACCENT_MARK, 220));
         } else if self.hovered == Some(index) {
             painter.round(cell, theme::RADIUS_CONTROL, self.backdrop.blend(theme::SURFACE, 130));
         }
@@ -689,13 +689,13 @@ impl View {
                 && let Some(cell) = self.rect_of(*cell)
                 && !cell.intersect(&rect).is_empty()
             {
-                painter.stroke(cell.inset(2), theme::RADIUS_CONTROL, self.backdrop.blend(theme::ACCENT, 200));
+                painter.stroke(cell.inset(2), theme::RADIUS_CONTROL, self.backdrop.blend(theme::ACCENT_MARK, 200));
             }
             // The frame that is being drawn.
             if let Drag::Frame { from, to, .. } = &self.drag {
                 let frame = frame_of(*from, *to);
                 if !frame.intersect(&rect).is_empty() {
-                    painter.stroke(frame, 0, self.backdrop.blend(theme::ACCENT, 220));
+                    painter.stroke(frame, 0, self.backdrop.blend(theme::ACCENT_MARK, 220));
                 }
             }
             // The name that is being typed.
@@ -2241,13 +2241,11 @@ impl View {
             && watch.wait(0).unwrap_or(false)
             && self.read_settings()
         {
+            let (red, green, blue) = self.backdrop.rgb();
             test_line!(
                 "icons",
-                "the registry says: icons {}, colour {:02x}{:02x}{:02x}",
-                if self.shown { "shown" } else { "hidden" },
-                self.backdrop.r,
-                self.backdrop.g,
-                self.backdrop.b
+                "the registry says: icons {}, colour {red:02x}{green:02x}{blue:02x}",
+                if self.shown { "shown" } else { "hidden" }
             );
             if !self.shown {
                 self.naming = None;

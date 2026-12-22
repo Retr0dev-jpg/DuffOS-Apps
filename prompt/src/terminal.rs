@@ -11,6 +11,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use duffos_sdk::appearance;
 use duffos_sdk::gui::canvas::Rect;
 use duffos_sdk::gui::color::Color;
 use duffos_sdk::gui::font::{CELL_H, CELL_W, TextStyle};
@@ -37,6 +38,28 @@ struct Cell {
     selected: bool,
 }
 
+/// The three ways a character is drawn. Each is a table of pixels, so it has
+/// the colours there were when it was made.
+struct Styles {
+    text: TextStyle,
+    cursor: TextStyle,
+    selected: TextStyle,
+    /// The change in how things are to look ([`appearance::changes`]) that
+    /// the tables know of.
+    look: u32,
+}
+
+impl Styles {
+    fn new() -> Self {
+        Self {
+            text: TextStyle::new(theme::TEXT, BACKGROUND),
+            cursor: TextStyle::new(theme::ON_ACCENT, theme::ACCENT),
+            selected: TextStyle::new(theme::TEXT, theme::SELECTION),
+            look: appearance::changes(),
+        }
+    }
+}
+
 /// A cell that is like nothing the grid can show, so that it is drawn.
 const UNKNOWN: Cell = Cell {
     ch: '\0',
@@ -61,9 +84,7 @@ pub struct Terminal {
     last_render: u64,
     /// Where the selection that the mouse is drawing began.
     anchor: Option<Position>,
-    text: TextStyle,
-    cursor: TextStyle,
-    selected: TextStyle,
+    styles: Styles,
 }
 
 impl Terminal {
@@ -81,9 +102,7 @@ impl Terminal {
             stale: true,
             last_render: time::uptime_ms(),
             anchor: None,
-            text: TextStyle::new(theme::TEXT, BACKGROUND),
-            cursor: TextStyle::new(theme::ON_ACCENT, theme::ACCENT),
-            selected: TextStyle::new(theme::TEXT, theme::SELECTION),
+            styles: Styles::new(),
         }
     }
 
@@ -209,10 +228,23 @@ impl Terminal {
         true
     }
 
-    /// Brings the window up to date if the text or the window changed.
+    /// Makes the styles again if things are to look otherwise. Returns
+    /// whether they are.
+    fn follow_look(&mut self) -> bool {
+        if self.styles.look == appearance::changes() {
+            return false;
+        }
+        self.styles = Styles::new();
+        self.shown.fill(UNKNOWN);
+        self.stale = true;
+        true
+    }
+
+    /// Brings the window up to date if the text, the window or the colours
+    /// changed.
     pub fn render(&mut self) {
         self.last_render = time::uptime_ms();
-        let new_size = self.follow_window();
+        let afresh = self.follow_window() | self.follow_look();
         if !core::mem::take(&mut self.stale) {
             return;
         }
@@ -222,16 +254,14 @@ impl Terminal {
             columns,
             rows,
             shown,
-            text,
-            cursor,
-            selected,
+            styles,
             ..
         } = self;
         let (columns, rows) = (*columns, *rows);
         let cursor_at = screen.cursor();
         window.draw(|canvas| {
             let mut changed = Rect::default();
-            if new_size {
+            if afresh {
                 // The edges around the grid are not the same any more.
                 canvas.clear(BACKGROUND.to_native());
                 changed = canvas.bounds();
@@ -255,9 +285,9 @@ impl Terminal {
                         CELL_H as i32,
                     );
                     let style = match (cell.cursor, cell.selected) {
-                        (true, _) => &*cursor,
-                        (false, true) => &*selected,
-                        (false, false) => &*text,
+                        (true, _) => &styles.cursor,
+                        (false, true) => &styles.selected,
+                        (false, false) => &styles.text,
                     };
                     canvas.draw_char(area.x, area.y, cell.ch, style);
                     changed = changed.union(&area);

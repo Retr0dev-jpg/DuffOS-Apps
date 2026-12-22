@@ -156,9 +156,9 @@ impl page::Page for Desktop {
             let chosen = backdrop == place.settings().backdrop;
             painter.panel(area, theme::RADIUS_CONTROL, theme::backdrop(backdrop), theme::BORDER);
             if chosen {
-                painter.stroke(area.inset(-2), theme::RADIUS_CONTROL + 2, theme::ACCENT);
-                painter.stroke(area.inset(-3), theme::RADIUS_CONTROL + 3, theme::ACCENT);
-                painter.icon_centred(Icon::Check, icons::SMALL, area, theme::ACCENT);
+                painter.stroke(area.inset(-2), theme::RADIUS_CONTROL + 2, theme::ACCENT_MARK);
+                painter.stroke(area.inset(-3), theme::RADIUS_CONTROL + 3, theme::ACCENT_MARK);
+                painter.icon_centred(Icon::Check, icons::SMALL, area, theme::ACCENT_MARK);
             } else if place.is_over(Part::Colour(backdrop)) {
                 painter.stroke(area.inset(-2), theme::RADIUS_CONTROL + 2, theme::BORDER);
             }
@@ -173,7 +173,7 @@ impl page::Page for Desktop {
                 Backdrop::ALL.len() as i32 * (SWATCH.0 + SWATCH_GAP) - SWATCH_GAP + 16,
                 SWATCH.1 + 16 + 8 + CELL_H as i32,
             );
-            painter.stroke(row, theme::RADIUS_CONTROL + 2, theme::ACCENT);
+            painter.stroke(row, theme::RADIUS_CONTROL + 2, theme::ACCENT_MARK);
         }
 
         // The icons of a new desktop, for where they are gone.

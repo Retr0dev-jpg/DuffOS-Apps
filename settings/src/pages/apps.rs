@@ -286,7 +286,7 @@ impl Page for Apps {
         let content = place.area();
         let list = Self::list_rect(content);
         let focused = place.keyboard_on() == Some(Part::Apps);
-        painter.panel(list, theme::RADIUS_CONTROL, theme::SURFACE, if focused { theme::ACCENT } else { theme::BORDER });
+        painter.panel(list, theme::RADIUS_CONTROL, theme::SURFACE, if focused { theme::ACCENT_MARK } else { theme::BORDER });
         if self.apps.is_empty() {
             let room = list.w - 24;
             let muted = theme::TEXT_MUTED;

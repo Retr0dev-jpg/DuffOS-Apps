@@ -215,7 +215,7 @@ impl View {
             painter.round(bar, 4, theme::DIVIDER);
             // A package of empty files is copied as soon as it is begun.
             let filled = (bar.w as u64 * done.min(all)).checked_div(all).map_or(bar.w, |filled| filled as i32);
-            painter.round(Rect::new(bar.x, bar.y, filled.clamp(8, bar.w.max(8)), bar.h), 4, theme::ACCENT);
+            painter.round(Rect::new(bar.x, bar.y, filled.clamp(8, bar.w.max(8)), bar.h), 4, theme::ACCENT_MARK);
             painter.text(INSET, bar.bottom() + 10, &fit(&self.status, bounds.w - 2 * INSET), theme::TEXT_MUTED);
         } else if !self.message.is_empty() {
             let sign = if self.warning { Icon::Warning } else { Icon::Info };
