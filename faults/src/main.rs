@@ -3,7 +3,9 @@
 //! Each of its modes is one thing: reading memory of the kernel, dividing
 //! by zero, never ending. The system is expected to end the program, to
 //! say in the log what it did, and to go on as if nothing had happened; or,
-//! where a system call is asked something impossible, to refuse.
+//! where a system call is asked something impossible, to refuse. One mode does
+//! what a program may do, `vector`, and the system is expected to keep others
+//! out of its registers.
 //!
 //! ```text
 //! faults.app                 lists the modes
@@ -21,6 +23,8 @@
 #![no_main]
 
 extern crate alloc;
+
+mod registers;
 
 use alloc::format;
 use alloc::vec;
@@ -50,7 +54,7 @@ const KERNEL_LOW: usize = 0x10_0000;
 /// and returns the code to end with if it was a call that is refused.
 type Mode = fn() -> i32;
 
-const MODES: [(&str, &str, Mode); 18] = [
+const MODES: [(&str, &str, Mode); 20] = [
     ("read-kernel", "reads memory of the kernel", read_kernel),
     ("write-kernel", "writes to memory of the kernel", write_kernel),
     ("jump-kernel", "jumps to an address of the kernel", jump_kernel),
@@ -59,7 +63,9 @@ const MODES: [(&str, &str, Mode); 18] = [
     ("privileged", "halts the processor, which only the kernel may", privileged),
     ("port", "reads a port of the machine, which only the kernel may", port),
     ("stack", "calls itself until its stack is full", stack),
-    ("vector", "uses a vector register, which programs do not have", vector),
+    ("vector", "keeps numbers in the vector registers while another one does the same", registers::keep),
+    ("sse", "divides by zero in SSE, after asking to be stopped for that", registers::sse_division),
+    ("x87", "divides by zero in the x87 unit, after asking to be stopped for that", registers::x87_division),
     ("write-code", "writes over its own code", write_code),
     ("run-data", "jumps into its own data", run_data),
     ("loop", "never ends and never calls the system", endless),
@@ -144,15 +150,6 @@ fn deeper(depth: u64) -> u64 {
 fn stack() -> i32 {
     let depth = deeper(0);
     println!("faults: MY STACK NEVER FILLED UP ({depth}).");
-    3
-}
-
-fn vector() -> i32 {
-    // `xorps xmm0, xmm0`, as bytes: the assembler of a target without
-    // vector registers need not know the instruction.
-    // SAFETY: none; the instruction is expected to end the program.
-    unsafe { core::arch::asm!(".byte 0x0f, 0x57, 0xc0", options(nomem, nostack)) };
-    println!("faults: I USED A VECTOR REGISTER.");
     3
 }
 
@@ -657,6 +654,8 @@ fn main() -> i32 {
         ["damaged", folder] => damaged(folder),
         ["packages", folder] => packages(folder),
         ["fill", file, leave] => fill(file, leave),
+        // The copy that `vector` starts.
+        ["vector", "other"] => registers::keep_others(),
         [name] => match MODES.iter().find(|(mode, _, _)| mode == name) {
             Some((_, what, run)) => {
                 println!("faults: this program {what}.");
