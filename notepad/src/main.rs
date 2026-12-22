@@ -736,10 +736,11 @@ impl Notepad {
         }
     }
 
-    /// Writes the text to a file. Returns whether that worked.
+    /// Writes the text to a file, and says that it is saved once the disk has
+    /// it for good. Returns whether that worked.
     fn write(&mut self, path: String) -> bool {
         let text = self.document.text();
-        match fs::write(&path, text.as_bytes(), WriteMode::Replace) {
+        match fs::write(&path, text.as_bytes(), WriteMode::Replace).and_then(|()| fs::sync(&path)) {
             Ok(()) => {
                 test_line!("notepad", "saved {path} ({} bytes)", text.len());
                 self.document.mark_saved();
