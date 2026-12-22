@@ -2090,6 +2090,10 @@ impl View {
                 (Some(folder), effect) => test_line!("explorer", "letting go here: {} into {folder}", effect.name()),
                 (None, _) => test_line!("explorer", "letting go here: nothing"),
             }
+        }
+        // The same folder can be shown in two places: as a row of the list
+        // and at the left.
+        if changed || self.over.as_ref().is_some_and(|over| over.target != target) {
             self.stale = true;
         }
         self.window.answer_drop(effect);
