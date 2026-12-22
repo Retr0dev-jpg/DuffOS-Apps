@@ -167,7 +167,12 @@ fn main() -> i32 {
 * `program!` names the function the program begins with and says what the
   program is. All of it goes into a note inside the file, and the system
   starts no file without that note; the Menu, the File Explorer and the
-  Installer read the note without starting the program.
+  Installer read the note without starting the program. The macro adds the
+  version of the system calls the program was built against. A program goes
+  on running when the system gets newer, as the file it is (the promise of
+  DuffOS 0.7, in `crates/abi/src/lib.rs` of its repository); one that was
+  built for a newer system than the one at hand is refused, by the system
+  and by the Installer, and the words say so.
 
   | Line | What it says |
   |---|---|
@@ -543,6 +548,16 @@ The same workflow can be started by hand with the name of a release (on
 GitHub: Actions, "Release of a program", "Run workflow"). It then builds
 the package and keeps it with the run, and publishes nothing: a way to
 see what a tag would publish.
+
+## A new page in Settings
+
+Each page of Settings is a file in `settings/src/pages/` with a type that
+has the trait `Page`: what it is called, its picture, what it paints, what
+the keyboard can be on (`type Part`) and what happens there, and the line
+the scenarios read. What all pages have in common, such as the list at the
+left, Tab and a button that acts when it is let go, is in `page.rs` and
+`frame.rs`. A new page is such a file and one line in the list `pages!` of
+`pages/mod.rs`, at the place where it is to stand.
 
 ## How a program is linked
 
