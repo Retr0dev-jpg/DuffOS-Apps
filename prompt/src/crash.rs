@@ -11,6 +11,8 @@
 //!   the one kind and of the other,
 //! * `crash lock order`: the kernel takes two locks in one order and then in
 //!   the other,
+//! * `crash log`: a panic in the kernel while a line of its log is half on the
+//!   serial port,
 //! * `crash hang`: asks for a shutdown and never reacts again,
 //! * `crash stall`: never reacts again, and that is all,
 //! * `crash program`: this program writes to memory that is not there,
@@ -110,9 +112,14 @@ pub fn command(line: &str, session: &mut Session) -> bool {
             Ok(false) => session.print("ACPI mode cannot be turned off on this machine.\n"),
             Err(error) => refused(session, line, error),
         },
-        // The six that follow do not come back where they work.
+        // The seven that follow do not come back where they work.
         "crash" => {
             if let Err(error) = test::panic() {
+                refused(session, line, error);
+            }
+        }
+        "crash log" => {
+            if let Err(error) = test::panic_in_a_line() {
                 refused(session, line, error);
             }
         }
