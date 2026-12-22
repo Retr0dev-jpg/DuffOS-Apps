@@ -34,14 +34,20 @@ use duffos_sdk::Error;
 use duffos_sdk::gui::canvas::Rect;
 use duffos_sdk::gui::color::Color;
 use duffos_sdk::gui::font::{self, Weight};
-use duffos_sdk::gui::keyboard::KeyEvent;
+use duffos_sdk::gui::icons::Icon;
+use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Look, TextField, Touch};
 use duffos_sdk::net::{self, Clock, Ipv4, MAX_COMPUTER_NAME, Manual, Source, State, Status, Zone, mask_of, words};
 use duffos_sdk::registry::network::{self as stored, Address, Network};
+use duffos_sdk::registry::system::Settings;
 use duffos_sdk::registry::{self, Value};
 
+use crate::page::{self, Page, Press};
+
+/// How often the page looks at the network while it shows.
+const REFRESH_MS: u64 = 1000;
 /// Height of the heading of a group, with the line under it.
 const HEADING: i32 = 22;
 /// Room between the end of a group and the next heading.
@@ -165,6 +171,8 @@ pub enum Control {
     Time,
 }
 
+type Place<'a> = page::Place<'a, Control>;
+
 /// The fields, in the order of Tab.
 const FIELDS: [Control; 5] = [Control::Address, Control::Mask, Control::Gateway, Control::Dns, Control::Name];
 
@@ -228,25 +236,6 @@ fn optional(text: &str) -> Result<Option<Ipv4>, ()> {
 }
 
 impl NetworkPage {
-    pub fn new() -> Self {
-        let mut page = Self {
-            status: net::status(),
-            stored: stored_network(),
-            automatic: true,
-            address: TextField::new("192.168.1.50"),
-            mask: TextField::new("255.255.255.0"),
-            gateway: TextField::new("none"),
-            dns: TextField::new("none"),
-            name: TextField::new("duffos"),
-            said: String::new(),
-            wrong: false,
-            about: About::Address,
-            content: Rect::new(0, 0, 0, 0),
-        };
-        page.take_stored();
-        page
-    }
-
     /// Shows what the registry has: the switch, the fields, the name.
     fn take_stored(&mut self) {
         self.automatic = !matches!(self.stored.address, Address::Manual(_));
@@ -281,7 +270,7 @@ impl NetworkPage {
     /// Reads the network and its settings again. Says whether anything of
     /// what the page shows is different now. What the user is typing stays
     /// unless the settings were changed from elsewhere.
-    pub fn read(&mut self) -> bool {
+    fn look(&mut self) -> bool {
         let status = net::status();
         let stored = stored_network();
         let mut changed = false;
@@ -298,15 +287,6 @@ impl NetworkPage {
             self.status = status;
         }
         changed
-    }
-
-    /// The user has come to this page: nothing of an earlier visit is
-    /// still said.
-    pub fn enter(&mut self) {
-        self.said.clear();
-        self.wrong = false;
-        self.read();
-        self.take_stored();
     }
 
     // --- What the system says ---------------------------------------------------
@@ -378,18 +358,6 @@ impl NetworkPage {
 
     // --- Layout ---------------------------------------------------------------
 
-    /// Tells the page which part of the window it has, and the fields
-    /// where they are.
-    pub fn place(&mut self, content: Rect) {
-        self.content = content;
-        for control in FIELDS {
-            let rect = self.rect_of(control);
-            if let Some(field) = self.field_mut(control) {
-                field.place(rect);
-            }
-        }
-    }
-
     /// The top of the heading "Address".
     fn address_heading(&self) -> i32 {
         self.content.y + HEADING + FACTS * FACT_ROW + GAP
@@ -456,9 +424,9 @@ impl NetworkPage {
         }
     }
 
-    /// Where the keyboard can go on this page, in the order of Tab: from
-    /// the top down, as the page shows them.
-    pub fn stops(&self) -> Vec<Control> {
+    /// What can be used now, in the order of Tab: from the top down, as the
+    /// page shows it.
+    fn controls(&self) -> Vec<Control> {
         let mut stops = vec![Control::Automatic];
         if !self.automatic {
             stops.extend([Control::Address, Control::Mask, Control::Gateway, Control::Dns, Control::Apply]);
@@ -467,11 +435,6 @@ impl NetworkPage {
         }
         stops.extend([Control::Name, Control::SetName, Control::Time]);
         stops
-    }
-
-    /// What of this page is at a point of the window.
-    pub fn control_at(&self, x: i32, y: i32) -> Option<Control> {
-        self.stops().into_iter().find(|&control| self.rect_of(control).contains(x, y))
     }
 
     // --- The fields -----------------------------------------------------------
@@ -499,14 +462,14 @@ impl NetworkPage {
     }
 
     /// Whether the control is a field to type into.
-    pub fn is_field(control: Control) -> bool {
+    fn is_field(control: Control) -> bool {
         FIELDS.contains(&control)
     }
 
     /// Tells the fields which of them has the keyboard, if any. One that
     /// the keyboard has come to with Tab has all of its text selected, so
     /// that typing replaces it.
-    pub fn set_focus(&mut self, focus: Option<Control>, select: bool) {
+    fn set_focus(&mut self, focus: Option<Control>, select: bool) {
         for control in FIELDS {
             let focused = focus == Some(control);
             if let Some(field) = self.field_mut(control) {
@@ -514,47 +477,6 @@ impl NetworkPage {
                     field.select_all();
                 }
                 field.set_focused(focused);
-            }
-        }
-    }
-
-    /// A key for the field the keyboard is on. Says whether it was one.
-    pub fn key(&mut self, control: Control, key: &KeyEvent) -> bool {
-        match self.field_mut(control) {
-            Some(field) => {
-                let _ = field.key(key);
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// The left button went down in a field.
-    pub fn press(&mut self, control: Control, x: i32, clicks: u8, extend: bool) {
-        if let Some(field) = self.field_mut(control) {
-            field.press(x, clicks, extend);
-        }
-    }
-
-    /// The pointer moved with the button held. Says whether a field is
-    /// selecting text with it.
-    pub fn drag(&mut self, x: i32) -> bool {
-        let mut selecting = false;
-        for control in FIELDS {
-            if let Some(field) = self.field_mut(control)
-                && field.is_selecting()
-            {
-                field.drag(x);
-                selecting = true;
-            }
-        }
-        selecting
-    }
-
-    pub fn release(&mut self) {
-        for control in FIELDS {
-            if let Some(field) = self.field_mut(control) {
-                field.release();
             }
         }
     }
@@ -589,16 +511,14 @@ impl NetworkPage {
         self.about = About::Computer;
     }
 
-    /// What is said while the DHCP server is being asked; the window is
-    /// drawn with it before [`NetworkPage::renew`] waits for the answer.
-    pub fn say_asking(&mut self) {
+    /// Asks the DHCP server anew. The window says so before the wait for
+    /// the answer begins, which can take seconds.
+    fn renew(&mut self, place: &mut Place<'_>) {
         self.say("Asking a DHCP server for an address...");
-    }
-
-    /// Asks the DHCP server anew and waits for the answer.
-    pub fn renew(&mut self) {
+        place.redraw();
+        place.draw(self);
         let asked = net::renew();
-        self.read();
+        self.look();
         match (asked, self.status.address) {
             (Ok(()), Some(address)) => match self.status.dhcp_server {
                 Some(server) => self.say(format!("The DHCP server {server} gave {address}.")),
@@ -614,7 +534,7 @@ impl NetworkPage {
 
     /// Turns the switch for the address. "On" is put to use at once; "off"
     /// shows the fields, and the address is in use with "Apply".
-    pub fn flip_automatic(&mut self) {
+    fn flip_automatic(&mut self) {
         if self.automatic {
             self.automatic = false;
             self.fill_fields();
@@ -629,7 +549,7 @@ impl NetworkPage {
         }
         match write(stored::automatic_values()) {
             Ok(()) => {
-                self.read();
+                self.look();
                 self.automatic = true;
                 self.say("A DHCP server is asked for the address.");
             }
@@ -638,7 +558,7 @@ impl NetworkPage {
     }
 
     /// Puts the address in the fields to use, if it is one.
-    pub fn apply(&mut self) {
+    fn apply(&mut self) {
         let Some(address) = Ipv4::parse(self.address.text().trim()) else {
             self.say_wrong("The address is not one: four numbers with points between, such as 192.168.1.50.");
             return;
@@ -677,11 +597,11 @@ impl NetworkPage {
         values.rotate_left(1);
         match write(values) {
             Ok(()) => {
-                self.read();
+                self.look();
                 self.say(format!("The address is set by hand: {address}."));
             }
             Err(error) => {
-                self.read();
+                self.look();
                 self.say_wrong(format!("The setting could not be changed: {}.", error.message()));
             }
         }
@@ -689,7 +609,7 @@ impl NetworkPage {
 
     /// Gives the computer the name in the field, if it is one. (The
     /// sentences are short: they stand beside the heading "This computer".)
-    pub fn set_name(&mut self) {
+    fn set_name(&mut self) {
         let name = self.name.text();
         let name = name.trim();
         if name.len() > MAX_COMPUTER_NAME {
@@ -707,7 +627,7 @@ impl NetworkPage {
         match write(vec![value]) {
             Ok(()) => {
                 let name = String::from(name);
-                self.read();
+                self.look();
                 self.say_computer(format!("The computer is called {name} now."));
             }
             Err(error) => self.say_computer_wrong(format!("Not changed: {}.", error.message())),
@@ -715,11 +635,11 @@ impl NetworkPage {
     }
 
     /// Turns the switch for the time from the network.
-    pub fn flip_time(&mut self) {
+    fn flip_time(&mut self) {
         let on = !self.stored.time_from_network;
         match write(vec![stored::time_value(on)]) {
             Ok(()) => {
-                self.read();
+                self.look();
                 self.say_computer("");
             }
             Err(error) => self.say_computer_wrong(format!("Not changed: {}.", error.message())),
@@ -764,13 +684,171 @@ impl NetworkPage {
             painter.text_fitted(x, y, &self.said, content.right() - x, color, Weight::Regular);
         }
     }
+}
 
-    /// Paints the page. `hover`, `pressed` and `focus` say where the
-    /// pointer is, what it holds, and where the keyboard is, if on this
-    /// page at all.
-    pub fn paint(&self, painter: &mut Painter<'_, '_>, hover: Option<Control>, pressed: Option<Control>, focus: Option<Control>) {
+impl Page for NetworkPage {
+    type Part = Control;
+
+    fn new(_: &Settings) -> Self {
+        let mut page = Self {
+            status: net::status(),
+            stored: stored_network(),
+            automatic: true,
+            address: TextField::new("192.168.1.50"),
+            mask: TextField::new("255.255.255.0"),
+            gateway: TextField::new("none"),
+            dns: TextField::new("none"),
+            name: TextField::new("duffos"),
+            said: String::new(),
+            wrong: false,
+            about: About::Address,
+            content: Rect::new(0, 0, 0, 0),
+        };
+        page.take_stored();
+        page
+    }
+
+    fn title(&self) -> &'static str {
+        "Network"
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::Network
+    }
+
+    fn about(&self) -> &'static str {
+        "The cable, the address, the name of the computer."
+    }
+
+    fn enter(&mut self, _: &mut Place<'_>) {
+        self.said.clear();
+        self.wrong = false;
+        self.look();
+        self.take_stored();
+        self.set_focus(None, false);
+    }
+
+    fn read(&mut self, _: &mut Place<'_>) {
+        self.look();
+    }
+
+    fn every_ms(&self) -> Option<u64> {
+        Some(REFRESH_MS)
+    }
+
+    fn tick(&mut self) -> bool {
+        self.look()
+    }
+
+    fn stops(&self, _: &Place<'_>) -> Vec<Control> {
+        self.controls()
+    }
+
+    fn part_at(&self, _: &Place<'_>, x: i32, y: i32) -> Option<Control> {
+        self.controls().into_iter().find(|&control| self.rect_of(control).contains(x, y))
+    }
+
+    /// Tells the page which part of the window it has, and the fields
+    /// where they are.
+    fn arrange(&mut self, place: &mut Place<'_>) {
+        self.content = place.area();
+        for control in FIELDS {
+            let rect = self.rect_of(control);
+            if let Some(field) = self.field_mut(control) {
+                field.place(rect);
+            }
+        }
+        // The field the keyboard is on shows it, and no other does.
+        self.set_focus(place.keyboard_on(), false);
+    }
+
+    /// A field the keyboard comes to has its text selected: typing
+    /// replaces it.
+    fn come_to(&mut self, control: Control) {
+        self.set_focus(Some(control), true);
+    }
+
+    fn is_button(&self, control: Control) -> bool {
+        matches!(control, Control::Renew | Control::Apply | Control::SetName)
+    }
+
+    fn act(&mut self, place: &mut Place<'_>, control: Control) {
+        match control {
+            Control::Renew => self.renew(place),
+            Control::Automatic => self.flip_automatic(),
+            Control::Address | Control::Mask | Control::Gateway | Control::Dns | Control::Apply => self.apply(),
+            Control::Name | Control::SetName => self.set_name(),
+            Control::Time => self.flip_time(),
+        }
+        // What the keyboard was on may be gone: the fields of an address
+        // by hand, or the button that renews.
+        if place.focus().is_some_and(|control| !self.controls().contains(&control)) {
+            place.focus_on(Control::Automatic);
+        }
+        place.redraw();
+    }
+
+    fn key(&mut self, place: &mut Place<'_>, control: Control, key: KeyEvent) {
+        match key.key {
+            Key::Enter => self.act(place, control),
+            Key::Character(' ') if !Self::is_field(control) => self.act(place, control),
+            // Up, Down and Escape are not for a field of one line.
+            Key::Up | Key::Down | Key::Escape => {}
+            _ => {
+                if let Some(field) = self.field_mut(control) {
+                    let _ = field.key(&key);
+                    place.redraw();
+                }
+            }
+        }
+    }
+
+    fn press(&mut self, place: &mut Place<'_>, control: Control, press: Press) {
+        place.focus_on(control);
+        match control {
+            // A switch turns when the button goes down, like the switches
+            // of the other pages.
+            Control::Automatic | Control::Time => self.act(place, control),
+            _ if Self::is_field(control) => {
+                self.set_focus(Some(control), false);
+                if let Some(field) = self.field_mut(control) {
+                    field.press(press.x, press.clicks, press.shift);
+                }
+            }
+            // A button acts when it is let go.
+            _ => {}
+        }
+    }
+
+    /// The pointer moved with the button held: a field may be selecting
+    /// text with it.
+    fn drag(&mut self, place: &mut Place<'_>, x: i32, _: i32) -> bool {
+        let mut selecting = false;
+        for control in FIELDS {
+            if let Some(field) = self.field_mut(control)
+                && field.is_selecting()
+            {
+                field.drag(x);
+                selecting = true;
+            }
+        }
+        if selecting {
+            place.redraw();
+        }
+        selecting
+    }
+
+    fn release(&mut self) {
+        for control in FIELDS {
+            if let Some(field) = self.field_mut(control) {
+                field.release();
+            }
+        }
+    }
+
+    fn paint(&self, painter: &mut Painter<'_, '_>, place: &Place<'_>) {
         let content = self.content;
-        let touch = |control: Control| Touch::new(hover == Some(control), pressed == Some(control)).focused(focus == Some(control));
+        let touch = |control: Control| place.touch(control);
         let shown = self.shown_of(&self.status);
 
         // Connection.
@@ -865,10 +943,9 @@ impl NetworkPage {
         );
     }
 
-    /// What the page shows, in one line: for the automated tests. (Its
-    /// words are those of the page before its groups, which the
+    /// (The words are those of the page before its groups, which the
     /// scenarios wait for.)
-    pub fn told(&self) -> String {
+    fn told(&self, place: &Place<'_>) -> String {
         let status = &self.status;
         let none = || String::from("none");
         let address_words = match status.address {
@@ -904,11 +981,14 @@ impl NetworkPage {
             told.push_str(if self.wrong { "; wrong: " } else { "; said: " });
             told.push_str(&self.said);
         }
+        match place.focus() {
+            Some(control) => told.push_str(&format!(", keyboard on Network({control:?})")),
+            None => told.push_str(", keyboard on Pages"),
+        }
+        // What a field holds while the keyboard is on it.
+        if let Some(field) = place.focus().and_then(|control| self.field(control)) {
+            told.push_str(&format!(" holding \"{}\"", field.text()));
+        }
         told
-    }
-
-    /// What a field holds: for the automated tests.
-    pub fn text_of(&self, control: Control) -> String {
-        self.field(control).map(TextField::text).unwrap_or_default()
     }
 }
