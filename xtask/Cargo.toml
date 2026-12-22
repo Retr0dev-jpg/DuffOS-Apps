@@ -8,3 +8,4 @@ description = "The tools of this folder: builds the programs of DuffOS, makes th
 [dependencies]
 # Makes the package of a program, the way the Installer of DuffOS reads it.
 duffos-pack = { workspace = true, features = ["std"] }
+duffos-lang = { workspace = true, features = ["std"] }

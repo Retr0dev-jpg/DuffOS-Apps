@@ -37,6 +37,9 @@ files = { path = "files" }
 # What a package is: the tool of this folder makes packages with it, and
 # `faults` makes wrong ones.
 duffos-pack = { path = "../DuffOS/crates/pack" }
+# The words people are spoken to in: the tool of this folder holds the texts
+# of the programs against their translations with it.
+duffos-lang = { path = "../DuffOS/crates/lang" }
 
 [profile.release]
 opt-level = 2

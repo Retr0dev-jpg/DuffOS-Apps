@@ -8,6 +8,7 @@
 //! cargo xtask release <id>-<version>   make the package that a release of this
 //!                                      name carries, and the words of its page
 //! cargo xtask new <name>               start a new program from the template
+//! cargo xtask words                    say which texts have no translation
 //! cargo xtask help                     show what there is
 //! ```
 //!
@@ -67,6 +68,9 @@ COMMANDS:
                a Cargo.toml and a src/main.rs that opens a window, its name
                in the workspace and a line in programs.txt. <name> is the
                id of the program: small letters, digits and \"-\"
+    words      Say which texts of the programs and of the system have no
+               translation in one of the languages in the folders
+               `languages`, and what is wrong in the files there
     help       Show this text
 
 An image of DuffOS with these programs on it is built in the repository of
@@ -355,6 +359,23 @@ fn release(name: &str) -> Result<()> {
     .into())
 }
 
+// --- The words --------------------------------------------------------------------
+
+/// Holds the texts of the programs and of the system next to this folder
+/// against their translations.
+fn look_at_words() -> Result<duffos_lang::host::Report> {
+    let folder = folder();
+    let system = folder.parent().unwrap_or(&folder).join(duffos_pack::host::SYSTEM_FOLDER);
+    Ok(duffos_lang::host::check(&system, &folder)?)
+}
+
+/// Says what the languages lack. It is an error if they lack anything.
+fn words() -> Result<()> {
+    let report = look_at_words()?;
+    print!("{report}");
+    if report.is_complete() { Ok(()) } else { Err("not every text has its translation".into()) }
+}
+
 // --- A new program ----------------------------------------------------------------
 
 /// The `Cargo.toml` of a new program. `{id}` stands for its id.
@@ -519,6 +540,7 @@ fn run() -> Result<()> {
         ["pack", package, file] => pack(package, Some(file))?,
         ["release", name] => release(name)?,
         ["new", id] => new(id)?,
+        ["words"] => words()?,
         ["pack" | "release" | "new", ..] => return Err("see `cargo xtask help` for what this command takes".into()),
         [other, ..] => return Err(format!("unknown command or too many words: {other:?} (see `cargo xtask help`)").into()),
     }
@@ -638,6 +660,12 @@ mod tests {
         assert_eq!(version_in(workspace, "workspace.package").as_deref(), Some("0.4.0"));
         // The system these programs are built against names one.
         assert!(system_version(&folder()).is_ok_and(|version| !version.is_empty()));
+    }
+
+    #[test]
+    fn every_text_has_its_translation() {
+        let report = look_at_words().unwrap();
+        assert!(report.is_complete(), "{report}");
     }
 
     /// The version of a package of this folder: its own, or the one of the

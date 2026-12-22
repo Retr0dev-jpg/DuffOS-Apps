@@ -73,6 +73,10 @@ name = "duffos-kcore"
 version = "0.6.0"
 
 [[package]]
+name = "duffos-lang"
+version = "0.6.0"
+
+[[package]]
 name = "duffos-net"
 version = "0.6.0"
 
@@ -236,6 +240,7 @@ dependencies = [
 name = "xtask"
 version = "0.6.0"
 dependencies = [
+ "duffos-lang",
  "duffos-pack",
 ]
 
