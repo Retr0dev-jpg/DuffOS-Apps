@@ -122,6 +122,12 @@ fn state_words(status: &Status) -> &'static str {
     }
 }
 
+/// What stands in the place of the adapter where the system uses none. A
+/// laptop without a socket for a cable is told why: it does have an adapter.
+fn no_adapter(status: &Status) -> String {
+    String::from(if status.wifi_unused { "none: DuffOS has no driver for Wi-Fi" } else { "none" })
+}
+
 /// Paints `words` in the middle of `row`, in one line or, if they need
 /// it, in two, broken at a space. What does not fit in two ends in three
 /// dots.
@@ -317,7 +323,7 @@ impl NetworkPage {
         };
         Shown {
             state,
-            adapter: if has_adapter && !status.adapter.is_empty() { status.adapter.clone() } else { none() },
+            adapter: if has_adapter && !status.adapter.is_empty() { status.adapter.clone() } else { no_adapter(status) },
             mac: if has_adapter { status.mac.to_string() } else { none() },
             address: text(status.address),
             mask: if status.address.is_some() { status.mask().to_string() } else { none() },
@@ -958,7 +964,7 @@ impl Page for NetworkPage {
             status.gateway.map_or_else(none, |gateway| gateway.to_string()),
             if servers.is_empty() { none() } else { servers }
         );
-        let adapter = if status.state != State::NoAdapter { status.adapter_words() } else { none() };
+        let adapter = if status.state != State::NoAdapter { status.adapter_words() } else { no_adapter(status) };
         let address = match self.stored.address {
             Address::Automatic => String::from("from a DHCP server"),
             Address::Manual(manual) => format!(
