@@ -54,7 +54,7 @@ const KERNEL_LOW: usize = 0x10_0000;
 /// and returns the code to end with if it was a call that is refused.
 type Mode = fn() -> i32;
 
-const MODES: [(&str, &str, Mode); 20] = [
+const MODES: [(&str, &str, Mode); 21] = [
     ("read-kernel", "reads memory of the kernel", read_kernel),
     ("write-kernel", "writes to memory of the kernel", write_kernel),
     ("jump-kernel", "jumps to an address of the kernel", jump_kernel),
@@ -74,6 +74,7 @@ const MODES: [(&str, &str, Mode); 20] = [
     ("bad-pointer", "hands a system call addresses that are not its own", bad_pointer),
     ("bad-call", "makes a system call that does not exist", bad_call),
     ("registry", "changes keys of the registry that are not its own", registry_keys),
+    ("replace", "puts files in the place of others, its own and the system's", replace),
     ("panic", "panics, as a program with a mistake in it would", panics),
 ];
 
@@ -312,9 +313,9 @@ fn bad_call() -> i32 {
     if all { 0 } else { 3 }
 }
 
-/// Says what came of a change to the registry, and returns whether that
-/// is what was expected.
-fn registry_answer<T>(what: &str, answer: Result<T, Error>, expected: Result<(), Error>) -> bool {
+/// Says what came of a call, and returns whether that is what was
+/// expected.
+fn outcome<T>(what: &str, answer: Result<T, Error>, expected: Result<(), Error>) -> bool {
     let answer = answer.map(|_| ());
     match answer {
         Ok(()) => println!("faults: {what}: done"),
@@ -332,38 +333,38 @@ fn registry_keys() -> i32 {
 
     // What lies under its own branch is the program's to change, and
     // everything is everybody's to read.
-    all &= registry_answer("storing apps/faults/tried", registry::write(OWN, &yes), Ok(()));
-    all &= registry_answer("reading the branch of the system", registry::list("system"), Ok(()));
+    all &= outcome("storing apps/faults/tried", registry::write(OWN, &yes), Ok(()));
+    all &= outcome("reading the branch of the system", registry::list("system"), Ok(()));
 
     // The keys of the system and of other programs are not.
-    all &= registry_answer(
+    all &= outcome(
         "storing system/desktop/colour",
         registry::write("system/desktop/colour", &Value::from("Sand")),
         Err(Error::NotAllowed),
     );
-    all &= registry_answer(
+    all &= outcome(
         "storing apps/hello/runs",
         registry::write("apps/hello/runs", &Value::Number(1000)),
         Err(Error::NotAllowed),
     );
-    all &= registry_answer(
+    all &= outcome(
         "storing types/txt/opens with",
         registry::write("types/txt/opens with", &Value::from("faults")),
         Err(Error::NotAllowed),
     );
-    all &= registry_answer(
+    all &= outcome(
         "removing system/desktop/colour",
         registry::remove("system/desktop/colour"),
         Err(Error::NotAllowed),
     );
 
     // What is no key and no value is refused as that.
-    all &= registry_answer(
+    all &= outcome(
         "storing at apps/faults, which names no value",
         registry::write("apps/faults", &yes),
         Err(Error::BadKey),
     );
-    all &= registry_answer(
+    all &= outcome(
         "storing at apps/faults/a?b",
         registry::write("apps/faults/a?b", &yes),
         Err(Error::BadKey),
@@ -404,7 +405,36 @@ fn registry_keys() -> i32 {
         Error::BadAddress,
     );
 
-    all &= registry_answer("removing apps/faults/tried", registry::remove(OWN), Ok(()));
+    all &= outcome("removing apps/faults/tried", registry::remove(OWN), Ok(()));
+    println!("faults: {}", if all { "every answer was the expected one, and I am still here." } else { "NOT EVERY ANSWER WAS THE EXPECTED ONE." });
+    if all { 0 } else { 3 }
+}
+
+fn replace() -> i32 {
+    const OLD: &str = "/tmp/faults-old.txt";
+    const NEW: &str = "/tmp/faults-new.txt";
+    const OF_THE_SYSTEM: &str = "/System/Registry/system.txt";
+    let mut all = true;
+    all &= outcome("writing two files", fs::write(OLD, b"the old text").and_then(|()| fs::write(NEW, b"the new text")), Ok(()));
+    all &= outcome("putting the new one in the place of the old one", fs::replace(NEW, OLD), Ok(()));
+    all &= outcome("waiting until the disk has it", fs::sync(OLD), Ok(()));
+    let text = fs::read_to_string(OLD).unwrap_or_default();
+    println!("faults: there is \"{text}\" now");
+    all &= text == "the new text";
+    all &= outcome("the new one once more", fs::replace(NEW, OLD), Err(Error::NotFound));
+    // Without a file in its way this gives it another name.
+    all &= outcome("putting it where nothing is", fs::replace(OLD, NEW), Ok(()));
+    all &= outcome("putting it in the place of a folder", fs::replace(NEW, "/tmp"), Err(Error::AlreadyExists));
+
+    // What belongs to the system neither takes nor gives.
+    all &= outcome("putting it in the place of the system's", fs::replace(NEW, OF_THE_SYSTEM), Err(Error::NotAllowed));
+    all &= outcome(
+        "putting the system's in its place",
+        fs::replace("/System/Apps/notepad.app", NEW),
+        Err(Error::NotAllowed),
+    );
+    all &= outcome("putting it among the programs", fs::replace(NEW, "/Apps/mine.app"), Err(Error::NotAllowed));
+    all &= outcome("removing it", fs::remove(NEW), Ok(()));
     println!("faults: {}", if all { "every answer was the expected one, and I am still here." } else { "NOT EVERY ANSWER WAS THE EXPECTED ONE." });
     if all { 0 } else { 3 }
 }
