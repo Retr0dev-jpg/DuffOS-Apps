@@ -260,7 +260,7 @@ fn refused(what: &str, number: u64, arguments: [u64; 6], expected: Error) -> boo
 }
 
 fn bad_pointer() -> i32 {
-    use duffos_sdk::abi::call;
+    use duffos_sdk::abi::{call, random::MAX_BYTES};
     let kernel = KERNEL_HIGH as u64;
     let path = "/samples/hello.txt";
     let (path_at, path_len) = sys::span(path.as_bytes());
@@ -291,6 +291,18 @@ fn bad_pointer() -> i32 {
         call::FS_READ,
         [kernel, 8, 0, 0, 0, 0],
         Error::BadAddress,
+    );
+    all &= refused(
+        "random numbers written into the kernel",
+        call::RANDOM,
+        [kernel, 32, 0, 0, 0, 0],
+        Error::BadAddress,
+    );
+    all &= refused(
+        "more random numbers than one call gives",
+        call::RANDOM,
+        [0, MAX_BYTES as u64 + 1, 0, 0, 0, 0],
+        Error::BadArgument,
     );
     let not_text = [0xFFu8, 0xFE, 0xFD];
     let (not_text_at, not_text_len) = sys::span(&not_text);
