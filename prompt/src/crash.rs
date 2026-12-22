@@ -7,6 +7,10 @@
 //! * `crash stack`: the kernel uses up its stack,
 //! * `crash memory`: the kernel takes a megabyte of memory, and then all
 //!   that is left,
+//! * `crash lock`, `crash mutex`: the kernel takes a lock that it holds, of
+//!   the one kind and of the other,
+//! * `crash lock order`: the kernel takes two locks in one order and then in
+//!   the other,
 //! * `crash hang`: asks for a shutdown and never reacts again,
 //! * `crash stall`: never reacts again, and that is all,
 //! * `crash program`: this program writes to memory that is not there,
@@ -106,7 +110,7 @@ pub fn command(line: &str, session: &mut Session) -> bool {
             Ok(false) => session.print("ACPI mode cannot be turned off on this machine.\n"),
             Err(error) => refused(session, line, error),
         },
-        // The three that follow do not come back where they work.
+        // The six that follow do not come back where they work.
         "crash" => {
             if let Err(error) = test::panic() {
                 refused(session, line, error);
@@ -122,6 +126,20 @@ pub fn command(line: &str, session: &mut Session) -> bool {
                 refused(session, line, error);
             }
         }
+        "crash lock" => {
+            if let Err(error) = test::take_spin_lock_twice() {
+                refused(session, line, error);
+            }
+        }
+        "crash mutex" => {
+            if let Err(error) = test::take_mutex_twice() {
+                refused(session, line, error);
+            }
+        }
+        "crash lock order" => match test::take_locks_in_both_orders() {
+            Ok(()) => session.print("crash lock order: the system did not notice\n"),
+            Err(error) => refused(session, line, error),
+        },
         "crash memory" => {
             // One megabyte, so that there is something to see; then all
             // there is, in one call. A loop of small steps would end with
