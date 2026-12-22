@@ -27,6 +27,9 @@
 //!   space with at boot to a file, so that it can be started from there,
 //! * `crash detached <path> [argument]`: starts a program and lets go of it
 //!   at once, so that it runs on with nobody waiting for it,
+//! * `crash registers`: the kernel uses the vector registers itself in the
+//!   middle of a call, and this program looks whether its own numbers are still
+//!   in them,
 //! * `crash acpi-off`: takes power management away from the kernel again.
 //!
 //! A program cannot bring the kernel down by itself. The ones that do it
@@ -36,6 +39,7 @@
 
 use alloc::format;
 use alloc::string::String;
+use core::arch::asm;
 
 use duffos_sdk::files::{self as fs, path};
 use duffos_sdk::process::{self, Exit};
@@ -112,6 +116,13 @@ pub fn command(line: &str, session: &mut Session) -> bool {
             Ok(false) => session.print("ACPI mode cannot be turned off on this machine.\n"),
             Err(error) => refused(session, line, error),
         },
+        "crash registers" => match keeps_registers() {
+            Ok(true) => session.print(
+                "The kernel has used the vector registers in the middle of a call, and mine are what they were.\n",
+            ),
+            Ok(false) => session.print("crash registers: THE KERNEL HAS CHANGED MY REGISTERS.\n"),
+            Err(error) => refused(session, line, error),
+        },
         // The seven that follow do not come back where they work.
         "crash" => {
             if let Err(error) = test::panic() {
@@ -181,6 +192,39 @@ pub fn command(line: &str, session: &mut Session) -> bool {
         _ => return false,
     }
     true
+}
+
+/// Puts numbers into the x87 and SSE registers, lets the kernel use them, and
+/// returns whether they are the same afterwards. This program is built without
+/// the instructions that use them, so nothing else in it can have changed them.
+fn keeps_registers() -> Result<bool, Error> {
+    /// What the processor fills at once with everything that is in them.
+    #[repr(C, align(16))]
+    struct Block([u8; 512]);
+    /// Where the numbers are in it: eight registers of ten bytes, sixteen bytes
+    /// apart, and sixteen registers of sixteen bytes.
+    fn is_number(at: usize) -> bool {
+        matches!(at, 32..160 if at % 16 < 10) || matches!(at, 160..416)
+    }
+
+    let mut wanted = Block([0; 512]);
+    for (at, byte) in wanted.0.iter_mut().enumerate().filter(|(at, _)| is_number(*at)) {
+        *byte = (at % 251) as u8;
+    }
+    // All eight x87 registers are in use, and both units round down. Every
+    // exception stays masked.
+    wanted.0[..2].copy_from_slice(&0x077F_u16.to_le_bytes());
+    wanted.0[4] = 0xFF;
+    wanted.0[24..28].copy_from_slice(&0x3F80_u32.to_le_bytes());
+    // SAFETY: the block is as long as the processor wants it, begins at a
+    // multiple of 16, and holds numbers and control registers it takes.
+    unsafe { asm!("fxrstor64 [{}]", in(reg) &raw const wanted, options(nostack, preserves_flags)) };
+    test::lend_registers()?;
+    let mut found = Block([0; 512]);
+    // SAFETY: as above.
+    unsafe { asm!("fxsave64 [{}]", in(reg) &raw mut found, options(nostack, preserves_flags)) };
+    let same = |at: usize| found.0[at] == wanted.0[at];
+    Ok((0..512).filter(|&at| is_number(at) || matches!(at, 0 | 1 | 4 | 24..28)).all(same))
 }
 
 /// Starts the program at `path` `count` times, each run after the one
