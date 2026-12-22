@@ -1690,6 +1690,9 @@ impl Editor {
             // Asked for again: the window came to the front, and there is
             // nothing it could be asked to open.
             WindowEvent::Again => {}
+            // The window has asked already how things are to look, and says
+            // `Resized` in its place.
+            WindowEvent::Appearance => {}
         }
         Flow::Go
     }

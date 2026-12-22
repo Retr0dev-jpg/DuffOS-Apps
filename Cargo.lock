@@ -61,6 +61,7 @@ version = "0.6.0"
 name = "duffos-gfx"
 version = "0.6.0"
 dependencies = [
+ "duffos-abi",
  "duffos-kcore",
  "noto-sans-mono-bitmap",
 ]

@@ -197,6 +197,9 @@ impl SettingsWindow {
             // Nothing that is carried is taken here: the system shows that
             // by itself, as long as the window says nothing else.
             WindowEvent::DragOver { .. } | WindowEvent::DragLeave | WindowEvent::Drop { .. } | WindowEvent::DragEnd { .. } => {}
+            // The window has asked already how things are to look, and says
+            // `Resized` in its place.
+            WindowEvent::Appearance => {}
         }
         Flow::Go
     }

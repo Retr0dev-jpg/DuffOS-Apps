@@ -11,6 +11,7 @@
 //! hello.app --forget         takes away what it keeps in the registry
 //! hello.app --watch          follows its branch of the registry while a
 //!                            second copy of itself changes a value there
+//! hello.app --look           says how the user wants things to look
 //! ```
 
 #![no_std]
@@ -25,7 +26,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use duffos_sdk::process::Exit;
 use duffos_sdk::registry::{self, Value, Watch};
-use duffos_sdk::{env, fs, mem, print, println, process, time};
+use duffos_sdk::{appearance, env, fs, mem, print, println, process, time};
 
 duffos_sdk::program! {
     main: main,
@@ -304,6 +305,21 @@ fn watch() -> i32 {
     }
 }
 
+/// Says what the user has chosen for all programs together. A program with
+/// a window is told of every change; one without asks.
+fn look() -> i32 {
+    appearance::refresh();
+    let look = appearance::look();
+    println!(
+        "The user wants things {}, with {} as the colour that stands out, at {} percent, in the language {}.",
+        look.theme.name(),
+        look.accent.name(),
+        look.scale.percent(),
+        look.language.tag()
+    );
+    0
+}
+
 fn main() -> i32 {
     let arguments: Vec<&str> = env::arguments().collect();
     match arguments.as_slice() {
@@ -312,6 +328,7 @@ fn main() -> i32 {
         ["--forget"] => return forget(),
         ["--watch"] => return watch(),
         ["--touch"] => return touch(),
+        ["--look"] => return look(),
         ["--hold", number, address] => {
             return match (number.parse(), address.parse()) {
                 (Ok(number), Ok(address)) => hold(number, address),

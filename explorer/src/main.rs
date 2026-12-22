@@ -2854,6 +2854,9 @@ impl View {
             // For programs with one window at most: every start of the
             // File Explorer has a window of its own.
             WindowEvent::Again => {}
+            // The window has asked already how things are to look, and says
+            // `Resized` in its place.
+            WindowEvent::Appearance => {}
         }
         Flow::Go
     }

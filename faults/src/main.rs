@@ -304,6 +304,12 @@ fn bad_pointer() -> i32 {
         [0, MAX_BYTES as u64 + 1, 0, 0, 0, 0],
         Error::BadArgument,
     );
+    all &= refused(
+        "how things are to look, written into the kernel",
+        call::APPEARANCE,
+        [kernel, 32, 0, 0, 0, 0],
+        Error::BadAddress,
+    );
     let not_text = [0xFFu8, 0xFE, 0xFD];
     let (not_text_at, not_text_len) = sys::span(&not_text);
     all &= refused(
