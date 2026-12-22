@@ -241,6 +241,10 @@ impl Env for Session {
         fs::remove(path)
     }
 
+    fn sync(&mut self) -> Result<(), FsError> {
+        fs::sync(fs::path::ROOT)
+    }
+
     fn open_notepad(&mut self, path: Option<&str>) -> Result<(), String> {
         let arguments: Vec<&str> = path.into_iter().collect();
         process::spawn_detached(NOTEPAD, &arguments)
