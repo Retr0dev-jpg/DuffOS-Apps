@@ -16,6 +16,10 @@
 //!                                           a program may not do
 //! knock.app sockets                         opens sockets until the system
 //!                                           gives no more
+//! knock.app random                          shows random numbers of the
+//!                                           system, twice
+//! knock.app time                            says what time it is in
+//!                                           universal time
 //! ```
 //!
 //! A machine is named by its address (`10.77.0.1`) or by its name
@@ -26,12 +30,14 @@
 
 extern crate alloc;
 
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::hint::black_box;
 
 use duffos_sdk::net::{self, Ipv4, Tcp, Udp};
-use duffos_sdk::{Error, env, println};
+use duffos_sdk::time::{self, Date};
+use duffos_sdk::{Error, env, println, random};
 
 duffos_sdk::program! {
     main: main,
@@ -50,6 +56,8 @@ const ANSWER_MS: u64 = 5_000;
 const LISTEN_MS: u64 = 60_000;
 /// How long one wait of `hold` is; it waits again after each.
 const HOLD_MS: u64 = 10_000;
+/// How many random numbers are shown in a line.
+const RANDOM_BYTES: usize = 32;
 /// The longest line that is taken.
 const LINE: usize = 512;
 
@@ -292,6 +300,39 @@ fn sockets() -> i32 {
     if open.len() == net::MAX_SOCKETS { 0 } else { 1 }
 }
 
+/// Two lines of random numbers. A connection that nobody is to read begins
+/// with some of them.
+fn random_numbers() -> i32 {
+    let mut both = [[0u8; RANDOM_BYTES]; 2];
+    for numbers in &mut both {
+        if let Err(error) = random::fill(numbers) {
+            println!("knock: no random numbers: {}", error.message());
+            return 1;
+        }
+        let digits: String = numbers.iter().map(|byte| format!("{byte:02x}")).collect();
+        println!("knock: random numbers: {digits}");
+    }
+    if both[0] == both[1] {
+        println!("knock: THE SYSTEM GAVE THE SAME NUMBERS TWICE.");
+        return 3;
+    }
+    0
+}
+
+fn universal_time() -> i32 {
+    let date = time::utc().and_then(|seconds| Some((seconds, Date::from_seconds(i64::try_from(seconds).ok()?)?)));
+    match date {
+        Some((seconds, date)) => {
+            println!("knock: it is {date} in universal time, {seconds} seconds after the start of 1970");
+            0
+        }
+        None => {
+            println!("knock: the clock of the computer cannot be read");
+            1
+        }
+    }
+}
+
 fn main() -> i32 {
     let arguments: Vec<&str> = env::arguments().collect();
     match arguments.as_slice() {
@@ -301,6 +342,8 @@ fn main() -> i32 {
         ["hold", machine, port] => hold(machine, port),
         ["crash", machine, port] => crash(machine, port),
         ["sockets"] => sockets(),
+        ["random"] => random_numbers(),
+        ["time"] => universal_time(),
         _ => {
             println!("A program that knocks at a port of a machine on the network. Start it with one of:");
             println!("  tcp <machine> <port> <words>   connect, send the words, show the answer");
@@ -309,6 +352,8 @@ fn main() -> i32 {
             println!("  hold <machine> <port>          connect and stay connected");
             println!("  crash <machine> <port>         connect, then do what a program may not do");
             println!("  sockets                        open sockets until the system gives no more");
+            println!("  random                         show random numbers of the system, twice");
+            println!("  time                           say what time it is in universal time");
             println!("A machine is named by its address or by its name.");
             if arguments.is_empty() { 0 } else { 2 }
         }

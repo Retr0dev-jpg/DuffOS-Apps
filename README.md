@@ -36,7 +36,7 @@ here are single programs, each with a version of its own
 | `files/` | A library, not a program: what the File Explorer and the Desktop have in common. The kinds of files and their pictures, what opening a file means, copying, moving and deleting (to the Recycle Bin or for good), a shortcut to a thing put on the desktop, and the questions that are asked about it. |
 | `hello/` | The first program: says where it runs, prints the files named after it, ends with a code. Shows the SDK in sixty lines. It has no window. |
 | `peek/` | A small program with a window: shows any file as text or as numbers. It draws its own picture and says that it opens every kind of file. |
-| `knock/` | A small program for the network: sends a line to a port of a machine and shows the answer, over TCP or UDP, or listens on a port and answers who connects. It shows the network of the SDK, and the scenarios of the system use it to hold a connection open while the program is ended. It has no window. |
+| `knock/` | A small program for the network: sends a line to a port of a machine and shows the answer, over TCP or UDP, or listens on a port and answers who connects. It shows the network of the SDK, and the scenarios of the system use it to hold a connection open while the program is ended. It also shows random numbers of the system and the time in universal time. It has no window. |
 | `clock/` | A program that is distributed as a package: Clock 2.0.0, which brings a text file along (`clock/files/`). Four pages: the time, alarms, a timer, and a stopwatch with laps. |
 | `clock-seconds/` | Clock 2.1.0: the source of `clock`, built so that the page Clock can show the seconds too. It is there so that a newer version can be installed over an older one. |
 | `faults/` | Does on purpose what a program may not do (reads kernel memory, divides by zero, never ends ...), to show that the system ends it and nothing else. It also writes packages that are wrong, for the Installer to refuse. The scenarios of the system run every mode of it. |
@@ -311,6 +311,36 @@ WindowEvent::DragEnd { taken } => self.carrying = false,
   that `Drop` its drag is over.
 * No program of this folder begins a drag of text or takes one yet, and
   Peek and the template of `cargo xtask new` take nothing.
+
+### Random numbers and universal time
+
+```rust
+use duffos_sdk::time::{self, Date};
+use duffos_sdk::{println, random};
+
+fn main() -> i32 {
+    let mut key = [0u8; 32];
+    if let Err(error) = random::fill(&mut key) {
+        println!("no random numbers: {}", error.message());
+        return 1;
+    }
+    if let Some(date) = time::utc().and_then(|seconds| Date::from_seconds(seconds as i64)) {
+        println!("it is {date} in universal time");
+    }
+    0
+}
+```
+
+* `random::fill` gives numbers nobody can guess, as many as wanted. All of
+  them come from one source in the system. It can fail: on a computer that
+  has no generator of its own, and has not collected enough yet, it waits
+  three seconds and answers `Error::TimedOut`. What is in the buffer then
+  is not random; say so, and do not make a key from the clock instead.
+* `time::utc` is the seconds since the start of 1970 in universal time,
+  from a time server if one has answered, else from the clock of the
+  computer and the zone that is set. `time::now` stays what it was: the
+  time as the user reads it.
+* `knock.app random` and `knock.app time` show both.
 
 ### The network
 
