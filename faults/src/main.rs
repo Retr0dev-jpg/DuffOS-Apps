@@ -433,16 +433,18 @@ fn u64_at(bytes: &[u8], at: usize) -> u64 {
 }
 
 /// Writes copies of this program's own file that are damaged, each in
-/// another way, for the loader to refuse.
+/// another way, and one that asks for a newer system than there is, for the
+/// loader to refuse.
 fn damaged(folder: &str) -> i32 {
     // Where things stand in an executable: the table of its parts in the
-    // header, and in each entry of the table its kind, its rights and its
-    // address.
+    // header, and in each entry of the table its kind, its rights, its
+    // place in the file and its address.
     const TABLE_AT: usize = 0x20;
     const ENTRY_BYTES: usize = 0x36;
     const ENTRIES: usize = 0x38;
     const KIND: usize = 0;
     const RIGHTS: usize = 4;
+    const PLACE: usize = 8;
     const ADDRESS: usize = 16;
     const LOADED: u32 = 1;
     const NOTE: u32 = 4;
@@ -484,12 +486,24 @@ fn damaged(folder: &str) -> i32 {
     both[code + RIGHTS..code + RIGHTS + 4].copy_from_slice(&rights.to_le_bytes());
     let mut no_note = file.clone();
     no_note[note + KIND..note + KIND + 4].copy_from_slice(&0u32.to_le_bytes());
+    // The first line of the note names the version of the system calls the
+    // program was built against. Nines in its place are a later one, and
+    // take no more room.
+    let mut newer = file.clone();
+    let words = &mut newer[u64_at(&file, note + PLACE) as usize..];
+    let version = b"abi = ";
+    let Some(at) = words.windows(version.len()).position(|part| part == version) else {
+        println!("faults: my note does not say what I was built against");
+        return 1;
+    };
+    words[at + version.len()..].iter_mut().take_while(|digit| digit.is_ascii_digit()).for_each(|digit| *digit = b'9');
 
-    let copies: [(&str, &str, &[u8]); 4] = [
+    let copies: [(&str, &str, &[u8]); 5] = [
         ("cut.app", "the first half of the file", &cut),
         ("outside.app", "its code is to be loaded into the kernel's memory", &outside),
         ("both.app", "its code may be written to as well as run", &both),
         ("nonote.app", "nothing in it says that it is a DuffOS program", &no_note),
+        ("newer.app", "it was built against system calls that are not there yet", &newer),
     ];
     let mut code = 0;
     for (name, what, bytes) in copies {
