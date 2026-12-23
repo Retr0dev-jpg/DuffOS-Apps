@@ -127,6 +127,23 @@ fn lines_with_ends_and_dashes() {
 }
 
 #[test]
+fn a_curve_of_many_parts_keeps_its_dashes() {
+    // As a program draws the line of a diagram: the more parts, the smaller they are.
+    let black = |parts: u32, dashes: &str| {
+        let points = (0..=parts).map(|part| {
+            let x = f64::from(part) / f64::from(parts);
+            format!("{:.3} {:.3} {} ", 20.0 + 260.0 * x, 150.0 + 100.0 * (9.0 * x).sin(), if part == 0 { "m" } else { "l" })
+        });
+        let sheet = simple(300, &format!("3 w {dashes} {} S", points.collect::<String>()));
+        sheet.pixels.iter().filter(|pixel| **pixel & 0xFF < 0x80).count()
+    };
+    for parts in [100, 1000, 10_000] {
+        let (whole, dashed) = (black(parts, ""), black(parts, "[6 6] 0 d"));
+        assert!((45 * whole / 100..55 * whole / 100).contains(&dashed), "{parts}: {dashed} of {whole}");
+    }
+}
+
+#[test]
 fn what_is_filled_of_an_outline() {
     let two = "1 1 8 8 re 3 3 4 4 re";
     assert_eq!(found(&simple(10, &format!("{two} f")), BLACK).0, 64);
@@ -240,6 +257,27 @@ fn a_mask_says_what_is_seen_of_a_picture() {
     );
     let sheet = drawn(paper.finish("4 0 0 4 0 0 cm /Picture Do"));
     assert_eq!((at(&sheet, 0, 0), at(&sheet, 3, 0), at(&sheet, 0, 3), at(&sheet, 3, 3)), (RED, GREEN, WHITE, WHITE));
+}
+
+#[test]
+fn a_picture_with_nothing_in_it_is_counted() {
+    let size = "/Width 2 /Height 2";
+    for (entries, data, not_shown) in [
+        (format!("{size} /BitsPerComponent 8 /ColorSpace /DeviceGray"), "1234", 0),
+        // No data at all, some that are not what they say, a number of bits there is not. The
+        // interpreter warns of some of them and says nothing of the others.
+        (format!("{size} /BitsPerComponent 8 /ColorSpace /DeviceGray"), "", 1),
+        (format!("{size} /ImageMask true"), "", 1),
+        (format!("{size} /BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /FlateDecode"), "1234", 1),
+        (format!("{size} /BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /DCTDecode"), "1234", 1),
+        (format!("{size} /BitsPerComponent 17 /ColorSpace /DeviceGray"), "123456789", 1),
+    ] {
+        let mut paper = Paper::new(4.0, 4.0, PICTURE);
+        paper.stream(&format!("/Type /XObject /Subtype /Image {entries}"), data);
+        let sheet = drawn(paper.finish("4 0 0 4 0 0 cm /Picture Do"));
+        assert_eq!(sheet.not_shown, not_shown, "{entries}");
+        assert_eq!(found(&sheet, WHITE).0 == 16, not_shown == 1, "{entries}");
+    }
 }
 
 #[test]

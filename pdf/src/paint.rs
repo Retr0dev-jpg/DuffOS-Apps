@@ -9,7 +9,6 @@ use pdf_lite::float::Float;
 use crate::PageError;
 use crate::draw::{Drawing, Shared};
 use crate::layer::{CLEAR, Layer, pixel};
-use crate::memory::room;
 use crate::shape::{Area, scales};
 
 /// So many pixels of a gradient are worked out at a time: each takes 16 bytes until
@@ -31,7 +30,7 @@ pub fn gradient(shading: &ShadingPattern, area: Area, shared: &Shared<'_>) -> Re
     }
     let encoded = shading.encode();
     let rows = (AT_A_TIME / area.width()).max(1);
-    room(rows as u64 * area.width() as u64 * 16)?;
+    shared.space.room(rows as u64 * area.width() as u64 * 16)?;
     let mut to = layer.pixels.iter_mut();
     for top in (area.top..area.bottom).step_by(rows) {
         if shared.is_over() {
@@ -62,6 +61,7 @@ pub fn tiles(
     let across = Steps::new(x_scale, [cell.x0, cell.x1], tiling.x_step, [seen.x0, seen.x1]);
     let down = Steps::new(y_scale, [cell.y0, cell.y1], tiling.y_step, [seen.y0, seen.y1]);
     if across.size.max(down.size) > MOST_A_SIDE {
+        shared.space.leave_out();
         return Ok(None);
     }
 

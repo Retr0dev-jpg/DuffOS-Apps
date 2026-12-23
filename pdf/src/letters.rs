@@ -13,7 +13,6 @@ use hayro_interpret::font::OutlineGlyph;
 use hayro_interpret::kurbo::Affine;
 use pdf_lite::float::Float;
 
-use crate::PageError;
 use crate::memory::Space;
 use crate::shape::{Area, Cover, Placed};
 
@@ -41,12 +40,13 @@ impl Default for Letters {
 }
 
 impl Letters {
-    /// What a letter covers, at its place. Nothing if it is too large to be kept.
-    pub fn letter(&self, glyph: &OutlineGlyph, place: Affine) -> Result<Option<Placed>, PageError> {
+    /// What a letter covers, at its place. Nothing if it is too large to be kept, or too
+    /// much for the room there is.
+    pub fn letter(&self, glyph: &OutlineGlyph, place: Affine) -> Option<Placed> {
         let [a, b, c, d, x, y] = place.as_coeffs();
         // Farther away than any page is wide.
         if !(x.abs() < 1e6 && y.abs() < 1e6) {
-            return Ok(None);
+            return None;
         }
         let split = |at: f64| {
             let quarters = Float::round(at * PLACES as f64) as i64;
@@ -55,30 +55,33 @@ impl Letters {
         let ((right, x), (down, y)) = (split(x), split(y));
         let key = (glyph.identifier().glyph_key(), [a, b, c, d].map(|part| (part as f32).to_bits()), [x, y]);
         if let Some(cover) = self.known.borrow().get(&key) {
-            return Ok(Some(Placed { cover: cover.clone(), by: [right, down] }));
+            return Some(Placed { cover: cover.clone(), by: [right, down] });
         }
 
         let outline = glyph.outline();
         let place = Affine::new([a, b, c, d, f64::from(x) / PLACES as f64, f64::from(y) / PLACES as f64]);
         let size = place.transform_rect_bbox(outline.control_box());
         if !(size.width() <= LARGEST && size.height() <= LARGEST) {
-            return Ok(None);
+            return None;
         }
         let everywhere = Area::around(size.inflate(1.0, 1.0));
         let draw = || Cover::of_path(&outline, place, FillRule::NonZero, everywhere, &self.space);
         if self.known.borrow().len() >= LETTERS {
             self.known.borrow_mut().clear();
         }
-        let cover = match draw() {
-            // It may be only the room for letters that is full.
-            Err(PageError::NoMemory) => {
-                self.known.borrow_mut().clear();
-                draw()?
-            }
-            drawn => drawn?,
-        };
-        let cover = Rc::new(cover);
+        let left_out = self.space.left_out();
+        // It may be only the room for letters that is full. It can be so afterwards as well:
+        // the text that is being drawn holds its own letters until it is on the page.
+        let cover = draw().or_else(|_| {
+            self.known.borrow_mut().clear();
+            draw()
+        });
+        let cover = Rc::new(cover.ok()?);
+        // An outline that is too much is counted where the page counts, not here.
+        if self.space.left_out() != left_out {
+            return None;
+        }
         self.known.borrow_mut().insert(key, cover.clone());
-        Ok(Some(Placed { cover, by: [right, down] }))
+        Some(Placed { cover, by: [right, down] })
     }
 }

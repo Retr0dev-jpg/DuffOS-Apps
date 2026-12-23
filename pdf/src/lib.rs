@@ -19,8 +19,10 @@
 //!
 //! A document comes from anywhere, and nothing in it is believed: a page that would
 //! need too much memory is an error, and one that would take for ever can be stopped.
-//! One thing cannot be helped: `hayro-syntax` unpacks what is packed in a
-//! file without a limit, and the program ends if there is not enough memory for it.
+//! Two things cannot be helped: `hayro-syntax` unpacks what is packed in a file without a
+//! limit, and the interpreter puts a whole outline together before the drawer sees it, in
+//! ten times the memory of its text and more. The program ends if there is not enough
+//! memory for that.
 
 #![no_std]
 
@@ -60,7 +62,8 @@ use shape::Area;
 pub const MOST_PIXELS: u32 = 4096;
 
 /// So many bytes may be in use while a page is drawn, beside the page itself: for
-/// its layers, clips, masks and tiles.
+/// its layers, clips, masks and tiles. Pictures while they are unpacked, and lines while
+/// they are made, have a limit of their own in `memory.rs`.
 const WORKSPACE: usize = 256 << 20;
 
 /// White, and nothing shines through it.
@@ -164,7 +167,7 @@ pub fn draw<'a>(
         ..Default::default()
     };
 
-    let shared = Shared::new(Space::new(WORKSPACE), &cache.letters, stop);
+    let shared = Shared::new(Space::new(WORKSPACE), &cache.letters, &pictures, stop);
     let mut drawing = Drawing::on(paper, &shared);
     // The page is stretched by less than a pixel, so that it ends where the pixels do.
     let (across, down) = page.render_dimensions();

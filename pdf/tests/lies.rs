@@ -203,6 +203,206 @@ fn there_is_too_little_memory() {
     assert!((40..62).contains(&refused), "{refused}");
 }
 
+/// Nothing may ask for memory in the ordinary way that is not there: with it these tests
+/// would end. `most` is what the page needs when there is enough.
+fn with_less_and_less(what: &str, file: &dyn Fn() -> Vec<u8>, scale: f64) {
+    let (whole, enough) = drawn(file(), scale);
+    let whole = whole.unwrap_or_else(|error| panic!("{what}: {error}"));
+    assert_eq!(whole.not_shown, 0, "{what}");
+    let mut less = [0; 3];
+    // The document itself takes a little more than its file.
+    let least = file().len() * 5 / 4 + MIB / 2;
+    for there in (least..enough + 3 * MIB).step_by(enough / 25) {
+        match drawn_in(there, file(), scale).0 {
+            Ok(sheet) if sheet.not_shown == 0 => {
+                assert!(sheet.pixels == whole.pixels, "{what}, {there}");
+                less[0] += 1;
+            }
+            Ok(sheet) => {
+                assert_eq!(sheet.not_shown, 1, "{what}, {there}");
+                less[1] += 1;
+            }
+            Err(error) => {
+                assert_eq!(error, PageError::NoMemory, "{what}, {there}");
+                less[2] += 1;
+            }
+        }
+    }
+    println!("{what}: {} KiB, whole, in part and not at all {less:?}", enough / 1024);
+    assert!(less[0] > 0 && less[1] > 0, "{what}: {less:?}");
+}
+
+#[test]
+fn there_is_too_little_memory_for_a_picture() {
+    // All kinds of colours and ways to write them, which take more or less memory on the way.
+    let pixels = 700 * 700;
+    let ink = "/DeviceCMYK 5 0 R";
+    for (entries, bytes) in [
+        ("/BitsPerComponent 8 /ColorSpace /DeviceGray", pixels),
+        ("/BitsPerComponent 8 /ColorSpace /DeviceRGB", 3 * pixels),
+        ("/BitsPerComponent 8 /ColorSpace /DeviceRGB /Mask [0 1 0 1 0 1]", 3 * pixels),
+        ("/BitsPerComponent 8 /ColorSpace /DeviceRGB /SMask 6 0 R", 3 * pixels),
+        ("/BitsPerComponent 16 /ColorSpace /DeviceRGB", 6 * pixels),
+        ("/BitsPerComponent 8 /ColorSpace /DeviceCMYK /Mask [0 1 0 1 0 1 0 1]", 4 * pixels),
+        ("/BitsPerComponent 16 /ColorSpace /DeviceCMYK", 8 * pixels),
+        ("/BitsPerComponent 1 /ColorSpace [/Indexed /DeviceRGB 1 <FF000000FF00>]", 88 * 700),
+        (&format!("/BitsPerComponent 8 /ColorSpace [/DeviceN [/A /B /C] {ink}]"), 3 * pixels),
+        (&format!("/BitsPerComponent 8 /ColorSpace [/DeviceN [/A /B /C /D /E /F /G /H] {ink}]"), 8 * pixels),
+        ("/BitsPerComponent 1 /ImageMask true", 88 * 700),
+    ] {
+        for hexadecimal in [false, true] {
+            // So that nearly every pixel has another colour.
+            let mut colour = 1_u32;
+            let data: Vec<u8> = (0..bytes)
+                .map(|_| {
+                    colour = colour.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                    (colour >> 16) as u8
+                })
+                .collect();
+            let (data, filter) = if hexadecimal {
+                (data.iter().fold(String::new(), |all, byte| all + &format!("{byte:02x}")).into_bytes(), "/Filter /ASCIIHexDecode")
+            } else {
+                (data, "")
+            };
+            let file = || {
+                let mut paper = Paper::new(100.0, 100.0, PICTURE);
+                paper.stream(&format!("/Type /XObject /Subtype /Image /Width 700 /Height 700 {filter} {entries}"), &data);
+                paper.stream("/FunctionType 4 /Domain [0 1 0 1 0 1 0 1 0 1 0 1 0 1 0 1] /Range [0 1 0 1 0 1 0 1]", "{ 0.5 }");
+                paper.stream("/Type /XObject /Subtype /Image /Width 700 /Height 700 /BitsPerComponent 8 /ColorSpace /DeviceGray", vec![200; pixels]);
+                paper.finish("1 0 0 rg 0 0 10 10 re f 80 0 0 80 10 10 cm /Picture Do")
+            };
+            with_less_and_less(&format!("{entries} {filter}"), &file, 1.0);
+        }
+    }
+}
+
+/// A gray JPEG in one colour. `mark` stands before its size, `end` behind its colours.
+fn jpeg(mark: &[u8], (width, height): (u16, u16), end: &[u8]) -> Vec<u8> {
+    let piece = |kind: u8, inside: &[u8]| [&[0xFF, kind], &(inside.len() as u16 + 2).to_be_bytes()[..], inside].concat();
+    let ([left, right], [above, below]) = (width.to_be_bytes(), height.to_be_bytes());
+    // One code of one bit each: for no difference to the last colour, and for no more of it.
+    let codes = [&[0x00, 1][..], &[0; 16], &[0x10, 1], &[0; 16]].concat();
+    [
+        &[0xFF, 0xD8],
+        &piece(0xDB, &[&[0][..], &[1; 64]].concat())[..],
+        mark,
+        &piece(0xC0, &[8, above, below, left, right, 1, 1, 0x11, 0])[1..],
+        &piece(0xC4, &codes),
+        &piece(0xDA, &[1, 1, 0x00, 0, 63, 0]),
+        &[0; 64],
+        end,
+        &[0xFF, 0xD9],
+    ]
+    .concat()
+}
+
+/// The beginning of a JPEG 2000: its size, that of its tiles, and how often it was halved.
+fn jpeg_2000(side: u32, tile: u32, halves: u8) -> Vec<u8> {
+    let mut all = vec![0xFF, 0x4F, 0xFF, 0x51, 0, 41, 0, 0];
+    for number in [side, side, 0, 0, tile, tile, 0, 0] {
+        all.extend(number.to_be_bytes());
+    }
+    all.extend([0, 1, 7, 1, 1]);
+    all.extend([0xFF, 0x52, 0, 12, 0, 0, 0, 1, 0, halves, 4, 4, 0, 1]);
+    all.extend([0xFF, 0x5C, 0, 4 + 3 * halves, 0x40]);
+    all.extend(vec![0x40; 1 + 3 * usize::from(halves)]);
+    // The first of its tiles, with nothing in it.
+    all.extend([0xFF, 0x90, 0, 10, 0, 0, 0, 0, 0, 0, 0, 1, 0xFF, 0x93, 0xFF, 0xD9]);
+    all
+}
+
+/// The same with a small one before it, in a box that nobody reads.
+fn boxed_jpeg_2000(side: u32) -> Vec<u8> {
+    let of = |kind: &[u8], inside: &[u8]| [&(inside.len() as u32 + 8).to_be_bytes()[..], kind, inside].concat();
+    let size = [&side.to_be_bytes()[..], &side.to_be_bytes(), &[0, 1, 7, 7, 0, 0]].concat();
+    let header = [of(b"ihdr", &size), of(b"colr", &[1, 0, 0, 0, 0, 0, 17])].concat();
+    [
+        of(b"jP  ", &[0x0D, 0x0A, 0x87, 0x0A]),
+        of(b"ftyp", b"jp2 \0\0\0\0jp2 "),
+        of(b"jp2h", &header),
+        of(b"free", &jpeg_2000(8, 8, 0)),
+        of(b"jp2c", &jpeg_2000(side, side, 0)),
+    ]
+    .concat()
+}
+
+/// A piece of a JBIG2. Without a length it ends where it says so itself.
+fn segment(number: u32, kind: u8, inside: &[u8], has_length: bool) -> Vec<u8> {
+    let length = if has_length { inside.len() as u32 } else { u32::MAX };
+    [&number.to_be_bytes()[..], &[kind, 0, 1], &length.to_be_bytes(), inside].concat()
+}
+
+/// Two sides and what comes after them, which is nothing.
+fn sides(width: u32, height: u32, rest: usize) -> Vec<u8> {
+    [&width.to_be_bytes()[..], &height.to_be_bytes(), &vec![0; rest]].concat()
+}
+
+#[test]
+fn pictures_that_hide_how_large_they_are() {
+    const LARGE: u32 = 60_000;
+    const OPEN: u32 = u32::MAX;
+    let gray = "/ColorSpace /DeviceGray /BitsPerComponent 8";
+    let shown = |filter: &str, side: u32, data: &[u8]| {
+        let mut paper = Paper::new(64.0, 64.0, PICTURE);
+        paper.stream(&format!("/Type /XObject /Subtype /Image /Width {side} /Height {side} {gray} /Filter {filter}"), data);
+        let sheet = drawn(paper.finish("64 0 0 64 0 0 cm /Picture Do"), 1.0).0.unwrap();
+        assert!(sheet.not_shown <= 1, "{filter}: {}", sheet.not_shown);
+        sheet.not_shown == 0
+    };
+
+    let fax = |parameters: &str| {
+        let mut paper = Paper::new(64.0, 64.0, PICTURE);
+        let entries = "/Type /XObject /Subtype /Image /Width 1 /Height 1000000 /BitsPerComponent 1 /ColorSpace /DeviceGray";
+        paper.stream(&format!("{entries} /Filter /CCITTFaxDecode {parameters}"), vec![0x55; 1000]);
+        drawn(paper.finish("64 0 0 64 0 0 cm /Picture Do"), 1.0).0.unwrap().not_shown
+    };
+    assert_eq!((fax(""), fax("/DecodeParms << /Columns 65000 >>"), fax("/DecodeParms << /Columns 1 >>")), (1, 1, 0));
+
+    let (small, large) = ((64, 64), (LARGE as u16, LARGE as u16));
+    let height = [0xFF, 0xDC, 0, 4, 0xF0, 0];
+    assert!(shown("/DCTDecode", 64, &jpeg(&[0xFF], small, &[])));
+    // This one is cut to what the document says.
+    assert!(shown("/DCTDecode", 64, &jpeg(&[0xFF], large, &[])));
+    assert!(!shown("/DCTDecode", 64, &jpeg(&[0xFF, 0], large, &[])));
+    assert!(!shown("/DCTDecode", 64, &jpeg(&[0xFF], (large.0, 0), &height)));
+
+    assert!(shown("/JPXDecode", 64, &jpeg_2000(64, 64, 3)));
+    assert!(shown("/JPXDecode", 64, &boxed_jpeg_2000(64)));
+    assert!(!shown("/JPXDecode", 64, &jpeg_2000(LARGE, LARGE, 0)));
+    assert!(!shown("/JPXDecode", 64, &boxed_jpeg_2000(LARGE)));
+    // Small when it has been halved, but every tile of it is written down.
+    assert!(!shown("/JPXDecode", 64, &jpeg_2000(1 << 24, 1 << 12, 20)));
+    assert!(!shown("/JPXDecode", 64, &jpeg_2000(1 << 20, 1 << 12, 14)));
+
+    let page = |number: u32, width: u32, height: u32| segment(number, 48, &sides(width, height, 11), true);
+    let end = |last: u32| segment(9, 50, &last.to_be_bytes(), true);
+    let region = |width: u32, height: u32| segment(3, 36, &sides(width, height, 26), true);
+    // Two bytes that mean the end are among its places, and then they are the end.
+    let open = segment(2, 38, &[&sides(8, 8, 10)[..], &[0xFF, 0xAC, 0, 0, 0, 0, 0, 0], &[0, 0xFF, 0xAC, 0, 0, 0, 8]].concat(), false);
+    for (is_shown, pieces) in [
+        (true, vec![page(1, 64, 64)]),
+        (true, vec![page(1, 64, OPEN), end(63)]),
+        (true, vec![page(1, 64, 64), open.clone(), end(63)]),
+        (false, vec![page(1, LARGE, LARGE)]),
+        (false, vec![page(1, 64, 64), page(0, LARGE, LARGE)]),
+        (false, vec![page(1, LARGE, OPEN), end(LARGE)]),
+        (false, vec![page(1, 64, 64), region(LARGE, LARGE)]),
+        (false, vec![page(1, 64, 64), open, page(0, LARGE, LARGE)]),
+    ] {
+        assert_eq!(shown("/JBIG2Decode", 64, &pieces.concat()), is_shown, "{pieces:?}");
+    }
+}
+
+#[test]
+fn there_is_too_little_memory_for_a_line() {
+    for (part, count) in [("5 5 l 495 480 l ", 2_000), ("400 900 -300 -200 250 250 c ", 300)] {
+        for way in ["", "1 J 1 j", "[40 40] 0 d", "1 J 60 w"] {
+            let file = || Paper::new(500.0, 500.0, "").finish(format!("q {way} 0 0 m {}S Q", part.repeat(count)));
+            with_less_and_less(&format!("{count} times {part} {way}"), &file, 1.0);
+        }
+    }
+}
+
 #[test]
 fn colours_that_take_for_ever_to_work_out() {
     // A colour out of sixteen inks, which lies between two samples of each: that would be
@@ -234,6 +434,52 @@ fn colours_that_take_for_ever_to_work_out() {
     paper.stream("/FunctionType 4 /Domain [0 256 0 256] /Range [0 1]", format!("{{ pop 256 div {} }}", "dup sin add ".repeat(350_000)));
     assert_eq!(drawn(paper.finish("/S sh"), 1.0).0.unwrap().not_shown, 1);
     assert!(begin.elapsed() < Duration::from_secs(20), "{:?}", begin.elapsed());
+}
+
+#[test]
+fn masks_and_tiles_that_are_many_and_large() {
+    // All of them together would need two gigabytes in this scale. They are kept only as long
+    // as nothing else needs the memory.
+    const MANY: usize = 30;
+    let page = |kind: &str, entry: &dyn Fn(usize) -> String| {
+        let all: String = (0..MANY).map(|index| format!("/N{index} {} ", entry(4 + index))).collect();
+        Paper::new(1000.0, 1000.0, &format!("/Resources << /{kind} << {all} >> >>"))
+    };
+    let mut masks = page("ExtGState", &|object| format!("<< /SMask << /S /Alpha /G {object} 0 R >> >>"));
+    let mut tiles = page("Pattern", &|object| format!("{object} 0 R"));
+    let (mut masked, mut tiled) = (String::new(), String::from("/Pattern cs "));
+    for index in 0..MANY {
+        masks.stream("/Type /XObject /Subtype /Form /BBox [0 0 1000 1000] /Group << /S /Transparency >>", "0 0 1000 1000 re f");
+        let side = 900 + index;
+        tiles.stream(
+            &format!("/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 {side} {side}] /XStep {side} /YStep {side} /Resources << >>"),
+            "1 0 0 rg 0 0 1000 1000 re f",
+        );
+        write!(masked, "/N{index} gs 1 0 0 rg {} 0 20 1000 re f ", 20 * index).unwrap();
+        write!(tiled, "/N{index} scn {} 0 20 1000 re f ", 20 * index).unwrap();
+    }
+    for (file, what) in [(masks.finish(masked), "masks"), (tiles.finish(tiled), "tiles")] {
+        let (sheet, most) = drawn(file, 4.0);
+        let sheet = sheet.unwrap_or_else(|error| panic!("{what}: {error}"));
+        assert_eq!(sheet.not_shown, 0, "{what}");
+        assert_eq!(sheet.pixels.iter().filter(|pixel| **pixel == 0xFFFF_0000).count(), 4 * 20 * MANY * 4000, "{what}");
+        assert!(most < (64 + 256 + 8) * MIB, "{what}: {} MiB", most / MIB);
+    }
+}
+
+#[test]
+fn a_line_of_very_many_large_letters() {
+    // More than there is room for among the letters that are kept, and all of them are wanted
+    // at the same time.
+    let letters: String = (0..2500_u32)
+        .map(|index| format!("<{:02x}> {} ", 48 + index % 75, index * index % 101))
+        .collect();
+    let font = "/Resources << /Font << /Text << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >>";
+    let file = Paper::new(300.0, 300.0, font).finish(format!("BT 0.9 0.4 -0.4 0.9 50 50 Tm /Text 120 Tf [{letters}] TJ ET 1 0 0 rg 0 0 1 1 re f"));
+    let (sheet, most) = drawn(file, 1.0);
+    let sheet = sheet.unwrap();
+    assert_eq!((sheet.not_shown, sheet.pixels[299 * 300]), (0, 0xFFFF_0000));
+    assert!(most < 40 * MIB, "{} MiB", most / MIB);
 }
 
 #[test]

@@ -1,10 +1,11 @@
 //! Draws what the interpreter says of a page.
 
 use alloc::collections::BTreeMap;
-use alloc::rc::Rc;
+use alloc::rc::{Rc, Weak};
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
+use core::sync::atomic::{AtomicU32, Ordering};
 
 use hayro_interpret::font::{Glyph, GlyphRun};
 use hayro_interpret::kurbo::{Affine, BezPath, Rect, Shape as _};
@@ -18,7 +19,7 @@ use pdf_lite::float::Float;
 use crate::PageError;
 use crate::layer::{CLEAR, Layer, Mask, Source, Way, lay, part_of_pixel, pixel};
 use crate::letters::Letters;
-use crate::memory::Space;
+use crate::memory::{Kept, Space};
 use crate::paint;
 use crate::picture::{Axis, Covering, Kind, Opaque, Together, room_for, scale};
 use crate::shape::{Area, Cover, Placed, as_line, scales, straight_line, straight_rect};
@@ -34,29 +35,42 @@ const SEEN_FROM: f64 = 4.0;
 
 type Done = Result<(), PageError>;
 
+/// Masks and tiles that have been drawn, by the key the interpreter gives them. Many
+/// things in a row have the same ones; but a page can have a hundred of them as large as
+/// itself, so they are given up when the memory is wanted.
+#[derive(Default)]
+struct Drawn {
+    /// With the area of the sheet the mask was wanted for, since it is no larger.
+    masks: RefCell<BTreeMap<(u128, Area), Rc<Mask>>>,
+    tiles: RefCell<BTreeMap<u128, Option<Rc<Layer>>>>,
+}
+
+impl Kept for Drawn {
+    fn give_up(&self) -> bool {
+        let masks = core::mem::take(&mut *self.masks.borrow_mut());
+        let tiles = core::mem::take(&mut *self.tiles.borrow_mut());
+        !(masks.is_empty() && tiles.is_empty())
+    }
+}
+
 /// What a drawing has in common with those of its tiles and masks.
 pub struct Shared<'s> {
     pub space: Space,
     letters: &'s Letters,
-    /// Masks and tiles that have been drawn, by the key the interpreter gives them.
-    /// Many things in a row have the same ones.
-    masks: RefCell<BTreeMap<u128, Rc<Mask>>>,
-    tiles: RefCell<BTreeMap<u128, Option<Rc<Layer>>>>,
+    drawn: Rc<Drawn>,
+    /// How often the interpreter has said that something cannot be shown.
+    warnings: &'s AtomicU32,
     /// Asked before every step whether to go on.
     stop: &'s dyn Fn() -> bool,
     end: Cell<Option<PageError>>,
 }
 
 impl<'s> Shared<'s> {
-    pub fn new(space: Space, letters: &'s Letters, stop: &'s dyn Fn() -> bool) -> Self {
-        Self {
-            space,
-            letters,
-            masks: RefCell::default(),
-            tiles: RefCell::default(),
-            stop,
-            end: Cell::new(None),
-        }
+    pub fn new(space: Space, letters: &'s Letters, warnings: &'s AtomicU32, stop: &'s dyn Fn() -> bool) -> Self {
+        let drawn = Rc::<Drawn>::default();
+        let kept: Weak<Drawn> = Rc::downgrade(&drawn);
+        space.may_give_up(kept);
+        Self { space, letters, drawn, warnings, stop, end: Cell::new(None) }
     }
 
     /// Whether nothing more is to be drawn: `end` says why.
@@ -78,17 +92,17 @@ impl<'s> Shared<'s> {
         draw: impl FnOnce() -> Result<Option<Layer>, PageError>,
     ) -> Result<Option<Rc<Layer>>, PageError> {
         let key = tiling.cache_key();
-        if let Some(tile) = self.tiles.borrow().get(&key) {
+        if let Some(tile) = self.drawn.tiles.borrow().get(&key) {
             return Ok(tile.clone());
         }
         let tile = draw()?.map(Rc::new);
-        self.tiles.borrow_mut().insert(key, tile.clone());
+        self.drawn.tiles.borrow_mut().insert(key, tile.clone());
         Ok(tile)
     }
 
     fn mask(&self, mask: &SoftMask<'_>, area: Area) -> Result<Rc<Mask>, PageError> {
-        let key = mask.cache_key();
-        if let Some(mask) = self.masks.borrow().get(&key) {
+        let key = (mask.cache_key(), area);
+        if let Some(mask) = self.drawn.masks.borrow().get(&key) {
             return Ok(mask.clone());
         }
         let mut drawing = Drawing::within(area, self);
@@ -117,7 +131,7 @@ impl<'s> Shared<'s> {
             function.apply_to(&mut outside);
         }
         let mask = Rc::new(Mask { cover, outside: outside[0] });
-        self.masks.borrow_mut().insert(key, mask.clone());
+        self.drawn.masks.borrow_mut().insert(key, mask.clone());
         Ok(mask)
     }
 }
@@ -342,7 +356,7 @@ impl<'s> Drawing<'s> {
             let place = props.transform * glyph.transform();
             match &**glyph {
                 Glyph::Outline(outline) => {
-                    let shape = match self.shared.letters.letter(outline, place)? {
+                    let shape = match self.shared.letters.letter(outline, place) {
                         Some(shape) => shape,
                         None => {
                             let (limits, space) = (self.clip().area, &self.shared.space);
@@ -370,45 +384,49 @@ impl<'s> Drawing<'s> {
         if area.is_empty() {
             return Ok(());
         }
-        let stream = match image {
-            Image::Stencil(stencil) => stencil.stream(),
-            Image::Raster(raster) => raster.stream(),
-        };
-        if room_for(stream).is_err() {
-            self.shared.space.leave_out();
-            return Ok(());
-        }
         // Some kinds can be unpacked in a smaller size, which is faster.
         let (across, down) = scales(props.transform);
         let wanted = |scale: f64, pixels: u32| Float::ceil(scale * f64::from(pixels)).max(1.0) as u32;
-        let wanted = Some((wanted(across, image.width()), wanted(down, image.height())));
+        let wanted = (wanted(across, image.width()), wanted(down, image.height()));
         let mask = self.mask(props.soft_mask.as_ref())?;
-        let mut done = Ok(());
+        if room_for(image, wanted, &self.shared.space).is_err() {
+            self.shared.space.leave_out();
+            return Ok(());
+        }
+        let warnings = self.shared.warnings.load(Ordering::Relaxed);
+        let mut done = None;
         match image {
             Image::Stencil(stencil) => stencil.with_stencil(
                 |cover, paint| {
-                    done = self.stencil(&cover, props, area).and_then(|cover| {
+                    done = Some(self.stencil(&cover, props, area).and_then(|cover| {
                         let Some(ready) = self.ready(paint, area)? else { return Ok(()) };
                         let (source, strength) = match &ready {
                             Ready::Colour(colour) => (Source::Colour(*colour), 255),
                             Ready::Layer(layer, strength) => (Source::Layer(layer), *strength),
                         };
                         self.lay(area, |y| cover.row(y), source, strength, props.blend_mode, mask.as_deref())
-                    });
+                    }));
                 },
-                wanted,
+                Some(wanted),
             ),
             Image::Raster(raster) => raster.with_rgba(
                 |colours, alpha| {
-                    done = self.raster(&colours, alpha.as_ref(), props, area).and_then(|(layer, cover)| {
+                    done = Some(self.raster(&colours, alpha.as_ref(), props, area).and_then(|(layer, cover)| {
                         let source = Source::Layer(&layer);
                         self.lay(area, |y| cover.row(y), source, 255, props.blend_mode, mask.as_deref())
-                    });
+                    }));
                 },
-                wanted,
+                Some(wanted),
             ),
         }
-        done
+        done.unwrap_or_else(|| {
+            // There was nothing in it that could be shown. The interpreter does not say so each
+            // time, and it is to be counted once.
+            if self.shared.warnings.load(Ordering::Relaxed) == warnings {
+                self.shared.space.leave_out();
+            }
+            Ok(())
+        })
     }
 
     /// What a picture covers that is only a cover.

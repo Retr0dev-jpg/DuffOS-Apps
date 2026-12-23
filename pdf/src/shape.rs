@@ -20,13 +20,20 @@ const SHORTEST_DASHES: f64 = 0.1;
 /// of 4096 pixels, but a file can ask for them, and each takes memory.
 const MOST_DASHES: f64 = 50_000.0;
 
-/// A line along an outline of more parts than this is too much for a page: it takes about
-/// a kilobyte for each of them.
+/// A line along an outline of more parts than this is too much for a page.
 const MOST_STROKED: usize = 200_000;
+/// How many bytes `tiny-skia` takes for a line along an outline while it makes it, for each
+/// straight part, for one whose ends and corners are round, and for a curve; and before
+/// that for each part and for each dash. These are the most that was seen.
+const FOR_STRAIGHT: u64 = 130;
+const FOR_ROUND: u64 = 640;
+const FOR_CURVE: u64 = 2600;
+const FOR_PART: u64 = 80;
+const FOR_DASH: u64 = 130;
 
 /// A rectangle of whole pixels. It is empty when there is nothing between its
 /// sides.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct Area {
     pub left: i32,
     pub top: i32,
@@ -221,18 +228,30 @@ impl Cover {
         let middle = outline_box.center().to_vec2();
         let near = Affine::scale(scale) * Affine::translate(-middle);
         let back = place * Affine::translate(middle) * Affine::scale(1.0 / scale);
+        let is_too_much = || {
+            space.leave_out();
+            Ok(Self::whole(Area::NOTHING))
+        };
+        let is_curve = |element: &&PathEl| matches!(element, PathEl::QuadTo(..) | PathEl::CurveTo(..));
+        let (parts, curves) = (path.elements().len(), path.elements().iter().filter(is_curve).count());
+        // Curves are taken apart to find out how long they are.
+        if space.room(parts as u64 * FOR_PART + curves as u64 * FOR_CURVE).is_err() {
+            return is_too_much();
+        }
         let Some(mut path) = outline(path, near) else {
             return Ok(Self::whole(Area::NOTHING));
         };
-        if let Some(dashes) = dashes(line, scale, outline_box, path.len()) {
+        if let Some((dashes, count)) = dashes(line, scale, &path) {
+            if space.room((count as u64 + parts as u64) * FOR_DASH + curves as u64 * FOR_CURVE).is_err() {
+                return is_too_much();
+            }
             match path.dash(&dashes, 1.0) {
                 Some(dashed) => path = dashed,
                 None => return Ok(Self::whole(Area::NOTHING)),
             }
         }
-        if path.len() > MOST_STROKED {
-            space.leave_out();
-            return Ok(Self::whole(Area::NOTHING));
+        if path.len() > MOST_STROKED || space.room(needed_along(&path, line)).is_err() {
+            return is_too_much();
         }
         let line = skia::Stroke {
             width: width as f32,
@@ -450,12 +469,49 @@ fn outline(path: &BezPath, place: Affine) -> Option<skia::Path> {
     to.finish()
 }
 
-/// The dashes of a line in pixels, or nothing if it is drawn as if it had none.
-fn dashes(line: &StrokeProps, scale: f64, area: Rect, parts: usize) -> Option<skia::StrokeDash> {
+/// How many bytes a line along an outline takes while it is made.
+fn needed_along(path: &skia::Path, line: &StrokeProps) -> u64 {
+    let is_round = line.line_cap == Cap::Round || line.line_join == Join::Round;
+    let is_curve =
+        |segment: &skia::PathSegment| matches!(segment, skia::PathSegment::QuadTo(..) | skia::PathSegment::CubicTo(..));
+    let curves = path.segments().filter(is_curve).count() as u64;
+    let straight = path.len() as u64 - curves;
+    straight * if is_round { FOR_ROUND } else { FOR_STRAIGHT } + curves * FOR_CURVE
+}
+
+/// How long an outline is at the most: a curve is no longer than the way along the points
+/// it is made of.
+fn longest(path: &skia::Path) -> f64 {
+    let (mut first, mut last, mut sum) = (skia::Point::zero(), skia::Point::zero(), 0.0);
+    let mut go = |from: &mut skia::Point, to: skia::Point| {
+        sum += f64::from(from.distance(to));
+        *from = to;
+    };
+    for segment in path.segments() {
+        match segment {
+            skia::PathSegment::MoveTo(to) => (first, last) = (to, to),
+            skia::PathSegment::LineTo(to) => go(&mut last, to),
+            skia::PathSegment::QuadTo(by, to) => {
+                go(&mut last, by);
+                go(&mut last, to);
+            }
+            skia::PathSegment::CubicTo(by, and, to) => {
+                go(&mut last, by);
+                go(&mut last, and);
+                go(&mut last, to);
+            }
+            skia::PathSegment::Close => go(&mut last, first),
+        }
+    }
+    sum
+}
+
+/// The dashes of a line along an outline in pixels, and how many of them it has at the
+/// most. Nothing if it is drawn as if it had none.
+fn dashes(line: &StrokeProps, scale: f64, path: &skia::Path) -> Option<(skia::StrokeDash, f64)> {
     let period: f64 = line.dash_array.iter().map(|length| f64::from(length.abs())).sum::<f64>() * scale;
-    // The outline can go to and fro in its area as often as it has parts.
-    let longest = (area.width() + area.height()) * scale * parts as f64;
-    if !(period >= SHORTEST_DASHES && longest / period * line.dash_array.len() as f64 <= MOST_DASHES) {
+    let count = longest(path) / period * line.dash_array.len() as f64;
+    if !(period >= SHORTEST_DASHES && count <= MOST_DASHES) {
         return None;
     }
     let mut lengths: alloc::vec::Vec<f32> =
@@ -464,5 +520,5 @@ fn dashes(line: &StrokeProps, scale: f64, area: Rect, parts: usize) -> Option<sk
     if lengths.len() % 2 == 1 {
         lengths.extend_from_within(..);
     }
-    skia::StrokeDash::new(lengths, (f64::from(line.dash_offset) * scale) as f32)
+    Some((skia::StrokeDash::new(lengths, (f64::from(line.dash_offset) * scale) as f32)?, count))
 }
