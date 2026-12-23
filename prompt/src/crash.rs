@@ -30,6 +30,8 @@
 //! * `crash registers`: the kernel uses the vector registers itself in the
 //!   middle of a call, and this program looks whether its own numbers are still
 //!   in them,
+//! * `crash keys`: the desktop tells the tests how long it took, since the last time,
+//!   from a key, a click or a movement of the mouse to the screen,
 //! * `crash stress <seconds> <n>`: the kernel keeps all processors busy for so
 //!   long with what they can get into each other's way with, halts all but one `n`
 //!   times in between and starts them again; and this program says what memory is
@@ -135,6 +137,11 @@ pub fn command(line: &str, session: &mut Session) -> bool {
             Ok(false) => session.print("crash registers: THE KERNEL HAS CHANGED MY REGISTERS.\n"),
             Err(error) => refused(session, line, error),
         },
+        "crash keys" => {
+            if let Err(error) = test::tell_ways_to_the_screen() {
+                refused(session, line, error);
+            }
+        }
         // The seven that follow do not come back where they work.
         "crash" => {
             if let Err(error) = test::panic() {

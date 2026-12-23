@@ -1,0 +1,7 @@
+# Italian: Task Manager. Its window is still in English; these are the texts of
+# the menu of a program.
+
+"End task" = "Termina attività"
+"Low priority" = "Priorità bassa"
+"Normal priority" = "Priorità normale"
+"Switch to" = "Passa a"

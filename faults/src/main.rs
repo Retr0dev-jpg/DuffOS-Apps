@@ -5,7 +5,8 @@
 //! say in the log what it did, and to go on as if nothing had happened; or,
 //! where a system call is asked something impossible, to refuse. One mode does
 //! what a program may do, `vector`, and the system is expected to keep others
-//! out of its registers.
+//! out of its registers; and `work` does nothing but that, to show what the others
+//! take from it.
 //!
 //! ```text
 //! faults.app                 lists the modes
@@ -24,6 +25,7 @@
 
 extern crate alloc;
 
+mod level;
 mod notices;
 mod registers;
 
@@ -55,7 +57,7 @@ const KERNEL_LOW: usize = 0x10_0000;
 /// and returns the code to end with if it was a call that is refused.
 type Mode = fn() -> i32;
 
-const MODES: [(&str, &str, Mode); 23] = [
+const MODES: [(&str, &str, Mode); 26] = [
     ("read-kernel", "reads memory of the kernel", read_kernel),
     ("write-kernel", "writes to memory of the kernel", write_kernel),
     ("jump-kernel", "jumps to an address of the kernel", jump_kernel),
@@ -71,6 +73,9 @@ const MODES: [(&str, &str, Mode); 23] = [
     ("write-code", "writes over its own code", write_code),
     ("run-data", "jumps into its own data", run_data),
     ("loop", "never ends and never calls the system", endless),
+    ("loop-low", "the same, after saying that nobody waits for it", level::endless_in_the_background),
+    ("work", "computes the same each time, and says how long it took", level::work),
+    ("level", "asks to go before other programs", level::choose),
     ("memory", "asks for more memory than a program may have", memory),
     ("given-back", "reads memory that it has given back", given_back),
     ("bad-pointer", "hands a system call addresses that are not its own", bad_pointer),

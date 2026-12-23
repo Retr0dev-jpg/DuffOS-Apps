@@ -6,11 +6,13 @@
 //! and received since the system started. From here a program can be brought
 //! to the front, and it can be ended: it is told to end, and if it has not
 //! after a few seconds the system ends it; one that does not take what
-//! happens to its window any more is ended at once.
+//! happens to its window any more is ended at once. The menu of a program also
+//! says whether it has a low priority, and can change that: such a program only
+//! has the time of the processors that the others leave.
 //!
 //! The Task Manager is a program like the others. What it shows, the
-//! system tells it in one call ([`system::tasks`]), and the two things it
-//! does are calls as well; all three are for the programs of the system.
+//! system tells it in one call ([`system::tasks`]), and the three things it
+//! does are calls as well; all four are for the programs of the system.
 
 #![no_std]
 #![no_main]
@@ -32,7 +34,9 @@ use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Dialog, Look, Scrollbar, Touch};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
+use duffos_sdk::lang::tr;
 use duffos_sdk::net::{self, words};
+use duffos_sdk::process::Level;
 use duffos_sdk::system::{self, Activity, Task, Tasks};
 use duffos_sdk::{env, println, test_line, time};
 
@@ -88,6 +92,8 @@ const WHEEL_ROWS: isize = 3;
 /// The items of the menu of a row.
 const MENU_SWITCH: u16 = 1;
 const MENU_END: u16 = 2;
+const MENU_LOW: u16 = 3;
+const MENU_NORMAL: u16 = 4;
 
 /// What a task is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -162,6 +168,8 @@ struct Row {
     memory: u64,
     /// The program holds work that is not saved.
     unsaved: bool,
+    /// The program has only what the others leave.
+    low_priority: bool,
 }
 
 impl Row {
@@ -224,7 +232,7 @@ struct TaskManager {
     /// The first row that shows.
     top: usize,
     scroll: Scrollbar,
-    /// The window of the row a menu is open for.
+    /// The number of the program a menu is open for.
     menu_for: Option<u32>,
     /// What ran at the last look, and when that was.
     before: Tasks,
@@ -350,6 +358,7 @@ impl TaskManager {
                 share: self.share_of(task.slot),
                 memory: task.memory_bytes,
                 unsaved: task.unsaved,
+                low_priority: task.low_priority,
             })
             .collect();
         self.rows = rows;
@@ -636,13 +645,19 @@ impl TaskManager {
         if env::is_test() {
             // What stays the same from one look to the next: who is there,
             // and what is wrong with them, but not who has the processor.
-            let name = |row: &Row| match (row.window, row.state) {
-                (Some(window), State::NotResponding) => format!("{} (window {window}, not responding)", row.name),
-                (Some(window), State::Ending) => format!("{} (window {window}, ending)", row.name),
-                (Some(window), _) => format!("{} (window {window})", row.name),
-                (None, State::Ending) if row.program.is_some() => format!("{} (no window, ending)", row.name),
-                (None, _) if row.program.is_some() => format!("{} (no window)", row.name),
-                (None, _) => row.name.clone(),
+            let name = |row: &Row| {
+                let window = match row.window {
+                    Some(window) => format!("window {window}"),
+                    None if row.is_program() => String::from("no window"),
+                    None => return row.name.clone(),
+                };
+                let state = match row.state {
+                    State::NotResponding if row.window.is_some() => ", not responding",
+                    State::Ending => ", ending",
+                    _ => "",
+                };
+                let priority = if row.low_priority { ", low priority" } else { "" };
+                format!("{} ({window}{state}{priority})", row.name)
             };
             let names = |program: bool| -> String {
                 let names: Vec<String> =
@@ -696,22 +711,20 @@ impl TaskManager {
         if !self.can_end() {
             return;
         }
-        if let Some(window) = self.chosen().and_then(|row| row.window) {
-            self.end_window(window);
-        } else if let Some(program) = self.chosen().and_then(|row| row.program) {
-            // A program without a window has no work the system knows of,
-            // and it ends at once, whatever it is doing.
-            let _ = system::end_program(program);
-            self.look_again();
+        if let Some(program) = self.chosen().and_then(|row| row.program) {
+            self.end_program(program);
         }
     }
 
-    /// Ends the program of a window, after asking if work would be lost.
-    fn end_window(&mut self, window: u32) {
-        let Some(row) = self.rows.iter().find(|row| row.window == Some(window)) else {
-            return;
-        };
-        let Some(program) = row.program else {
+    /// The row of a program, if it still runs.
+    fn row_of(&self, program: u32) -> Option<&Row> {
+        self.rows.iter().find(|row| row.program == Some(program))
+    }
+
+    /// Ends a program, after asking if work would be lost. One without a window has none
+    /// that the system knows of.
+    fn end_program(&mut self, program: u32) {
+        let Some(row) = self.row_of(program) else {
             return;
         };
         if row.state == State::Ending {
@@ -737,8 +750,16 @@ impl TaskManager {
             }
         }
         // The system tells the program to end, and ends it if it has not a
-        // few seconds later; one that does not answer is ended at once.
+        // few seconds later; one that does not answer, or has no window, is
+        // ended at once.
         let _ = system::end_program(program);
+        self.look_again();
+    }
+
+    /// Says how urgent a program is from here on. It may have ended meanwhile; the list
+    /// says so then.
+    fn set_level(&mut self, program: u32, level: Level) {
+        let _ = system::set_program_level(program, level);
         self.look_again();
     }
 
@@ -833,16 +854,25 @@ impl TaskManager {
                 self.cursor = row;
                 self.stale = true;
                 // The tasks of the system have nothing to choose from.
-                if let Some(window) = self.rows[row].window {
-                    self.menu_for = Some(window);
+                if let Some(program) = self.rows[row].program {
+                    self.menu_for = Some(program);
+                    let low = self.rows[row].low_priority;
+                    // The one that holds has a tick.
+                    let priority = |id: u16, label: &str, holds: bool| {
+                        let item = MenuItem::new(id, label);
+                        if holds { item.icon(Icon::Check) } else { item }
+                    };
                     self.window.popup_menu(
                         x,
                         y,
                         vec![
-                            MenuItem::new(MENU_SWITCH, "Switch to").enabled(self.can_switch()),
-                            MenuItem::new(MENU_END, "End task")
+                            MenuItem::new(MENU_SWITCH, tr("Switch to")).enabled(self.can_switch()),
+                            MenuItem::new(MENU_END, tr("End task"))
                                 .shortcut("Delete")
                                 .enabled(self.can_end()),
+                            MenuItem::separator(),
+                            priority(MENU_LOW, tr("Low priority"), low),
+                            priority(MENU_NORMAL, tr("Normal priority"), !low),
                         ],
                     );
                 }
@@ -919,11 +949,19 @@ impl TaskManager {
             WindowEvent::DragOver { .. } | WindowEvent::DragLeave | WindowEvent::Drop { .. } | WindowEvent::DragEnd { .. } => {}
             WindowEvent::Menu(choice) => {
                 // The menu was for one program, whatever is chosen by now.
-                match (choice, self.menu_for.take()) {
-                    (Some(MENU_SWITCH), Some(window)) if window != self.window.id() => {
-                        let _ = system::raise_window(window);
+                let Some(program) = self.menu_for.take() else {
+                    return Flow::Go;
+                };
+                match choice {
+                    Some(MENU_SWITCH) => {
+                        let window = self.row_of(program).and_then(|row| row.window);
+                        if let Some(window) = window.filter(|window| *window != self.window.id()) {
+                            let _ = system::raise_window(window);
+                        }
                     }
-                    (Some(MENU_END), Some(window)) => self.end_window(window),
+                    Some(MENU_END) => self.end_program(program),
+                    Some(MENU_LOW) => self.set_level(program, Level::Background),
+                    Some(MENU_NORMAL) => self.set_level(program, Level::Normal),
                     _ => {}
                 }
             }
