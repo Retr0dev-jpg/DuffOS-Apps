@@ -19,7 +19,7 @@ const SQUARE: usize = 8;
 /// hundredths of a step out of 255; and how far in the worst square, in steps. That is a
 /// little more than it is. `colours`, `packed-pictures` and `reportlab-drawing` are far
 /// off because of the four inks, which are worked out in the simplest way.
-const PAGES: [(&str, u64, u64); 31] = [
+const PAGES: [(&str, u64, u64); 32] = [
     ("blend-modes", 227, 20),
     ("blend-modes-in-groups", 68, 7),
     ("chrome-article", 360, 28),
@@ -29,6 +29,7 @@ const PAGES: [(&str, u64, u64); 31] = [
     ("colours", 941, 118),
     ("downwards", 190, 14),
     ("drawn-letters", 178, 23),
+    ("fonts-inside", 64, 13),
     ("gradients", 296, 37),
     ("gradients-as-paint", 89, 50),
     ("groups", 33, 11),

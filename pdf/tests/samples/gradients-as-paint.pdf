@@ -18,11 +18,13 @@ endobj
 << /PatternType 2 /Matrix [0.7 0.7 -0.7 0.7 144 0] /Shading << /ShadingType 3 /ColorSpace /DeviceRGB /Coords [60 60 0 60 60 70] /Background [1 0.9 0.8] /Function << /FunctionType 3 /Domain [0 1] /Bounds [0.3 0.6] /Encode [0 1 0 1 0 1] /Functions [<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [1 1 0] /N 1 >> << /FunctionType 2 /Domain [0 1] /C0 [1 1 0] /C1 [0 0.6 0.3] /N 1 >> << /FunctionType 2 /Domain [0 1] /C0 [0 0.6 0.3] /C1 [0 0.2 1] /N 1 >>] >> >> >>
 endobj
 7 0 obj
-<< /Filter /FlateDecode  /Length 178 >>
+<<  /Length 298 >>
 stream
-xÚmN»Â0Ûù
-°$*#T00 Pò(mA(mEÚŠßçZXHä³uò¯}_†®›tnÀ¶¾mnè\ƒ;@sØ
-’ClyŞúvİö½a|ã ÉO/±â"*EÈhi©?ÚÁüØ!4e‘¢c9F„Õ×ö_*ğø‰…NNW§NM:²Oá!¨fQL;*\ş½Wk©ÒP%›77C„
+/Pattern cs /Pattern CS /Along scn BT /F 60 Tf 20 220 Td (Colours) Tj ET
+        /Along SCN 12 w 1 J 30 190 m 130 150 180 230 260 180 c S
+        /Turned scn 20 20 120 120 re f
+        q 0.5 0 0 0.5 160 20 cm 0 0 m 200 0 l 200 200 l 100 80 l 0 200 l h f Q
+        /Along SCN 4 w 165 25 100 100 re S
 endstream
 endobj
 xref
@@ -38,5 +40,5 @@ xref
 trailer
 << /Size 8 /Root 1 0 R >>
 startxref
-1521
+1620
 %%EOF

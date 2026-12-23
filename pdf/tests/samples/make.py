@@ -38,7 +38,8 @@ class Paper:
 
     def stream(self, entries, data, packed=True):
         data = data.encode('latin-1') if isinstance(data, str) else data
-        if packed:
+        # What is small stays readable: `damage.rs` changes what is in it.
+        if packed and len(data) > 4096:
             data, entries = zlib.compress(data, 9), '/Filter /FlateDecode ' + entries
         head = f'<< {entries} /Length {len(data)} >>\nstream\n'.encode('latin-1')
         return self.object(head + data + b'\nendstream')
@@ -605,6 +606,88 @@ def downwards():
     content = f'''BT /PlainH 24 Tf 20 255 Td {text} Tj /PlainV 20 Tf 20 -20 Td {text} Tj /CloseV 20 Tf 40 0 Td {text} Tj
         /OtherV 14 Tf 40 0 Td {text} Tj 2 Tc 40 0 Td 20 Tw {text} Tj 0.7 0.7 -0.7 0.7 230 200 Tm 0 Tc {text} Tj ET'''
     return paper.finish(content, '/Font << ' + ' '.join(f'/{name} {font}' for name, font in kinds.items()) + ' >>')
+
+
+def secret(data, key):
+    """How a Type 1 font hides what is in it, from everybody who has not read how."""
+    out = bytearray()
+    for byte in data:
+        out.append(byte ^ key >> 8)
+        key = (out[-1] + key) * 52845 + 22719 & 0xFFFF
+    return bytes(out)
+
+
+def charstring(text):
+    """The steps of a letter of a Type 1 font: numbers and the names of what to do with them."""
+    steps = {'hstem': [1], 'vstem': [3], 'vmoveto': [4], 'rlineto': [5], 'hlineto': [6], 'vlineto': [7], 'rrcurveto': [8], 'closepath': [9], 'callsubr': [10],
+             'return': [11], 'hsbw': [13], 'endchar': [14], 'rmoveto': [21], 'hmoveto': [22], 'vhcurveto': [30], 'hvcurveto': [31], 'seac': [12, 6], 'div': [12, 12]}
+    out = bytearray()
+    for word in text.split():
+        if word in steps:
+            out += bytes(steps[word])
+        elif -107 <= int(word) <= 107:
+            out.append(int(word) + 139)
+        elif 108 <= abs(int(word)) <= 1131:
+            high, low = divmod(abs(int(word)) - 108, 256)
+            out += bytes([high + (247 if int(word) > 0 else 251), low])
+        else:
+            out += b'\xff' + int(word).to_bytes(4, 'big', signed=True)
+    return secret(bytes(4) + bytes(out), 4330)
+
+
+def type_1():
+    """A Type 1 font of a few letters, and how long its three parts are."""
+    letters = {
+        '.notdef': '0 500 hsbw endchar',
+        # Two legs and a bar with a hole; a bowl out of curves; a part that is used twice.
+        'a': '50 700 hsbw 0 20 hstem 0 100 vstem 600 vlineto 500 hlineto -600 vlineto -100 hlineto 250 vlineto -300 hlineto -250 vlineto closepath '
+             '100 350 rmoveto 300 hlineto 150 vlineto -300 hlineto closepath endchar',
+        'e': '50 600 hsbw 250 vmoveto 140 110 110 140 vhcurveto 138 0 112 -112 0 -138 rrcurveto -400 hlineto 0 -90 70 -60 80 0 rrcurveto '
+             '200 hlineto -100 vlineto -250 hlineto -140 0 -110 110 0 240 rrcurveto closepath endchar',
+        'i': '50 200 hsbw 0 callsubr 0 550 rmoveto 0 callsubr endchar',
+        'acute': '100 400 hsbw 650 vmoveto 150 150 rlineto 100 hlineto -150 -150 rlineto closepath endchar',
+        'eacute': '50 600 hsbw 100 150 0 101 194 seac',
+        'half': '1000 2 div 1000 hsbw 2000 4 div hlineto 300 vlineto -500 hlineto closepath endchar',
+    }
+    encoding = {97: 'a', 101: 'e', 105: 'i', 104: 'half', 233: 'eacute', 194: 'acute'}
+    clear = ('%!PS-AdobeFont-1.0: ByHand 001.000\n11 dict begin\n/FontName /ByHand def\n/PaintType 0 def\n/FontType 1 def\n'
+             '/FontMatrix [0.001 0 0 0.001 0 0] readonly def\n/Encoding 256 array\n0 1 255 {1 index exch /.notdef put} for\n'
+             + ''.join(f'dup {code} /{name} put\n' for code, name in encoding.items())
+             + 'readonly def\n/FontBBox {0 0 1000 1000} readonly def\ncurrentdict end\ncurrentfile eexec\n').encode()
+    part = charstring('100 hlineto 150 vlineto -100 hlineto closepath return')
+    hidden = (b'dup /Private 8 dict dup begin\n/RD {string currentfile exch readstring pop} executeonly def\n/ND {noaccess def} executeonly def\n'
+              b'/NP {noaccess put} executeonly def\n/BlueValues [] def\n/MinFeature {16 16} def\n/password 5839 def\n/lenIV 4 def\n'
+              b'/Subrs 1 array\ndup 0 %d RD %s NP\nND\n2 index /CharStrings %d dict dup begin\n' % (len(part), part, len(letters)))
+    for name, text in letters.items():
+        steps = charstring(text)
+        hidden += b'/%s %d RD %s ND\n' % (name.encode(), len(steps), steps)
+    hidden += b'end\nend\nreadonly put\nnoaccess put\ndup /FontName get exch definefont pop\nmark currentfile closefile\n'
+    hidden = secret(b'hide' + hidden, 55665)
+    end = b'0' * 512 + b'\ncleartomark\n'
+    return clear + hidden + end, (len(clear), len(hidden), len(end))
+
+
+@document
+def fonts_inside():
+    paper = Paper()
+    program, lengths = type_1()
+    first = paper.stream('/Length1 %d /Length2 %d /Length3 %d' % lengths, program)
+    # One of the fonts that are part of the PDF Viewer is as good as any other one here.
+    with open(os.path.join(here, '../../font/assets/FoxitSerif.pfb'), 'rb') as file:
+        second = paper.stream('/Subtype /Type1C', file.read())
+    about = '/Type /FontDescriptor /FontBBox [0 -300 1000 1000] /ItalicAngle 0 /Ascent 900 /Descent -200 /CapHeight 700 /StemV 80'
+    fonts = {
+        'One': f'/Subtype /Type1 /BaseFont /ByHand /FirstChar 97 /LastChar 105 /Widths [700 0 0 0 600 0 0 1000 200] '
+               f'/FontDescriptor {paper.object(f"<< {about} /FontName /ByHand /Flags 4 /FontFile {first} >>")}',
+        'Named': f'/Subtype /Type1 /BaseFont /ByHand /FirstChar 65 /LastChar 67 /Widths [700 600 600] /Encoding << /Differences [65 /a /e /eacute] >> '
+                 f'/FontDescriptor {paper.object(f"<< {about} /FontName /ByHand /Flags 32 /FontFile {first} >>")}',
+        'Two': f'/Subtype /Type1 /BaseFont /Serif /FirstChar 32 /LastChar 32 /Widths [250] /Encoding /WinAnsiEncoding '
+               f'/FontDescriptor {paper.object(f"<< {about} /FontName /Serif /Flags 32 /MissingWidth 520 /FontFile3 {second} >>")}',
+    }
+    names = ' '.join(f'/{name} ' + paper.object(f'<< /Type /Font {font} >>') for name, font in fonts.items())
+    content = '''BT /One 60 Tf 20 220 Td (aeih\\351) Tj /Named 40 Tf 0 -60 Td (ABC) Tj 2 Tr (AB) Tj 0 Tr /Two 30 Tf 0 -60 Td (Type 1C, 520) Tj
+        /Two 12 Tf 0 -30 Td (The quick brown fox) Tj /One 9 Tf 0 -20 Td (aeihaeihaeih) Tj ET'''
+    return paper.finish(content, f'/Font << {names} >>')
 
 
 def locked_with(way):

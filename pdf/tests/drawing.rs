@@ -177,6 +177,21 @@ fn a_group_is_laid_down_as_one() {
     assert_eq!(found(&sheet, 0xFF7F_7FFF).0, 12);
 }
 
+#[test]
+fn a_soft_mask_is_as_strong_as_it_is_bright() {
+    // With and without the colours its brightness is meant in, which should be said.
+    for colours in ["/CS /DeviceGray", ""] {
+        let states = "/Resources << /ExtGState << /Masked << /SMask << /S /Luminosity /G 4 0 R >> >> /Not << /SMask /None >> >> >>";
+        let mut paper = Paper::new(6.0, 6.0, states);
+        paper.stream(
+            &format!("/Type /XObject /Subtype /Form /BBox [0 0 6 6] /Group << /S /Transparency {colours} >>"),
+            "1 g 0 0 2 6 re f 0.5 g 2 0 2 6 re f",
+        );
+        let sheet = drawn(paper.finish("/Masked gs 1 0 0 rg 0 0 6 6 re f /Not gs 0 0 1 rg 5 0 1 1 re f"));
+        assert_eq!(row(&sheet, 5), [RED, RED, 0xFFFF_7F7F, 0xFFFF_7F7F, WHITE, BLUE], "{colours}");
+    }
+}
+
 /// A picture of two by two pixels, red and green above blue and black.
 fn picture(paper: &mut Paper, entries: &str) {
     paper.stream(

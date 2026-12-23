@@ -15,10 +15,25 @@ endobj
 << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 0 60] /Function << /FunctionType 2 /Domain [0 1] /C0 [0.1 0.1 0.3] /C1 [1 0.8 0.7] /N 1 >> >>
 endobj
 6 0 obj
-<< /Filter /FlateDecode  /Length 242 >>
+<<  /Length 1404 >>
 stream
-xÚ•ÔÁjÃ0àûBoĞ8¤]Î[Fwè6¶v6‰’š9v«Øc}ûÙíEXâCü_AA‘U@©jè¦å}XŠ>ÁÁî{˜Ï°{õ4iãœ»SUKıu	o¹íıîú¯Ş×¼úm0{“¸ª:ğpÛ¢“°¥ªxöíÉjÙ¸éÚël£éK6m
-—UOf<›³eİGo=5¾Qšï6ú!’&\—ëî³¦~‰C˜1ç¶~b7‡ÌÁ$t8cN~úélœ—Fœèõˆ#J˜["é 5¯pµaÍÄËË §8çg6|¿Ü%[£
+q 1 0 0 1 10 218 cm 0 0 60 60 re W n /Red sh /Normal gs 10 10 40 40 re W n /Grey sh Q
+q 1 0 0 1 78 218 cm 0 0 60 60 re W n /Red sh /Multiply gs 10 10 40 40 re W n /Grey sh Q
+q 1 0 0 1 146 218 cm 0 0 60 60 re W n /Red sh /Screen gs 10 10 40 40 re W n /Grey sh Q
+q 1 0 0 1 214 218 cm 0 0 60 60 re W n /Red sh /Overlay gs 10 10 40 40 re W n /Grey sh Q
+q 1 0 0 1 10 150 cm 0 0 60 60 re W n /Red sh /Darken gs 10 10 40 40 re W n /Grey sh Q
+q 1 0 0 1 78 150 cm 0 0 60 60 re W n /Red sh /Lighten gs 10 10 40 40 re W n /Grey sh Q
+q 1 0 0 1 146 150 cm 0 0 60 60 re W n /Red sh /ColorDodge gs 10 10 40 40 re W n /Grey sh Q
+q 1 0 0 1 214 150 cm 0 0 60 60 re W n /Red sh /ColorBurn gs 10 10 40 40 re W n /Grey sh Q
+q 1 0 0 1 10 82 cm 0 0 60 60 re W n /Red sh /HardLight gs 10 10 40 40 re W n /Grey sh Q
+q 1 0 0 1 78 82 cm 0 0 60 60 re W n /Red sh /SoftLight gs 10 10 40 40 re W n /Grey sh Q
+q 1 0 0 1 146 82 cm 0 0 60 60 re W n /Red sh /Difference gs 10 10 40 40 re W n /Grey sh Q
+q 1 0 0 1 214 82 cm 0 0 60 60 re W n /Red sh /Exclusion gs 10 10 40 40 re W n /Grey sh Q
+q 1 0 0 1 10 14 cm 0 0 60 60 re W n /Red sh /Hue gs 10 10 40 40 re W n /Grey sh Q
+q 1 0 0 1 78 14 cm 0 0 60 60 re W n /Red sh /Saturation gs 10 10 40 40 re W n /Grey sh Q
+q 1 0 0 1 146 14 cm 0 0 60 60 re W n /Red sh /Color gs 10 10 40 40 re W n /Grey sh Q
+q 1 0 0 1 214 14 cm 0 0 60 60 re W n /Red sh /Luminosity gs 10 10 40 40 re W n /Grey sh Q
+
 endstream
 endobj
 xref
@@ -33,5 +48,5 @@ xref
 trailer
 << /Size 7 /Root 1 0 R >>
 startxref
-1608
+2750
 %%EOF
