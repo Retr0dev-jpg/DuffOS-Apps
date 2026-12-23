@@ -1,0 +1,6 @@
+# Italian: Clock. Its window is still in English; these are the texts of its
+# notifications.
+
+"Alarm {time}" = "Sveglia {time}"
+"The timer is over" = "Il timer è scaduto"
+"It was set to {time}." = "Era impostato su {time}."

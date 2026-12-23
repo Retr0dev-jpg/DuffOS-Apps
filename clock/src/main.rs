@@ -15,9 +15,13 @@
 //!   the time of each lap and the total, the fastest and the slowest marked.
 //!
 //! DuffOS has no sound. An alarm, or a timer that is over, rings by bringing
-//! the window to the front with a panel that blinks, until it is answered.
-//! Alarms ring while Clock runs, also while its window is put away; the line
-//! at the bottom says when the next one rings.
+//! the window to the front with a panel that blinks, until it is answered, and
+//! by a notification: that is still in the list above the clock of the taskbar
+//! when the window was closed over it. Alarms ring while Clock runs, also while
+//! its window is put away; the line at the bottom says when the next one rings.
+//!
+//! Started with the name of a page (`clock.app Timer`), Clock opens on it. That
+//! is what a click on such a notification does.
 //!
 //! What Clock keeps is in its own branch of the registry, `apps/clock/`:
 //! `hours` (12 or 24), `seconds` and `dial` (yes or no), and `alarms`, a
@@ -48,6 +52,8 @@ use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Edited, Look, TextField, Touch};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
+use duffos_sdk::lang::{tf, tr};
+use duffos_sdk::notify::{self, Notification};
 use duffos_sdk::registry::{self, Value};
 use duffos_sdk::time::{self, DateTime};
 use duffos_sdk::{env, println, test_line};
@@ -82,6 +88,8 @@ const FAST_MS: u64 = 40;
 /// The panel of something that rings changes its look this often.
 const BLINK_MS: u64 = 500;
 const MAX_ALARMS: usize = 6;
+/// What an alarm is called that was given no name.
+const NO_NAME: &str = "Alarm";
 /// The most laps the stopwatch keeps.
 const MAX_LAPS: usize = 999;
 /// The longest name of an alarm, in characters.
@@ -436,7 +444,7 @@ impl Alarm {
 
     fn label(&self) -> &str {
         if self.name.is_empty() {
-            "Alarm"
+            NO_NAME
         } else {
             &self.name
         }
@@ -581,6 +589,30 @@ impl Ring {
             Ring::Timer => String::from("the timer is over"),
         }
     }
+
+    /// What the notification says: what rings, and its name. `set` is what the
+    /// timer was set to.
+    fn told(&self, set: u64) -> (String, String) {
+        match self {
+            // An alarm nobody has given a name is called that in the title.
+            Ring::Alarm { time, name, .. } if name == NO_NAME => {
+                (tf!("Alarm {time}", time = time), String::new())
+            }
+            Ring::Alarm { time, name, .. } => (tf!("Alarm {time}", time = time), name.clone()),
+            Ring::Timer => (
+                String::from(tr("The timer is over")),
+                tf!("It was set to {time}.", time = timer_text(set)),
+            ),
+        }
+    }
+
+    /// The page it belongs to.
+    fn page(&self) -> Page {
+        match self {
+            Ring::Alarm { .. } => Page::Alarms,
+            Ring::Timer => Page::Timer,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -594,6 +626,11 @@ enum Page {
 const PAGES: [Page; 4] = [Page::Clock, Page::Alarms, Page::Timer, Page::Stopwatch];
 
 impl Page {
+    /// The page that is called this, in small letters or large ones.
+    fn named(name: &str) -> Option<Page> {
+        PAGES.into_iter().find(|page| page.title().eq_ignore_ascii_case(name))
+    }
+
     fn title(self) -> &'static str {
         match self {
             Page::Clock => "Clock",
@@ -724,6 +761,8 @@ struct App {
     watch: Stopwatch,
     /// What rings, the first one shown.
     rings: Vec<Ring>,
+    /// The number of the notification about each of them, if there is one.
+    notices: Vec<Option<u32>>,
     /// What "Snooze" put off, and when it rings again.
     snoozed: Vec<(u64, Ring)>,
     /// The minute the alarms were last held against.
@@ -741,7 +780,7 @@ impl App {
         let (width, height) = window.size();
         let pictures =
             PAGES.map(|page| Icon::from_description(page.drawing()).unwrap_or(Icon::Program));
-        let name = TextField::new("Alarm");
+        let name = TextField::new(NO_NAME);
         Self {
             window,
             size: (width as i32, height as i32),
@@ -769,6 +808,7 @@ impl App {
                 laps: Vec::new(),
             },
             rings: Vec::new(),
+            notices: Vec::new(),
             snoozed: Vec::new(),
             last_minute: None,
             moment: String::new(),
@@ -883,10 +923,27 @@ impl App {
             "rings: {}; the window comes to the front",
             ring.words()
         );
+        self.notices.push(self.tell(&ring));
         self.rings.push(ring);
         self.window.raise();
         self.focus = Focus::On(Ctl::RingStop);
         self.stale = true;
+    }
+
+    /// Tells the user in the corner of the screen that something rings. If the
+    /// system does not take that, the window still says it.
+    fn tell(&self, ring: &Ring) -> Option<u32> {
+        let (title, text) = ring.told(self.timer.set);
+        let told = notify::show(&Notification {
+            title: &title,
+            text: &text,
+            argument: Some(ring.page().title()),
+            ..Notification::default()
+        });
+        if let Err(error) = told {
+            test_line!("clock", "no notification: {}", error.message());
+        }
+        told.ok()
     }
 
     // --- Keeping ------------------------------------------------------------
@@ -1034,6 +1091,11 @@ impl App {
             return;
         }
         let ring = self.rings.remove(0);
+        // Answered here: the notification has nothing to say any more. The user
+        // may have thrown it away before.
+        if let Some(number) = self.notices.remove(0) {
+            let _ = notify::withdraw(number);
+        }
         match (&ring, later) {
             (Ring::Alarm { snooze, .. }, true) => {
                 test_line!("clock", "snoozed {} for {snooze} min", ring.words());
@@ -2400,6 +2462,12 @@ impl App {
                 self.focused = focused;
                 self.stale = true;
             }
+            WindowEvent::Again => {
+                if let Some(page) = self.window.asked().as_deref().and_then(Page::named) {
+                    test_line!("clock", "is asked for the page {}", page.title());
+                    self.go_to_page(page);
+                }
+            }
             WindowEvent::Key(key) if key.pressed => return self.key(key),
             WindowEvent::MouseDown {
                 x,
@@ -2441,6 +2509,9 @@ fn main() -> i32 {
         return 1;
     };
     let mut app = App::new(window);
+    if let Some(page) = env::arguments().next().and_then(Page::named) {
+        app.page = page;
+    }
     test_line!(
         "clock",
         "Clock {VERSION} shows hours{}, and counts {} of them",
