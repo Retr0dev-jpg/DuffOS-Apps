@@ -1066,6 +1066,7 @@ dependencies = [
 name = "prompt"
 version = "0.6.0"
 dependencies = [
+ "duffos-fs",
  "duffos-registry",
  "duffos-sdk",
  "duffos-shell",

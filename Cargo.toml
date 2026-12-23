@@ -30,6 +30,9 @@ duffos-sdk = { path = "../DuffOS/sdk" }
 duffos-shell = { path = "../DuffOS/crates/shell" }
 duffos-explorer = { path = "../DuffOS/crates/explorer" }
 duffos-registry = { path = "../DuffOS/crates/registry" }
+# Disks, partition tables and file systems, for the programs that work below
+# the files.
+duffos-fs = { path = "../DuffOS/crates/fs" }
 # What a shortcut is, and where the icons of the desktop stand.
 duffos-desk = { path = "../DuffOS/crates/desk" }
 # What the programs that show files have in common: a library of this

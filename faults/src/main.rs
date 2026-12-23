@@ -57,7 +57,7 @@ const KERNEL_LOW: usize = 0x10_0000;
 /// and returns the code to end with if it was a call that is refused.
 type Mode = fn() -> i32;
 
-const MODES: [(&str, &str, Mode); 25] = [
+const MODES: [(&str, &str, Mode); 26] = [
     ("read-kernel", "reads memory of the kernel", read_kernel),
     ("write-kernel", "writes to memory of the kernel", write_kernel),
     ("jump-kernel", "jumps to an address of the kernel", jump_kernel),
@@ -79,6 +79,7 @@ const MODES: [(&str, &str, Mode); 25] = [
     ("given-back", "reads memory that it has given back", given_back),
     ("bad-pointer", "hands a system call addresses that are not its own", bad_pointer),
     ("bad-call", "makes a system call that does not exist", bad_call),
+    ("disks", "uses the disks past the file system", raw_disks),
     ("registry", "changes keys of the registry that are not its own", registry_keys),
     ("replace", "puts files in the place of others, its own and the system's", replace),
     ("notify", "tells the user more at once than a program may", notices::tell_too_much),
@@ -264,11 +265,11 @@ fn given_back() -> i32 {
     3
 }
 
-/// Makes a system call with an address that is not this program's, and
-/// says what came of it. Returns whether the system refused as expected.
+/// Makes a system call that the system refuses, and says what came of it.
+/// Returns whether it refused as expected.
 fn refused(what: &str, number: u64, arguments: [u64; 6], expected: Error) -> bool {
-    // SAFETY: every address handed over here is one the kernel refuses;
-    // none is memory of this program.
+    // SAFETY: every address handed over here is one the kernel refuses, or is of
+    // bytes that nobody else uses meanwhile.
     let answer = unsafe { sys::ask(number, arguments) };
     match answer {
         Err(error) => println!("faults: {what}: refused ({})", error.message()),
@@ -362,6 +363,29 @@ fn bad_call() -> i32 {
     for number in [9, 15, 47, 4096, u64::from(u32::MAX), 1 << 32 | call::YIELD, u64::MAX] {
         all &= refused(&format!("system call {number}"), number, [0; 6], Error::BadCall);
     }
+    println!("faults: {}", if all { "every one was refused, and I am still here." } else { "NOT EVERY ONE WAS REFUSED AS EXPECTED." });
+    if all { 0 } else { 3 }
+}
+
+/// Only programs of the system may use disks as such, and this is none.
+fn raw_disks() -> i32 {
+    use duffos_sdk::abi::call;
+    let mut buffer = vec![0u8; 4096];
+    let (at, len) = sys::span_mut(&mut buffer);
+    let mut all = true;
+    for (what, number, arguments) in [
+        ("the list of disks", call::DISK_LIST, [at, len, 0, 0]),
+        ("the first sector of a disk", call::DISK_READ, [0, 0, at, 512]),
+        ("a part of a disk to write to", call::DISK_CLAIM, [0, 2048, 8, 0]),
+        ("writing to a disk", call::DISK_WRITE, [1, 2048, at, 512]),
+        ("flushing a disk", call::DISK_FLUSH, [1, 0, 0, 0]),
+        ("giving a part of a disk back", call::DISK_RELEASE, [1, 0, 0, 0]),
+        ("where the system was started from", call::BOOT_INFO, [at, len, 0, 0]),
+    ] {
+        let [a, b, c, d] = arguments;
+        all &= refused(what, number, [a, b, c, d, 0, 0], Error::NotAllowed);
+    }
+    all &= buffer.iter().all(|&byte| byte == 0);
     println!("faults: {}", if all { "every one was refused, and I am still here." } else { "NOT EVERY ONE WAS REFUSED AS EXPECTED." });
     if all { 0 } else { 3 }
 }

@@ -12,6 +12,8 @@ duffos-sdk = { workspace = true, features = ["gui"] }
 duffos-shell = { workspace = true }
 # The words of the registry for a key or a value it does not take.
 duffos-registry = { workspace = true }
+# What the test commands for disks look at.
+duffos-fs = { workspace = true }
 
 # A program runs inside DuffOS only: there is nothing in it that the test
 # runner of the build machine could start.

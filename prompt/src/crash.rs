@@ -23,6 +23,8 @@
 //!   panic that comes next,
 //! * `crash firmware`, and more words behind it: uses the variables of the firmware,
 //!   and makes it do what it must not (`firmware.rs`),
+//! * `crash disks`, and more words behind it: uses the disks past the file system, and
+//!   asks for what nobody gets (`disks.rs`),
 //! * `crash hang`: asks for a shutdown and never reacts again,
 //! * `crash stall`: never reacts again, and that is all,
 //! * `crash program`: this program writes to memory that is not there,
@@ -65,7 +67,7 @@ use duffos_sdk::system::{self, test};
 use duffos_sdk::{Error, env, mem, time};
 use duffos_shell::Env;
 
-use crate::{PROGRAM_WAIT_MS, Session, firmware};
+use crate::{PROGRAM_WAIT_MS, Session, disks, firmware};
 
 /// How long one run of `crash programs` may take, in milliseconds.
 const RUN_MS: u64 = 30_000;
@@ -107,6 +109,10 @@ pub fn command(line: &str, session: &mut Session) -> bool {
     }
     if let Some(words) = line.strip_prefix("crash firmware") {
         firmware::command(words, session);
+        return true;
+    }
+    if let Some(words) = line.strip_prefix("crash disks") {
+        disks::command(words, session);
         return true;
     }
     if let Some(rest) = line.strip_prefix("crash programs ") {
