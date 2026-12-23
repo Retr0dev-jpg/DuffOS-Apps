@@ -416,7 +416,6 @@ impl Alarm {
         format!("{:02}:{:02}", self.hour, self.minute)
     }
 
-
     /// The alarm as an item of the list in the registry:
     /// `07:00 1111100 5 on Work`.
     fn item(&self) -> String {
@@ -523,13 +522,6 @@ fn days_words(days: &[bool; 7], tr: Say, locale: &Locale) -> String {
 fn day_letter(day: usize) -> String {
     let first = locale().short_day_name(day).chars().next();
     first.map(|letter| letter.to_uppercase().collect()).unwrap_or_default()
-}
-
-/// The field for the name of an alarm, with this name in it.
-fn name_field(name: &str) -> TextField {
-    let mut field = TextField::new(tr(NO_NAME));
-    field.set_text(name);
-    field
 }
 
 fn read_alarms() -> Vec<Alarm> {
@@ -778,7 +770,7 @@ impl App {
             dial: registry::read_yes_no(DIAL_KEY) == Some(true),
             alarms: read_alarms(),
             draft: None,
-            name: name_field(""),
+            name: TextField::new(tr(NO_NAME)),
             refusal: "",
             timer: Timer {
                 set: 5 * 60_000,
@@ -976,7 +968,7 @@ impl App {
         let draft = match index.and_then(|index| self.alarms.get(index).map(|alarm| (index, alarm)))
         {
             Some((index, alarm)) => {
-                self.name = name_field(&alarm.name);
+                self.name.set_text(&alarm.name);
                 Draft {
                     index: Some(index),
                     hour: alarm.hour,
@@ -991,7 +983,7 @@ impl App {
                     let next = (u16::from(now.hour) * 60 + u16::from(now.minute) + 1) % 1440;
                     ((next / 60) as u8, (next % 60) as u8)
                 });
-                self.name = name_field("");
+                self.name.set_text("");
                 Draft {
                     index: None,
                     hour,
@@ -2450,14 +2442,11 @@ impl App {
             WindowEvent::Close | WindowEvent::CloseRequest => return Flow::End,
             WindowEvent::Resized => {
                 let (width, height) = self.window.size();
-                let size = (width as i32, height as i32);
-                if size == self.size {
-                    // Things are to look otherwise, or to say something in
-                    // another language: what the field says while it is empty
-                    // was given to it when it was made.
-                    self.name = name_field(&self.name.text());
-                }
-                self.size = size;
+                self.size = (width as i32, height as i32);
+                // Also when things are to look otherwise, or to say something
+                // in another language: what the field says while it is empty
+                // was given to it in the one before.
+                self.name.set_hint(tr(NO_NAME));
                 self.stale = true;
             }
             WindowEvent::Focus(focused) => {

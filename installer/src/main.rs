@@ -48,6 +48,7 @@ use core::cmp::Ordering;
 
 use duffos_desk::shortcut::{self, Shortcut};
 use duffos_desk::standard;
+use duffos_sdk::appearance::{Language, look};
 use duffos_sdk::gui::canvas::{Canvas, Rect};
 use duffos_sdk::gui::font::{self, CELL_H, CELL_W};
 use duffos_sdk::gui::icons::{self, Icon};
@@ -147,6 +148,8 @@ struct View {
     heading: Words,
     /// What the package says about its program, or what packages are.
     about: String,
+    /// The language that is in.
+    language: Language,
     /// What is known of the package, each with its name in front.
     facts: Vec<(&'static str, Words)>,
     /// What the window says below the facts: what belongs to the question,
@@ -375,7 +378,7 @@ impl View {
                 // Also when things are to look otherwise, or to say something
                 // in another language.
                 WindowEvent::Resized => {
-                    self.read_about();
+                    self.follow_language();
                     true
                 }
                 WindowEvent::Key(key) if key.pressed => match self.key(key) {
@@ -528,9 +531,19 @@ impl View {
         ];
     }
 
+    /// Says what the package is for in the language in use, if that is another
+    /// one now. The package is read again only then: another size of the window
+    /// asks nothing of the disk, and the file may be gone by now.
+    fn follow_language(&mut self) {
+        if self.language != look().language {
+            self.read_about();
+        }
+    }
+
     /// Reads what the package says about its program, or else says what a
     /// package is.
     fn read_about(&mut self) {
+        self.language = look().language;
         self.about = match (&self.package, &self.file) {
             (Some(package), _) => packages::about_program(&package.file, &package.head),
             // One that cannot be installed: the heading says so of its file.
@@ -603,6 +616,7 @@ fn main() -> i32 {
         package: None,
         heading: text(t!("Install a program")),
         about: String::new(),
+        language: Language::ENGLISH,
         facts: Vec::new(),
         message: None,
         warning: false,
@@ -650,10 +664,17 @@ fn main() -> i32 {
     let argument = env::arguments().next().filter(|file| !file.is_empty()).map(String::from);
     let file = match argument {
         Some(file) => file,
-        None => match pick_file(&view.window, &mut |canvas| view.paint(canvas), false, FIRST_FOLDER, "") {
-            Some(file) => file,
-            None => return 0,
-        },
+        None => {
+            let window = view.window.clone();
+            let mut behind = |canvas: &mut Canvas<'_>| {
+                view.follow_language();
+                view.paint(canvas);
+            };
+            match pick_file(&window, &mut behind, false, FIRST_FOLDER, "") {
+                Some(file) => file,
+                None => return 0,
+            }
+        }
     };
     let name = String::from(name_of(&file));
     view.file = Some(name.clone());

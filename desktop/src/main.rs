@@ -619,8 +619,11 @@ impl View {
     /// Paints one icon into its cell.
     fn paint_item(&self, painter: &mut Painter<'_, '_>, index: usize, cell: Rect) {
         let item = &self.items[index];
-        // A little room between the marks of two icons that are neighbours.
-        let cell = cell.inset(2);
+        // A little room between the marks of two icons that are neighbours; at
+        // the sides, a name that fills the cell needs that room itself.
+        let inside = cell.inset(2);
+        let full = item.lines.iter().any(|line| font::text_width(line) > inside.w);
+        let cell = if full { Rect::new(cell.x, inside.y, cell.w, inside.h) } else { inside };
         let chosen = self.selection.is_chosen(index);
         // The mark is shown where it is not simply the one icon that is
         // chosen: that is where the keys go on from.
