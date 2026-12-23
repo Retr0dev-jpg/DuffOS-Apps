@@ -40,10 +40,10 @@ use duffos_sdk::lang::{Say, shown};
 use duffos_sdk::process::{self, Child, Exit};
 use duffos_sdk::registry::{self, Value, key};
 use duffos_sdk::net::{self, Ipv4, Neighbour, Pong, SocketInfo, Status, Tcp};
-use duffos_sdk::{Error, clipboard, env, io, println, system, time};
+use duffos_sdk::{Error, clipboard, env, io, mem, println, system, time};
 use duffos_shell::editor::{Edit, LineEditor};
 use duffos_shell::net::NetError;
-use duffos_shell::{Env, Outcome, ProgramEnd, ProgramRead, Shell};
+use duffos_shell::{Env, Outcome, ProgramEnd, ProgramRead, Shell, typed_path};
 
 use terminal::Terminal;
 
@@ -190,13 +190,10 @@ fn net_error(error: Error) -> NetError {
 }
 
 /// The paths of files as they are written at the prompt: one after the
-/// other with a blank between, and one that holds a blank in quotes, so
-/// that the command takes it as one word.
+/// other with a blank between, and in quotes where that is needed for the
+/// command to take one as one word.
 fn written(paths: &[String]) -> String {
-    let words: Vec<String> = paths
-        .iter()
-        .map(|path| if path.contains(' ') { format!("\"{path}\"") } else { path.clone() })
-        .collect();
+    let words: Vec<String> = paths.iter().map(|path| typed_path(path)).collect();
     words.join(" ")
 }
 
@@ -242,7 +239,9 @@ impl Env for Session {
         // Commands ask this regularly while they work, which makes it the
         // place to keep the window up to date.
         self.terminal.render_if_due();
-        self.terminal.window().take_interrupt()
+        // That the window is to be closed is only heard once, and it holds
+        // for everything that would still run.
+        self.closing || self.terminal.window().take_interrupt()
     }
 
     fn kernel_log(&mut self) -> String {
@@ -329,11 +328,18 @@ impl Env for Session {
         }
     }
 
+    fn memory_limit(&mut self) -> usize {
+        mem::info().limit as usize
+    }
+
     fn program_number(&mut self) -> u32 {
         env::program()
     }
 
     fn read_line(&mut self) -> Option<String> {
+        if self.closing {
+            return None;
+        }
         // What is typed here is no command, so it is not among those that
         // the arrow keys bring back.
         match self.line(&mut LineEditor::new(), "") {
