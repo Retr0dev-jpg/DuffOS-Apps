@@ -69,14 +69,14 @@
 "Up" = "Su"
 "Try it here" = "Prova qui"
 "Which layout is to be added? System+Space goes from one to the next." = "Quale disposizione vuoi aggiungere? Sistema+Spazio passa da una all'altra."
-# The names of the layouts: "disposizione italiana".
+# The names of the layouts.
 "US" = "Stati Uniti"
 "US International" = "Stati Uniti internazionale"
 "UK" = "Regno Unito"
-"Italian" = "Italiana"
-"German" = "Tedesca"
+"Italian" = "Italiano"
+"German" = "Tedesco"
 "French" = "Francese"
-"Spanish" = "Spagnola"
+"Spanish" = "Spagnolo"
 
 # --- Network ----------------------------------------------------------------------
 

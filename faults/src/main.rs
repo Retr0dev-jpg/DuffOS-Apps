@@ -36,6 +36,7 @@ use core::hint::black_box;
 use duffos_pack::{Description, Sha256};
 use duffos_sdk::abi::Error;
 use duffos_sdk::registry::{self, Value};
+use duffos_sdk::time::{self, DateTime};
 use duffos_sdk::{env, fs, mem, println, sys};
 
 duffos_sdk::program! {
@@ -327,6 +328,20 @@ fn bad_pointer() -> i32 {
         [kernel, 32, 0, 0, 0, 0],
         Error::BadAddress,
     );
+    all &= refused(
+        "how much the system has to do, written into the kernel",
+        call::SYSTEM_STATE,
+        [kernel, 8, 0, 0, 0, 0],
+        Error::BadAddress,
+    );
+    // The clock is everybody's, and only programs of the system may set it.
+    let moment = DateTime {
+        year: 2026,
+        month: 1,
+        day: 1,
+        ..DateTime::default()
+    };
+    all &= outcome("setting the clock", time::set(&moment), Err(Error::NotAllowed));
     let not_text = [0xFFu8, 0xFE, 0xFD];
     let (not_text_at, not_text_len) = sys::span(&not_text);
     all &= refused(

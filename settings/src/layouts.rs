@@ -19,8 +19,8 @@ const LAYOUT: &str = "system/keyboard/layout";
 const OTHERS: &str = "system/keyboard/other layouts";
 /// What is in use while nothing is chosen.
 const DEFAULT: &str = "us";
-/// The most the user can have, with the one in use.
-pub const MOST: usize = 4;
+/// The most the user can have: the one in use, and four others.
+pub const MOST: usize = 5;
 
 /// Every layout there is: its id, and what it is called in English.
 const ALL: [(&str, &str); 7] = [

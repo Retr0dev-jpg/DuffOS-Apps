@@ -32,6 +32,9 @@ const ICON: &str = "tint outline 4 14 56 36 6 5, block 13 23 7 6 2, block 24 23 
 const HEADING: i32 = 24;
 /// Room between the list, the buttons and the field.
 const GAP: i32 = 10;
+/// How often the page looks at the layouts: System+Space changes them while
+/// it shows.
+const REFRESH_MS: u64 = 1000;
 /// Room between two buttons.
 const BUTTON_GAP: i32 = 8;
 
@@ -198,12 +201,21 @@ impl page::Page for Keyboard {
     }
 
     fn read(&mut self, place: &mut Place<'_>) {
-        let layouts = layouts::chosen();
-        if layouts != self.layouts {
-            self.layouts = layouts;
-            self.list.cursor = self.list.cursor.min(self.layouts.len() - 1);
+        if self.tick() {
             place.redraw();
         }
+    }
+
+    fn every_ms(&self) -> Option<u64> {
+        Some(REFRESH_MS)
+    }
+
+    fn tick(&mut self) -> bool {
+        let layouts = layouts::chosen();
+        let changed = layouts != self.layouts;
+        self.layouts = layouts;
+        self.list.cursor = self.list.cursor.min(self.layouts.len() - 1);
+        changed
     }
 
     fn stops(&self, _: &Place<'_>) -> Vec<Part> {

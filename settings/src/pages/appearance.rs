@@ -21,7 +21,7 @@ use duffos_sdk::registry::system::{Accent, Settings, Theme};
 use crate::page::{self, Press};
 
 /// The picture of the page: a disc that is dark at one side.
-const ICON: &str = "tint disc 32 32 22, -block 6 6 26 52 0, ring 32 32 25 5";
+const ICON: &str = "tint disc 32 32 24, -block 6 6 26 52 0, ring 32 32 25 5";
 /// Size of the small window that shows a theme.
 const SAMPLE: (i32, i32) = (132, 78);
 const SAMPLE_GAP: i32 = 22;
