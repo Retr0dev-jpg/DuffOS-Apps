@@ -32,4 +32,9 @@ pages! {
     network::NetworkPage,
     apps::Apps,
     about::About,
+    // Those that came later stand below: each page keeps its row.
+    appearance::Appearance,
+    language::Language,
+    notifications::Notifications,
+    date_time::DateAndTime,
 }

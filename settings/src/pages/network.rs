@@ -39,13 +39,14 @@ use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Look, TextField, Touch};
-use duffos_sdk::lang::shown;
+use duffos_sdk::lang::{english, shown, t, tf, tr};
 use duffos_sdk::net::{self, Clock, Ipv4, MAX_COMPUTER_NAME, Manual, Source, State, Status, Zone, mask_of, words};
 use duffos_sdk::registry::network::{self as stored, Address, Network};
 use duffos_sdk::registry::system::Settings;
 use duffos_sdk::registry::{self, Value};
 
 use crate::page::{self, Page, Press};
+use crate::switch;
 
 /// How often the page looks at the network while it shows.
 const REFRESH_MS: u64 = 1000;
@@ -55,6 +56,10 @@ const HEADING: i32 = 22;
 const GAP: i32 = 6;
 /// Height of a line of what the system says about the network.
 const FACT_ROW: i32 = 19;
+/// What stands on the buttons.
+const RENEW: &str = t!("Renew");
+const APPLY: &str = t!("Apply");
+const SET: &str = t!("Set|a value");
 /// How many such lines the group "Connection" has.
 const FACTS: i32 = 3;
 /// Where a value begins, from the left edge of the page. The text of a
@@ -82,6 +87,9 @@ const COLUMNS: (i32, i32, i32) = (VALUE - FIELD_INSET, 222, 286);
 /// Width of the field for the name of the computer, which begins where
 /// those of the first column do.
 const NAME_FIELD: i32 = 190;
+
+/// What is said until an address was typed.
+const TYPE_IT: &str = t!("Type the address and choose Apply.");
 
 /// The group a sentence of the page is about: it is said there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,22 +119,23 @@ struct Shown {
     time: String,
 }
 
-/// The state of the network in a few words, small letter first.
+/// The state of the network in a few words, small letter first, in English.
 fn state_words(status: &Status) -> &'static str {
     match status.state {
-        State::Connected => "connected",
-        State::NoAddress if status.released => "no address: it was given back",
-        State::NoAddress if status.automatic => "no address yet: asking a DHCP server",
-        State::NoAddress => "no address yet",
-        State::NoCable => "the cable is out",
-        State::NoAdapter => "no network adapter that DuffOS knows",
+        State::Connected => t!("connected"),
+        State::NoAddress if status.released => t!("no address: it was given back"),
+        State::NoAddress if status.automatic => t!("no address yet: asking a DHCP server"),
+        State::NoAddress => t!("no address yet"),
+        State::NoCable => t!("the cable is out"),
+        State::NoAdapter => t!("no network adapter that DuffOS knows"),
     }
 }
 
 /// What stands in the place of the adapter where the system uses none. A
 /// laptop without a socket for a cable is told why: it does have an adapter.
-fn no_adapter(status: &Status) -> String {
-    String::from(if status.wifi_unused { "none: DuffOS has no driver for Wi-Fi" } else { "none" })
+/// In English.
+fn no_adapter(status: &Status) -> &'static str {
+    if status.wifi_unused { t!("none: DuffOS has no driver for Wi-Fi") } else { t!("none|adapter, mask") }
 }
 
 /// Paints `words` in the middle of `row`, in one line or, if they need
@@ -207,17 +216,45 @@ pub struct NetworkPage {
 }
 
 /// The settings of the network as the registry has them now.
-fn stored_network() -> Network {
+pub fn stored_network() -> Network {
     stored::read(|key| registry::read(key).ok().flatten()).0
 }
 
 /// Writes values to the registry, one after the other; the first that
 /// cannot be written ends it.
-fn write(values: Vec<(&'static str, Value)>) -> Result<(), Error> {
+pub fn write(values: Vec<(&'static str, Value)>) -> Result<(), Error> {
     for (key, value) in values {
         registry::write(key, &value)?;
     }
     Ok(())
+}
+
+/// The line below the switch for the time from the network: where the time
+/// comes from now.
+pub fn time_words_of(stored: &Network, status: &Status) -> String {
+    if !stored.time_from_network {
+        return String::from(tr("The clock of the computer is used."));
+    }
+    match status.clock {
+        Clock::Set {
+            server,
+            seconds_ago,
+            zone_minutes,
+        } => {
+            let zone = Zone(zone_minutes);
+            let ago = if seconds_ago >= 120 { seconds_ago / 60 * 60 } else { 0 };
+            if ago == 0 {
+                tf!("Set from {server} just now, zone {zone}.", server = server, zone = zone)
+            } else {
+                let ago = words::span_shown(ago);
+                tf!("Set from {server} {ago} ago, zone {zone}.", server = server, ago = ago, zone = zone)
+            }
+        }
+        Clock::Waiting if status.state == State::Connected => {
+            String::from(tr("No time server has answered yet; the clock of the computer is used."))
+        }
+        _ => String::from(tr("Once the computer has an address; until then, the clock of the computer.")),
+    }
 }
 
 /// A sentence from words that begin with a small letter.
@@ -298,63 +335,45 @@ impl NetworkPage {
 
     // --- What the system says ---------------------------------------------------
 
-    /// What the page shows of `status`, as words.
+    /// What the page shows of `status`, as words in the language in use.
     fn shown_of(&self, status: &Status) -> Shown {
-        let none = || String::from("none");
+        let none = || String::from(tr("none"));
         let text = |address: Option<Ipv4>| address.map_or_else(none, |address| address.to_string());
         let has_adapter = status.state != State::NoAdapter;
         let state = match status.state {
-            State::Connected if status.link.up => format!("{} ({})", state_words(status), status.link),
-            _ => String::from(state_words(status)),
+            State::Connected if status.link.up => format!("{} ({})", tr(state_words(status)), shown(&status.link)),
+            _ => String::from(tr(state_words(status))),
         };
         let servers = status.dns.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
         let (lease, from) = match (status.source, status.lease) {
             (Source::Dhcp, lease) => {
                 let lease = if lease == 0 {
-                    String::from("without an end")
+                    String::from(tr("without an end"))
                 } else {
                     // Whole minutes, so that the line does not change every second.
                     let left = if status.lease_left >= 120 { status.lease_left / 60 * 60 } else { status.lease_left / 10 * 10 };
-                    format!("{} left of {}", words::span(left), words::span(lease))
+                    tf!("{left} left of {lease}", left = words::span_shown(left), lease = words::span_shown(lease))
                 };
-                (lease, status.dhcp_server.map_or(String::new(), |server| format!("from {server}")))
+                (lease, status.dhcp_server.map_or(String::new(), |server| tf!("from {server}", server = server)))
             }
-            (Source::Manual, _) => (String::from("none: set by hand"), String::new()),
+            (Source::Manual, _) => (String::from(tr("none: set by hand")), String::new()),
             (Source::Nobody, _) => (none(), String::new()),
         };
         Shown {
             state,
-            adapter: if has_adapter && !status.adapter.is_empty() { status.adapter.clone() } else { no_adapter(status) },
+            adapter: if has_adapter && !status.adapter.is_empty() {
+                status.adapter.clone()
+            } else {
+                String::from(tr(no_adapter(status)))
+            },
             mac: if has_adapter { status.mac.to_string() } else { none() },
             address: text(status.address),
-            mask: if status.address.is_some() { status.mask().to_string() } else { none() },
+            mask: if status.address.is_some() { status.mask().to_string() } else { String::from(tr("none|adapter, mask")) },
             gateway: text(status.gateway),
             dns: if servers.is_empty() { none() } else { servers },
             lease,
             from,
-            time: self.time_words_of(status),
-        }
-    }
-
-    /// The line below the switch for the time.
-    fn time_words_of(&self, status: &Status) -> String {
-        if !self.stored.time_from_network {
-            return String::from("The clock of the computer is used.");
-        }
-        match status.clock {
-            Clock::Set {
-                server,
-                seconds_ago,
-                zone_minutes,
-            } => {
-                let ago = if seconds_ago >= 120 { seconds_ago / 60 * 60 } else { 0 };
-                let when = if ago == 0 { String::from("just now") } else { format!("{} ago", words::span(ago)) };
-                format!("Set from {server} {when}, zone {}.", Zone(zone_minutes))
-            }
-            Clock::Waiting if status.state == State::Connected => {
-                String::from("No time server has answered yet; the clock of the computer is used.")
-            }
-            _ => String::from("Once the computer has an address; until then, the clock of the computer."),
+            time: time_words_of(&self.stored, status),
         }
     }
 
@@ -405,18 +424,18 @@ impl NetworkPage {
             Rect::new(x, self.values_top(row) + (ROW - height) / 2, width, height)
         };
         // "Renew" and "Apply" take turns at the end of the row of the lease.
-        let button = |label: &str| {
-            let width = widgets::button_width(label);
+        let button = |label: &'static str| {
+            let width = widgets::button_width(tr(label));
             Rect::new(content.right() - width, self.action_top() + (ACTION_ROW - height) / 2, width, height)
         };
         match control {
-            Control::Renew => button("Renew"),
+            Control::Renew => button(RENEW),
             Control::Automatic => Rect::new(content.x - 8, self.switch_top(), content.w + 16, ROW - 2),
             Control::Address => field(0, 0),
             Control::Mask => field(1, 0),
             Control::Gateway => field(0, 1),
             Control::Dns => field(1, 1),
-            Control::Apply => button("Apply"),
+            Control::Apply => button(APPLY),
             Control::Name => Rect::new(
                 content.x + COLUMNS.0,
                 self.name_top() + (ROW - height) / 2,
@@ -425,7 +444,7 @@ impl NetworkPage {
             ),
             Control::SetName => {
                 let name = self.rect_of(Control::Name);
-                Rect::new(name.right() + 8, name.y, widgets::button_width("Set"), height)
+                Rect::new(name.right() + 8, name.y, widgets::button_width(tr(SET)), height)
             }
             Control::Time => Rect::new(content.x - 8, self.name_top() + ROW, content.w + 16, TIME_ROW - 4),
         }
@@ -521,19 +540,21 @@ impl NetworkPage {
     /// Asks the DHCP server anew. The window says so before the wait for
     /// the answer begins, which can take seconds.
     fn renew(&mut self, place: &mut Place<'_>) {
-        self.say("Asking a DHCP server for an address...");
+        self.say(tr("Asking a DHCP server for an address..."));
         place.redraw();
         place.draw(self);
         let asked = net::renew();
         self.look();
         match (asked, self.status.address) {
             (Ok(()), Some(address)) => match self.status.dhcp_server {
-                Some(server) => self.say(format!("The DHCP server {server} gave {address}.")),
-                None => self.say(format!("The address is {address}.")),
+                Some(server) => self.say(tf!("The DHCP server {server} gave {address}.", server = server, address = address)),
+                None => self.say(tf!("The address is {address}.", address = address)),
             },
-            (Ok(()), None) => self.say("A DHCP server is being asked."),
-            (Err(Error::TimedOut), _) => self.say_wrong("No DHCP server answered; the network goes on asking."),
-            (Err(Error::NotAllowed), _) => self.say_wrong("The address is set by hand: there is no DHCP server to ask."),
+            (Ok(()), None) => self.say(tr("A DHCP server is being asked.")),
+            (Err(Error::TimedOut), _) => self.say_wrong(tr("No DHCP server answered; the network goes on asking.")),
+            (Err(Error::NotAllowed), _) => {
+                self.say_wrong(tr("The address is set by hand: there is no DHCP server to ask."));
+            }
             (Err(Error::Interrupted), _) => self.say(""),
             (Err(error), _) => self.say_wrong(sentence(net::describe(error))),
         }
@@ -545,7 +566,7 @@ impl NetworkPage {
         if self.automatic {
             self.automatic = false;
             self.fill_fields();
-            self.say("Type the address and choose Apply.");
+            self.say(tr(TYPE_IT));
             return;
         }
         if matches!(self.stored.address, Address::Automatic) {
@@ -558,16 +579,16 @@ impl NetworkPage {
             Ok(()) => {
                 self.look();
                 self.automatic = true;
-                self.say("A DHCP server is asked for the address.");
+                self.say(tr("A DHCP server is asked for the address."));
             }
-            Err(error) => self.say_wrong(format!("The setting could not be changed: {}.", shown(&error))),
+            Err(error) => self.say_wrong(tf!("The setting could not be changed: {error}.", error = shown(&error))),
         }
     }
 
     /// Puts the address in the fields to use, if it is one.
     fn apply(&mut self) {
         let Some(address) = Ipv4::parse(self.address.text().trim()) else {
-            self.say_wrong("The address is not one: four numbers with points between, such as 192.168.1.50.");
+            self.say_wrong(tr("The address is not one: four numbers with points between, such as 192.168.1.50."));
             return;
         };
         let mask = match self.mask.text().trim() {
@@ -575,26 +596,26 @@ impl NetworkPage {
             text => Ipv4::parse(text),
         };
         let Some(mask) = mask else {
-            self.say_wrong("The mask is not one (255.255.255.0 is).");
+            self.say_wrong(tr("The mask is not one (255.255.255.0 is)."));
             return;
         };
         let Ok(gateway) = optional(&self.gateway.text()) else {
-            self.say_wrong("The gateway is not an address. Leave the field empty if there is none.");
+            self.say_wrong(tr("The gateway is not an address. Leave the field empty if there is none."));
             return;
         };
         let Ok(dns) = optional(&self.dns.text()) else {
-            self.say_wrong("The DNS server is not an address. Leave the field empty if there is none.");
+            self.say_wrong(tr("The DNS server is not an address. Leave the field empty if there is none."));
             return;
         };
         let manual = match Manual::check(address, mask, gateway, dns) {
             Ok(manual) => manual,
             Err(error) => {
-                self.say_wrong(sentence(&error.to_string()));
+                self.say_wrong(sentence(&shown(&error).to_string()));
                 return;
             }
         };
         if self.stored.address == Address::Manual(manual) {
-            self.say("This address is in use already.");
+            self.say(tr("This address is in use already."));
             return;
         }
         // The address itself is written last: until then the other three
@@ -605,11 +626,11 @@ impl NetworkPage {
         match write(values) {
             Ok(()) => {
                 self.look();
-                self.say(format!("The address is set by hand: {address}."));
+                self.say(tf!("The address is set by hand: {address}.", address = address));
             }
             Err(error) => {
                 self.look();
-                self.say_wrong(format!("The setting could not be changed: {}.", shown(&error)));
+                self.say_wrong(tf!("The setting could not be changed: {error}.", error = shown(&error)));
             }
         }
     }
@@ -620,24 +641,24 @@ impl NetworkPage {
         let name = self.name.text();
         let name = name.trim();
         if name.len() > MAX_COMPUTER_NAME {
-            self.say_computer_wrong(format!("A name has {MAX_COMPUTER_NAME} letters at most."));
+            self.say_computer_wrong(tf!("A name has {most} letters at most.", most = MAX_COMPUTER_NAME));
             return;
         }
         let Some(value) = stored::name_value(name) else {
-            self.say_computer_wrong("Letters, digits and - between them.");
+            self.say_computer_wrong(tr("Letters, digits and - between them."));
             return;
         };
         if name == self.stored.computer_name {
-            self.say_computer(format!("It is called {name} already."));
+            self.say_computer(tf!("It is called {name} already.", name = name));
             return;
         }
         match write(vec![value]) {
             Ok(()) => {
                 let name = String::from(name);
                 self.look();
-                self.say_computer(format!("The computer is called {name} now."));
+                self.say_computer(tf!("The computer is called {name} now.", name = name));
             }
-            Err(error) => self.say_computer_wrong(format!("Not changed: {}.", shown(&error))),
+            Err(error) => self.say_computer_wrong(tf!("Not changed: {error}.", error = shown(&error))),
         }
     }
 
@@ -649,7 +670,7 @@ impl NetworkPage {
                 self.look();
                 self.say_computer("");
             }
-            Err(error) => self.say_computer_wrong(format!("Not changed: {}.", shown(&error))),
+            Err(error) => self.say_computer_wrong(tf!("Not changed: {error}.", error = shown(&error))),
         }
     }
 
@@ -658,15 +679,7 @@ impl NetworkPage {
     /// A row with a name, a line below it if there is one, and a switch at
     /// its right end.
     fn paint_switch(&self, painter: &mut Painter<'_, '_>, row: Rect, name: &str, hint: Option<&str>, on: bool, touch: Touch) {
-        if touch.hovered {
-            painter.round(row, theme::RADIUS_CONTROL, theme::HOVER);
-        }
-        let (width, height) = widgets::SWITCH_SIZE;
-        let knob = Rect::new(row.right() - 8 - width, row.y + (row.h - height) / 2, width, height);
-        let word = if on { "On" } else { "Off" };
-        let word_x = knob.x - 10 - font::text_width(word);
-        painter.text(word_x, text_y(knob), word, theme::TEXT_MUTED);
-        let room = word_x - 12 - (row.x + 8);
+        let room = switch::paint_knob(painter, row, on, touch);
         match hint {
             Some(hint) => {
                 painter.text_fitted(row.x + 8, row.y + 3, name, room, theme::TEXT, Weight::Regular);
@@ -676,7 +689,6 @@ impl NetworkPage {
                 painter.text_fitted(row.x + 8, text_y(row), name, room, theme::TEXT, Weight::Regular);
             }
         }
-        widgets::switch(painter, knob, on, touch);
     }
 
     /// The heading of a group at `y`, with a line under it. What was said
@@ -703,8 +715,8 @@ impl Page for NetworkPage {
             automatic: true,
             address: TextField::new("192.168.1.50"),
             mask: TextField::new("255.255.255.0"),
-            gateway: TextField::new("none"),
-            dns: TextField::new("none"),
+            gateway: TextField::new(""),
+            dns: TextField::new(""),
             name: TextField::new("duffos"),
             said: String::new(),
             wrong: false,
@@ -716,7 +728,7 @@ impl Page for NetworkPage {
     }
 
     fn title(&self) -> &'static str {
-        "Network"
+        t!("Network")
     }
 
     fn icon(&self) -> Icon {
@@ -724,12 +736,15 @@ impl Page for NetworkPage {
     }
 
     fn about(&self) -> &'static str {
-        "The cable, the address, the name of the computer."
+        t!("The cable, the address, the name of the computer.")
     }
 
     fn enter(&mut self, _: &mut Place<'_>) {
         self.said.clear();
         self.wrong = false;
+        // What the empty fields say is in the language in use.
+        self.gateway = TextField::new(tr("none"));
+        self.dns = TextField::new(tr("none"));
         self.look();
         self.take_stored();
         self.set_focus(None, false);
@@ -859,8 +874,8 @@ impl Page for NetworkPage {
         let shown = self.shown_of(&self.status);
 
         // Connection.
-        self.paint_heading(painter, content.y, "Connection", About::Address);
-        let facts = [("State", &shown.state), ("Adapter", &shown.adapter), ("MAC", &shown.mac)];
+        self.paint_heading(painter, content.y, tr("Connection"), About::Address);
+        let facts = [(tr("State"), &shown.state), (tr("Adapter"), &shown.adapter), (tr("MAC"), &shown.mac)];
         for (row, (name, value)) in facts.into_iter().enumerate() {
             let y = content.y + HEADING + row as i32 * FACT_ROW;
             painter.text(content.x, y, name, theme::TEXT_MUTED);
@@ -869,20 +884,20 @@ impl Page for NetworkPage {
 
         // Address: the switch, then the four values, as words or as fields
         // in the same places.
-        self.paint_heading(painter, self.address_heading(), "Address", About::Address);
+        self.paint_heading(painter, self.address_heading(), tr("Address"), About::Address);
         self.paint_switch(
             painter,
             self.rect_of(Control::Automatic),
-            "Address from a DHCP server",
+            tr("Address from a DHCP server"),
             None,
             self.automatic,
             touch(Control::Automatic),
         );
         let values = [
-            (Control::Address, "Address", 0, &shown.address),
-            (Control::Mask, "Mask", COLUMNS.1, &shown.mask),
-            (Control::Gateway, "Gateway", 0, &shown.gateway),
-            (Control::Dns, "DNS", COLUMNS.1, &shown.dns),
+            (Control::Address, tr("Address"), 0, &shown.address),
+            (Control::Mask, tr("Mask"), COLUMNS.1, &shown.mask),
+            (Control::Gateway, tr("Gateway"), 0, &shown.gateway),
+            (Control::Dns, tr("DNS"), COLUMNS.1, &shown.dns),
         ];
         for (control, name, x, value) in values {
             let rect = self.rect_of(control);
@@ -902,11 +917,11 @@ impl Page for NetworkPage {
         // address stands in the place of the lease.
         let button = if self.automatic {
             let rect = self.rect_of(Control::Renew);
-            widgets::button(painter, rect, "Renew", Look::Plain, touch(Control::Renew).disabled(!self.can_renew()));
+            widgets::button(painter, rect, tr(RENEW), Look::Plain, touch(Control::Renew).disabled(!self.can_renew()));
             rect
         } else {
             let rect = self.rect_of(Control::Apply);
-            widgets::button(painter, rect, "Apply", Look::Primary, touch(Control::Apply));
+            widgets::button(painter, rect, tr(APPLY), Look::Primary, touch(Control::Apply));
             rect
         };
         let row = Rect::new(content.x, self.action_top(), button.x - 10 - content.x, ACTION_ROW);
@@ -924,26 +939,26 @@ impl Page for NetworkPage {
                 painter.text_fitted(x, top + line + LINE_SPACE, &shown.from, room, theme::TEXT_MUTED, Weight::Regular);
                 top
             };
-            painter.text(content.x, y, "Lease", theme::TEXT_MUTED);
+            painter.text(content.x, y, tr("Lease"), theme::TEXT_MUTED);
             painter.text_fitted(x, y, &shown.lease, room, theme::TEXT, Weight::Regular);
         } else {
             let words = match self.stored.address {
-                Address::Manual(_) => "The address is set by hand.",
-                _ => "Type the address and choose Apply.",
+                Address::Manual(_) => tr("The address is set by hand."),
+                _ => tr(TYPE_IT),
             };
             painter.text_fitted(row.x, text_y(row), words, row.w, theme::TEXT_MUTED, Weight::Regular);
         }
 
         // This computer.
-        self.paint_heading(painter, self.computer_heading(), "This computer", About::Computer);
+        self.paint_heading(painter, self.computer_heading(), tr("This computer"), About::Computer);
         let name = self.rect_of(Control::Name);
-        painter.text(content.x, text_y(name), "Name", theme::TEXT_MUTED);
+        painter.text(content.x, text_y(name), tr("Name"), theme::TEXT_MUTED);
         self.name.paint(painter);
-        widgets::button(painter, self.rect_of(Control::SetName), "Set", Look::Plain, touch(Control::SetName));
+        widgets::button(painter, self.rect_of(Control::SetName), tr(SET), Look::Plain, touch(Control::SetName));
         self.paint_switch(
             painter,
             self.rect_of(Control::Time),
-            "Time from the network",
+            tr("Time from the network"),
             Some(&shown.time),
             self.stored.time_from_network,
             touch(Control::Time),
@@ -965,7 +980,7 @@ impl Page for NetworkPage {
             status.gateway.map_or_else(none, |gateway| gateway.to_string()),
             if servers.is_empty() { none() } else { servers }
         );
-        let adapter = if status.state != State::NoAdapter { status.adapter_words() } else { no_adapter(status) };
+        let adapter = if status.state != State::NoAdapter { status.adapter_words() } else { String::from(english(no_adapter(status))) };
         let address = match self.stored.address {
             Address::Automatic => String::from("from a DHCP server"),
             Address::Manual(manual) => format!(

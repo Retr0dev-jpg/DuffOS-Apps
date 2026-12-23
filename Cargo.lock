@@ -71,6 +71,7 @@ name = "duffos-explorer"
 version = "0.6.0"
 dependencies = [
  "duffos-fs",
+ "duffos-lang",
 ]
 
 [[package]]

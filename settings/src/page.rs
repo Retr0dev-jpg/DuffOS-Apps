@@ -24,7 +24,9 @@ use duffos_sdk::gui::canvas::{Canvas, Rect};
 use duffos_sdk::gui::icons::Icon;
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::painter::Painter;
-use duffos_sdk::gui::widgets::{Dialog, Touch};
+use duffos_sdk::gui::widgets::{Chooser, Dialog, Touch};
+use duffos_sdk::gui::window::Window;
+use duffos_sdk::lang::tr;
 use duffos_sdk::registry::system::Settings;
 
 use crate::frame::Frame;
@@ -53,7 +55,8 @@ pub trait Page {
         Self: Sized;
 
     /// The name of the page: in the list, above the page, and as the word
-    /// that Settings is started with to show it.
+    /// that Settings is started with to show it. It is in English and is
+    /// translated where it is painted, as the line about the page is.
     fn title(&self) -> &'static str;
 
     /// The picture beside the name of the page: a few lines in the colour
@@ -196,6 +199,12 @@ impl<Part: Copy + PartialEq + fmt::Debug> Place<'_, Part> {
         self.at.hover == Some(part)
     }
 
+    /// What the pointer is over, if it is what `of` picks out: a row of a
+    /// list, say.
+    pub fn over<T>(&self, of: impl FnOnce(Part) -> Option<T>) -> Option<T> {
+        self.at.hover.and_then(of)
+    }
+
     /// How a control stands that is this part.
     pub fn touch(&self, part: Part) -> Touch {
         Touch::new(self.is_over(part), self.at.pressed == Some(part)).focused(self.keyboard_on() == Some(part))
@@ -220,16 +229,32 @@ impl<Part: Copy + PartialEq + fmt::Debug> Place<'_, Part> {
     /// could not be kept.
     pub fn change(&mut self, page: &mut dyn Page<Part = Part>, apply: impl FnOnce(&mut Settings)) {
         if let Err(text) = self.frame.change(apply) {
-            self.tell(page, Dialog::message("Settings", &text).warning());
+            self.tell(page, Dialog::message(tr("Settings"), &text).warning());
         }
     }
 
     /// Shows a dialog over the window as it is, and returns the number of
     /// the button that was chosen.
     pub fn tell(&mut self, page: &mut dyn Page<Part = Part>, mut dialog: Dialog) -> usize {
+        self.ask(page, |window, behind| dialog.run(window, behind))
+    }
+
+    /// Lets the user take one of a few things, and returns its number, if one
+    /// was taken.
+    pub fn choose(&mut self, page: &mut dyn Page<Part = Part>, mut chooser: Chooser) -> Option<usize> {
+        self.ask(page, |window, behind| chooser.run(window, behind)).map(|(taken, _)| taken)
+    }
+
+    /// Shows a panel over the window until it is answered. `run` is given the
+    /// window and what paints the page behind the panel.
+    fn ask<T>(
+        &mut self,
+        page: &mut dyn Page<Part = Part>,
+        run: impl FnOnce(&Window, &mut dyn FnMut(&mut Canvas<'_>)) -> T,
+    ) -> T {
         page.arrange(self);
         let window = self.frame.window();
-        let answer = dialog.run(&window, &mut |canvas| self.paint(page, canvas));
+        let answer = run(&window, &mut |canvas| self.paint(page, canvas));
         self.frame.pointer_gone();
         self.at.hover = None;
         self.at.pressed = None;

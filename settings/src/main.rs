@@ -27,6 +27,8 @@
 extern crate alloc;
 
 mod frame;
+mod layouts;
+mod list;
 mod page;
 mod pages;
 mod switch;
@@ -34,10 +36,11 @@ mod switch;
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::vec::Vec;
+use core::mem;
 
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
-use duffos_sdk::{env, println};
+use duffos_sdk::{appearance, env, println};
 
 use crate::frame::Frame;
 use crate::page::{Held, Press};
@@ -69,6 +72,8 @@ struct SettingsWindow {
     frame: Frame,
     /// Every page, in the order of the list.
     pages: Vec<Box<dyn Held>>,
+    /// How things were to look when the settings were last read.
+    look: u32,
 }
 
 impl SettingsWindow {
@@ -78,7 +83,11 @@ impl SettingsWindow {
         for page in &pages {
             frame.list(page.title(), page.icon());
         }
-        Self { frame, pages }
+        Self {
+            frame,
+            pages,
+            look: appearance::changes(),
+        }
     }
 
     /// Shows the page in a row of the list.
@@ -124,12 +133,16 @@ impl SettingsWindow {
         match key.key {
             Key::Up => self.show(at.saturating_sub(1)),
             Key::Down => self.show((at + 1).min(self.pages.len() - 1)),
+            Key::Home => self.show(0),
+            Key::End => self.show(self.pages.len() - 1),
             _ => {}
         }
     }
 
     fn mouse_down(&mut self, press: Press) {
-        if let Some(row) = self.frame.row_at(press.x, press.y) {
+        if self.frame.press_bar(press.x, press.y) {
+            self.frame.redraw();
+        } else if let Some(row) = self.frame.row_at(press.x, press.y) {
             self.show(row);
             self.pages[row].leave();
             self.frame.redraw();
@@ -142,7 +155,14 @@ impl SettingsWindow {
     fn handle(&mut self, event: WindowEvent) -> Flow {
         match event {
             WindowEvent::Close | WindowEvent::CloseRequest => return Flow::End,
-            WindowEvent::Resized => self.frame.fit(),
+            WindowEvent::Resized => {
+                self.frame.fit();
+                // The window says this too when things are to look another
+                // way: somebody has set that, here or elsewhere.
+                if mem::replace(&mut self.look, appearance::changes()) != self.look {
+                    self.frame.read_again();
+                }
+            }
             WindowEvent::Focus(focused) => {
                 // What was set elsewhere in the meantime, if anything, and
                 // what was installed.
@@ -172,6 +192,7 @@ impl SettingsWindow {
                 shift: modifiers.shift,
             }),
             WindowEvent::MouseDown { .. } => {}
+            WindowEvent::MouseMove { x, y } if self.frame.drag_bar(x, y) => {}
             WindowEvent::MouseMove { x, y } => {
                 let (page, frame) = self.under_the_mouse();
                 page.pointer(frame, x, y);
@@ -181,6 +202,9 @@ impl SettingsWindow {
                 y,
                 button: MouseButton::Left,
             } => {
+                if self.frame.release_bar() {
+                    self.frame.redraw();
+                }
                 let (page, frame) = self.under_the_mouse();
                 page.release(frame, x, y);
             }
@@ -189,6 +213,8 @@ impl SettingsWindow {
                 let (page, frame) = self.under_the_mouse();
                 page.pointer_left(frame);
             }
+            // One page more or less for a notch: the list is a short one.
+            WindowEvent::Wheel { x, delta, .. } if self.frame.wheel(x, delta as isize) => {}
             WindowEvent::Wheel { x, y, delta } => {
                 let (page, frame) = self.shown();
                 page.wheel(frame, x, y, delta as isize * WHEEL_ROWS);

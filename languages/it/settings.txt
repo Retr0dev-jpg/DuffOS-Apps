@@ -1,0 +1,231 @@
+# Italian: Settings.
+#
+# The names of the pages stand in a list that is 14 letters wide. The line about
+# a page has 52 letters, the name of a switch and the line below it 42.
+
+# --- What all pages say -----------------------------------------------------------
+
+"On" = "Sì"
+"Off" = "No"
+"The setting could not be changed: {error}." = "L'impostazione non si è potuta modificare: {error}."
+"The setting is in use, but it could not be written to the disk ({error}). It will be gone after a restart." = "L'impostazione è attiva, ma non si è potuta scrivere sul disco ({error}). Dopo un riavvio sarà persa."
+
+# --- Display ----------------------------------------------------------------------
+
+"Display" = "Schermo"
+"The size of the screen, in pixels." = "La dimensione dello schermo, in pixel."
+"Automatic" = "Automatica"
+"the system chooses" = "sceglie il sistema"
+"in use" = "in uso"
+"The screen is {size} now." = "Ora lo schermo è {size}."
+"There is no screen." = "Non c'è uno schermo."
+"It will be {size} after a restart." = "Dopo un riavvio sarà {size}."
+"{size} is set, but it is not offered here." = "È impostata {size}, ma qui non è disponibile."
+"Another size is used from the next start." = "Un'altra dimensione vale dal prossimo avvio."
+"Restart now" = "Riavvia ora"
+
+# --- Desktop ----------------------------------------------------------------------
+
+"What is behind the windows." = "Quello che sta dietro le finestre."
+"Icons on the desktop" = "Icone sul desktop"
+"Shortcuts to folders and programs." = "Collegamenti a cartelle e programmi."
+"Colour of the desktop" = "Colore del desktop"
+# Eight letters at most.
+"Mist" = "Nebbia"
+"Sand" = "Sabbia"
+"Sage" = "Salvia"
+"Lilac" = "Lilla"
+"Slate" = "Ardesia"
+"Put the standard icons back" = "Ripristina le icone standard"
+"For the icons of a new desktop that are gone." = "Rimette le icone di un desktop nuovo che mancano."
+"None of the seven is missing." = "Non ne manca nessuna delle sette."
+"Put back: {listed}." = "Ripristinate: {listed}."
+"{count} standard icons were put back." = "Ripristinate {count} icone standard."
+"The standard icons could not be put back. {error}" = "Le icone standard non si sono potute ripristinare. {error}"
+
+# --- Taskbar ----------------------------------------------------------------------
+
+"Taskbar" = "Barra in basso"
+"The bar at the bottom of the screen." = "La barra in fondo allo schermo."
+"One button for all windows of a program" = "Un solo pulsante per ogni programma"
+"A click on the button shows its windows." = "Un clic sul pulsante mostra le finestre."
+"Date beside the clock" = "Data accanto all'ora"
+"Without it the taskbar shows the time alone." = "Senza, la barra mostra solo l'ora."
+"Windows" = "Finestre"
+"Windows snap to the edges of the screen" = "Finestre agganciate ai bordi dello schermo"
+"Dragged there, they fill a half or more." = "Trascinate lì, ne occupano metà o più."
+
+# --- Keyboard ---------------------------------------------------------------------
+
+"Keyboard" = "Tastiera"
+"The keys, and what the menus say about them." = "I tasti, e che cosa ne dicono i menu."
+"Shortcuts beside the items of a menu" = "Scorciatoie accanto alle voci dei menu"
+"Ctrl+V beside Paste, in every program." = "Ctrl+V accanto a Incolla, ovunque."
+"Layouts" = "Disposizioni"
+"System+Space: the next one" = "Sistema+Spazio: la successiva"
+"Add..." = "Aggiungi..."
+"Add" = "Aggiungi"
+"Remove" = "Rimuovi"
+"Up" = "Su"
+"Try it here" = "Prova qui"
+"Which layout is to be added? System+Space goes from one to the next." = "Quale disposizione vuoi aggiungere? Sistema+Spazio passa da una all'altra."
+# The names of the layouts: "disposizione italiana".
+"US" = "Stati Uniti"
+"US International" = "Stati Uniti internazionale"
+"UK" = "Regno Unito"
+"Italian" = "Italiana"
+"German" = "Tedesca"
+"French" = "Francese"
+"Spanish" = "Spagnola"
+
+# --- Network ----------------------------------------------------------------------
+
+"Network" = "Rete"
+"The cable, the address, the name of the computer." = "Il cavo, l'indirizzo, il nome del computer."
+"Connection" = "Connessione"
+# These stand in a column that is ten letters wide.
+"State" = "Stato"
+"Adapter" = "Scheda"
+"MAC" = "MAC"
+"Address" = "Indirizzo"
+"Mask" = "Maschera"
+"Gateway" = "Gateway"
+"DNS" = "DNS"
+"Lease" = "Lease"
+"none" = "nessuno"
+"none|adapter, mask" = "nessuna"
+"none: DuffOS has no driver for Wi-Fi" = "nessuna: DuffOS non ha un driver per il Wi-Fi"
+"connected" = "connesso"
+"no address: it was given back" = "nessun indirizzo: è stato restituito"
+"no address yet: asking a DHCP server" = "nessun indirizzo: in attesa di un server DHCP"
+"no address yet" = "ancora nessun indirizzo"
+"the cable is out" = "il cavo è scollegato"
+"no network adapter that DuffOS knows" = "nessuna scheda di rete che DuffOS conosca"
+"Address from a DHCP server" = "Indirizzo da un server DHCP"
+"Renew" = "Rinnova"
+"Apply" = "Applica"
+"Set|a value" = "Imposta"
+"without an end" = "senza scadenza"
+"{left} left of {lease}" = "ancora {left} su {lease}"
+"from {server}" = "da {server}"
+"none: set by hand" = "nessuno: impostato a mano"
+# Beside a button, in two lines of 41 letters.
+"Asking a DHCP server for an address..." = "Richiesta di un indirizzo a un server DHCP..."
+"The DHCP server {server} gave {address}." = "Il server DHCP {server} ha dato {address}."
+"The address is {address}." = "L'indirizzo è {address}."
+"A DHCP server is being asked." = "Richiesta in corso a un server DHCP."
+"No DHCP server answered; the network goes on asking." = "Nessun server DHCP ha risposto; la rete continua a chiedere."
+"The address is set by hand: there is no DHCP server to ask." = "L'indirizzo è impostato a mano: non c'è un server DHCP a cui chiederlo."
+"A DHCP server is asked for the address." = "L'indirizzo viene chiesto a un server DHCP."
+"Type the address and choose Apply." = "Scrivi l'indirizzo e scegli Applica."
+"The address is not one: four numbers with points between, such as 192.168.1.50." = "L'indirizzo non è valido: quattro numeri separati da punti, come 192.168.1.50."
+"The mask is not one (255.255.255.0 is)." = "La maschera non è valida (255.255.255.0 lo è)."
+"The gateway is not an address. Leave the field empty if there is none." = "Il gateway non è un indirizzo. Se non c'è, lascia vuoto il campo."
+"The DNS server is not an address. Leave the field empty if there is none." = "Il server DNS non è un indirizzo. Se non c'è, lascia vuoto il campo."
+"This address is in use already." = "Questo indirizzo è già in uso."
+"The address is set by hand." = "L'indirizzo è impostato a mano."
+"The address is set by hand: {address}." = "L'indirizzo è impostato a mano: {address}."
+"This computer" = "Questo computer"
+# Beside "Questo computer": 35 letters.
+"A name has {most} letters at most." = "Un nome ha al massimo {most} lettere."
+"Letters, digits and - between them." = "Solo lettere, cifre e, in mezzo, -."
+"It is called {name} already." = "Si chiama già {name}."
+"The computer is called {name} now." = "Ora si chiama {name}."
+"Not changed: {error}." = "Non modificato: {error}."
+"Time from the network" = "Ora dalla rete"
+"The clock of the computer is used." = "Si usa l'orologio del computer."
+"Set from {server} just now, zone {zone}." = "Da {server}, proprio ora, fuso {zone}."
+"Set from {server} {ago} ago, zone {zone}." = "Da {server}, {ago} fa, fuso {zone}."
+"No time server has answered yet; the clock of the computer is used." = "Nessun server dell'ora ha ancora risposto; si usa l'orologio del computer."
+"Once the computer has an address; until then, the clock of the computer." = "Appena il computer avrà un indirizzo; fino ad allora, l'orologio del computer."
+
+# --- Apps -------------------------------------------------------------------------
+
+"Apps" = "Programmi"
+"The programs that were installed from packages." = "I programmi installati da pacchetti."
+"No program was installed from a package." = "Nessun programma installato da un pacchetto."
+"Open a package (a .duff file) to install one." = "Apri un pacchetto (.duff) per installarne uno."
+"The system's own programs are not listed here." = "I programmi del sistema non compaiono qui."
+"version {version}" = "versione {version}"
+"{count} bytes" = "{count} byte"
+"1 file, {size}" = "1 file, {size}"
+"{count} files, {size}" = "{count} file, {size}"
+"{name} {version} is in {folder}: {held}." = "{name} {version} è in {folder}: {held}."
+"{name} {version} is in {folder}." = "{name} {version} è in {folder}."
+"Put on the desktop" = "Metti sul desktop"
+"Uninstall" = "Disinstalla"
+"Take {name} {version} off the system? Its folder {folder} is removed with everything in it, and so is what the program has kept in the registry." = "Togliere {name} {version} dal sistema? La sua cartella {folder} viene eliminata con tutto il contenuto, insieme a quello che il programma ha salvato nel Registro."
+"Its shortcut on the desktop goes too." = "Sparisce anche il suo collegamento sul desktop."
+"Its shortcuts on the desktop go too." = "Spariscono anche i suoi collegamenti sul desktop."
+"{name} was taken off the system. Some of its files could not be removed yet ({left}); the system removes them when it starts next." = "{name} è stato tolto dal sistema. Alcuni suoi file non si sono ancora potuti eliminare ({left}): il sistema li eliminerà al prossimo avvio."
+"{name} could not be taken off the system: {error}." = "{name} non si è potuto togliere dal sistema: {error}."
+
+# --- About ------------------------------------------------------------------------
+
+"About" = "Informazioni"
+"This system and the computer it runs on." = "Questo sistema e il computer su cui funziona."
+"System" = "Sistema"
+"Processor" = "Processore"
+"Processors" = "Processori"
+"Memory" = "Memoria"
+"Disk" = "Disco"
+"Screen" = "Schermo"
+"Running for" = "Acceso da"
+"{size}, {free} free" = "{size}, {free} liberi"
+"not available ({error})" = "non disponibile ({error})"
+"{size} (the screen's own size is {native})" = "{size} (lo schermo è {native})"
+"{count}, all in use" = "{count}, tutti in uso"
+"{count}, {used} in use" = "{count}, {used} in uso"
+"{now}; {next} after a restart" = "{now}; {next} dopo un riavvio"
+"Processors..." = "Processori..."
+"All of them ({count})" = "Tutti ({count})"
+"How many processors is DuffOS to use? That holds from its next start on." = "Quanti processori deve usare DuffOS? Vale dal prossimo avvio."
+
+# --- Appearance -------------------------------------------------------------------
+
+"Appearance" = "Aspetto"
+"How the windows and the desktop look." = "L'aspetto delle finestre e del desktop."
+"Theme" = "Tema"
+"Light" = "Chiaro"
+"Dark" = "Scuro"
+"Accent: {name}" = "Colore in evidenza: {name}"
+"Blue" = "Blu"
+"Teal" = "Verde acqua"
+"Green" = "Verde"
+"Violet" = "Viola"
+"Rose" = "Rosa"
+"Amber" = "Ambra"
+"Graphite" = "Grafite"
+
+# --- Language ---------------------------------------------------------------------
+
+"Language" = "Lingua"
+"The language of the system and its programs." = "La lingua del sistema e dei suoi programmi."
+"Dates, times and numbers look like this:" = "Date, ore e numeri si scrivono così:"
+"{tag} is set, but there are no texts for it." = "È impostata {tag}, ma non ci sono i suoi testi."
+"Use the {layout} keyboard too?" = "Usare anche la tastiera di questa lingua ({layout})?"
+"Use it" = "Usala"
+"Leave it as it is" = "Lascia quella attuale"
+
+# --- Notifications ----------------------------------------------------------------
+
+"Notifications" = "Notifiche"
+"What the system and the programs tell you." = "Quello che ti dicono il sistema e i programmi."
+"They only go to the list above the clock." = "Vanno solo nell'elenco sopra l'orologio."
+"A click on the clock or System+N opens the list. It has the last fifty, until the computer is switched off." = "Un clic sull'orologio o Sistema+N apre l'elenco. Contiene le ultime cinquanta, finché il computer non viene spento."
+
+# --- Date and time ----------------------------------------------------------------
+
+"Date and time" = "Data e ora"
+"The clock, and the zone it stands in." = "L'orologio e il suo fuso orario."
+"The clock of the computer cannot be read." = "L'orologio del computer non si può leggere."
+"Switch it off to set the clock by hand." = "Disattivala per regolare l'orologio a mano."
+"There is no such date or time." = "Questa data o quest'ora non esiste."
+"The clock was set." = "L'orologio è stato regolato."
+"The clock could not be set: {error}." = "L'orologio non si è potuto regolare: {error}."
+"Time zone" = "Fuso orario"
+"Automatic|time zone" = "Automatico"
+"that of the computer's own clock" = "quello dell'orologio del computer"
+"{zone} is set, which is not in this list." = "È impostato {zone}, che non è in questo elenco."
+"The clock stays as it is: set it above." = "L'orologio non cambia: regolalo qui sopra."
+"DuffOS knows no summer time: add an hour in summer." = "Niente ora legale: d'estate scegli un'ora in più."

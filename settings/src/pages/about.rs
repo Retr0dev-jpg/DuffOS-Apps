@@ -1,18 +1,21 @@
 //! The page "About" of Settings: this system and the computer it runs on.
-//! There is nothing to set on it.
+//!
+//! There is one thing to set on it: how many of its processors the system
+//! uses. Only the start can do something with that, so it holds from the next
+//! one on.
 
 use alloc::format;
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
-use core::convert::Infallible;
-use core::fmt;
 
+use duffos_sdk::gui::canvas::Rect;
 use duffos_sdk::gui::font;
 use duffos_sdk::gui::icons::{self, Icon};
 use duffos_sdk::gui::painter::Painter;
 use duffos_sdk::gui::theme;
-use duffos_sdk::lang::shown;
+use duffos_sdk::gui::widgets::{self, Choice, Chooser, Look};
+use duffos_sdk::lang::{locale, shown, t, tf, tr};
 use duffos_sdk::registry::system::Settings;
 use duffos_sdk::system;
 use duffos_sdk::{files as fs, time};
@@ -25,23 +28,33 @@ use crate::page::{self, Page};
 const ICON: &str = "tint ring 32 32 25 5, disc 32 20 4, line 32 30 32 46 6";
 /// How often the page looks at the system again.
 const REFRESH_MS: u64 = 2000;
+/// The button that asks how many processors are to be used.
+const PROCESSORS: &str = t!("Processors...");
+/// Height of a fact where there is room, and where there is less.
+const FACT: i32 = 26;
+const LOW_FACT: i32 = 18;
 
-/// The keyboard and the pointer find nothing here.
-type Place<'a> = page::Place<'a, Infallible>;
-
-pub struct About {
-    /// The name of the processor, which does not change.
-    processor: String,
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Part {
+    /// The button that asks how many processors are to be used.
+    Processors,
 }
 
-/// A number of bytes as mebibytes with one decimal, such as `511.4 MiB`.
-struct Mib(u64);
+type Place<'a> = page::Place<'a, Part>;
 
-impl fmt::Display for Mib {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        const MIB: u64 = 1024 * 1024;
-        write!(f, "{}.{} MiB", self.0 / MIB, self.0 % MIB * 10 / MIB)
-    }
+pub struct About {
+    /// The name of the processor, how many of them the computer has and how
+    /// many the system uses: none of that changes while it runs.
+    processor: String,
+    present: usize,
+    in_use: usize,
+}
+
+/// A number of bytes as mebibytes with one decimal, such as `511.4 MiB`, in
+/// the language in use.
+fn mib(bytes: u64) -> String {
+    const MIB: u64 = 1024 * 1024;
+    format!("{} MiB", locale().decimal(bytes / MIB * 10 + bytes % MIB * 10 / MIB))
 }
 
 /// A span of time in words: "42 s", "5 min", "2 h 13 min".
@@ -56,40 +69,88 @@ fn duration_text(milliseconds: u64) -> String {
 
 impl About {
     /// The facts of the page: what they are called and what they are.
-    fn facts(&self) -> Vec<(&'static str, String)> {
+    fn facts(&self, settings: &Settings) -> Vec<(&'static str, String)> {
         let info = system::info();
-        let memory = format!("{}, {} free", Mib(info.memory_bytes), Mib(info.memory_free_bytes));
+        let of = |all: u64, free: u64| tf!("{size}, {free} free", size = mib(all), free = mib(free));
         let disk = match fs::info() {
-            Ok(info) => format!("\"{}\": {}, {} free", info.label, Mib(info.total_bytes), Mib(info.free_bytes)),
-            Err(error) => format!("not available ({})", shown(&error)),
+            Ok(info) => format!("\"{}\": {}", info.label, of(info.total_bytes, info.free_bytes)),
+            Err(error) => tf!("not available ({error})", error = shown(&error)),
         };
         let screen = match (info.screen, info.native_screen) {
-            (Some(size), Some(native)) if native != size => format!("{size} (the screen's own size is {native})"),
+            (Some(size), Some(native)) if native != size => {
+                tf!("{size} (the screen's own size is {native})", size = size, native = native)
+            }
             (Some(size), _) => format!("{size}"),
-            (None, _) => String::from("none"),
+            (None, _) => String::from(tr("none")),
         };
-        vec![
-            ("System", format!("DuffOS {}", info.version)),
-            ("Processor", self.processor.clone()),
-            ("Memory", memory),
-            ("Disk", disk),
-            ("Screen", screen),
-            ("Running for", duration_text(time::uptime_ms())),
-        ]
+        let mut facts = vec![(tr("System"), format!("DuffOS {}", info.version)), (tr("Processor"), self.processor.clone())];
+        if self.present > 1 {
+            facts.push((tr("Processors"), self.processors_words(settings)));
+        }
+        facts.extend([
+            (tr("Memory"), of(info.memory_bytes, info.memory_free_bytes)),
+            (tr("Disk"), disk),
+            (tr("Screen"), screen),
+            (tr("Running for"), duration_text(time::uptime_ms())),
+        ]);
+        facts
+    }
+
+    // --- The processors ---------------------------------------------------------
+
+    /// How many processors the system will use after a restart.
+    fn next_in_use(&self, settings: &Settings) -> usize {
+        match settings.processors as usize {
+            0 => self.present,
+            count => count.min(self.present),
+        }
+    }
+
+    fn processors_words(&self, settings: &Settings) -> String {
+        let next = self.next_in_use(settings);
+        let now = if self.in_use == self.present {
+            tf!("{count}, all in use", count = self.present)
+        } else {
+            tf!("{count}, {used} in use", count = self.present, used = self.in_use)
+        };
+        if next == self.in_use { now } else { tf!("{now}; {next} after a restart", now = now, next = next) }
+    }
+
+    /// Asks how many processors the system is to use.
+    fn choose_processors(&mut self, place: &mut Place<'_>) {
+        let choice = |label: String| Choice { icon: Icon::Computer, label };
+        let mut choices = vec![choice(tf!("All of them ({count})", count = self.present))];
+        choices.extend((1..self.present).map(|count| choice(count.to_string())));
+        let set = place.settings().processors as usize;
+        let text = tr("How many processors is DuffOS to use? That holds from its next start on.");
+        // The row of a number is the number; row 0 is all of them, as it is in
+        // the registry.
+        let chooser = Chooser::new(tr("Processors"), text, choices).selected(if set < self.present { set } else { 0 });
+        if let Some(row) = place.choose(self, chooser) {
+            place.change(self, |settings| settings.processors = row as u32);
+        }
+    }
+
+    fn button_rect(area: Rect) -> Rect {
+        let y = area.bottom() - theme::CONTROL_HEIGHT;
+        Rect::new(area.x, y, widgets::button_width(tr(PROCESSORS)), theme::CONTROL_HEIGHT)
     }
 }
 
 impl Page for About {
-    type Part = Infallible;
+    type Part = Part;
 
     fn new(_: &Settings) -> Self {
+        let (present, in_use) = system::processors();
         Self {
             processor: system::info().processor,
+            present,
+            in_use,
         }
     }
 
     fn title(&self) -> &'static str {
-        "About"
+        t!("About")
     }
 
     fn icon(&self) -> Icon {
@@ -97,28 +158,64 @@ impl Page for About {
     }
 
     fn about(&self) -> &'static str {
-        "This system and the computer it runs on."
+        t!("This system and the computer it runs on.")
     }
 
     fn every_ms(&self) -> Option<u64> {
         Some(REFRESH_MS)
     }
 
+    fn stops(&self, _: &Place<'_>) -> Vec<Part> {
+        // With one processor there is nothing to choose.
+        if self.present > 1 { vec![Part::Processors] } else { Vec::new() }
+    }
+
+    fn part_at(&self, place: &Place<'_>, x: i32, y: i32) -> Option<Part> {
+        let button = self.present > 1 && Self::button_rect(place.area()).contains(x, y);
+        button.then_some(Part::Processors)
+    }
+
     fn paint(&self, painter: &mut Painter<'_, '_>, place: &Place<'_>) {
         let content = place.area();
         painter.icon(Icon::Logo, icons::HUGE, content.x, content.y, theme::ACCENT);
         painter.bold(content.x + icons::HUGE as i32 + 12, content.y + 8, "DuffOS", theme::TEXT);
+        let facts = self.facts(place.settings());
         let mut y = content.y + icons::HUGE as i32 + 20;
-        for (name, value) in self.facts() {
+        let mut step = FACT;
+        if self.present > 1 {
+            let button = Self::button_rect(content);
+            widgets::button(painter, button, tr(PROCESSORS), Look::Plain, place.touch(Part::Processors));
+            step = ((button.y - 8 - y) / facts.len() as i32).clamp(LOW_FACT, FACT);
+        }
+        for (name, value) in facts {
             painter.text(content.x, y, name, theme::TEXT_MUTED);
             painter.text_fitted(content.x + 120, y, &value, content.w - 120, theme::TEXT, font::Weight::Regular);
-            y += 26;
+            y += step;
         }
     }
 
-    fn told(&self, _: &Place<'_>) -> String {
-        let facts = self.facts();
+    fn told(&self, place: &Place<'_>) -> String {
         // The facts that stay the same from one look to the next.
-        format!("About: {}; screen {}", facts[0].1, facts[4].1)
+        let info = system::info();
+        let screen = info.screen.map_or(String::from("none"), |size| size.to_string());
+        let mut told = format!("About: DuffOS {}; screen {screen}", info.version);
+        if self.present > 1 {
+            told.push_str(&format!(
+                "; processors {}, {} in use, {} after a restart, keyboard on {}",
+                self.present,
+                self.in_use,
+                self.next_in_use(place.settings()),
+                place.keyboard_told()
+            ));
+        }
+        told
+    }
+
+    fn is_button(&self, _: Part) -> bool {
+        true
+    }
+
+    fn act(&mut self, place: &mut Place<'_>, _: Part) {
+        self.choose_processors(place);
     }
 }

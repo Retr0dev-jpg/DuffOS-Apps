@@ -2,10 +2,10 @@
 //! its left, the name of the page above it, and the settings as the
 //! registry has them, which several pages share.
 
-use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::mem;
 
 use duffos_sdk::files as fs;
 use duffos_sdk::gui::canvas::{Canvas, Rect};
@@ -13,8 +13,9 @@ use duffos_sdk::gui::font;
 use duffos_sdk::gui::icons::{self, Icon};
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
+use duffos_sdk::gui::widgets::Scrollbar;
 use duffos_sdk::gui::window::Window;
-use duffos_sdk::lang::shown;
+use duffos_sdk::lang::{shown, tf, tr};
 use duffos_sdk::registry;
 use duffos_sdk::registry::system::{self as stored, Settings};
 use duffos_sdk::test_line;
@@ -23,6 +24,8 @@ use duffos_sdk::test_line;
 const SIDEBAR: i32 = 168;
 /// Height of a row in the list of pages.
 const PAGE_ROW: i32 = 34;
+/// Blank space above the list of pages, and at least as much below it.
+const PAGES_TOP: i32 = 10;
 /// Blank space around the contents of a page.
 const MARGIN: i32 = 24;
 /// Where the controls of a page begin, below its heading.
@@ -35,6 +38,7 @@ fn stored_settings() -> Settings {
 
 /// A row of the list of pages.
 struct Row {
+    /// In English: it is translated when it is painted.
     title: &'static str,
     icon: Icon,
 }
@@ -49,8 +53,13 @@ pub struct Frame {
     /// The list of pages, and the one that shows.
     rows: Vec<Row>,
     chosen: usize,
-    /// The row of the list the pointer is over.
+    /// The first row that shows, where the window is too low for all of them.
+    top: usize,
+    bar: Scrollbar,
+    /// The row of the list the pointer is over, and whether it is over the
+    /// scroll bar.
     over: Option<usize>,
+    bar_over: bool,
     /// What shows is not what there is any more.
     stale: bool,
     /// What the tests were last told.
@@ -66,7 +75,10 @@ impl Frame {
             settings: stored_settings(),
             rows: Vec::new(),
             chosen: 0,
+            top: 0,
+            bar: Scrollbar::new(true),
             over: None,
+            bar_over: false,
             stale: true,
             told: String::new(),
         };
@@ -77,6 +89,7 @@ impl Frame {
     /// Puts a page at the end of the list.
     pub fn list(&mut self, title: &'static str, icon: Icon) {
         self.rows.push(Row { title, icon });
+        self.arrange_list();
     }
 
     pub fn window(&self) -> Rc<Window> {
@@ -87,6 +100,7 @@ impl Frame {
     pub fn fit(&mut self) {
         let (width, height) = self.window.size();
         self.size = (width as i32, height as i32);
+        self.show_chosen();
         self.stale = true;
     }
 
@@ -94,7 +108,7 @@ impl Frame {
     /// they may have been changed elsewhere.
     pub fn set_focused(&mut self, focused: bool) {
         self.focused = focused;
-        self.read_settings();
+        self.read_again();
     }
 
     pub fn has_keyboard(&self) -> bool {
@@ -111,32 +125,109 @@ impl Frame {
     /// Marks another page as the one that shows.
     pub fn choose(&mut self, row: usize) {
         self.chosen = row;
+        self.show_chosen();
     }
 
-    /// The row of the page with this name.
+    /// The row of the page with this name, in English.
     pub fn row_named(&self, name: &str) -> Option<usize> {
         self.rows.iter().position(|row| row.title.eq_ignore_ascii_case(name))
     }
 
+    /// How many rows the window has room for.
+    fn visible_rows(&self) -> usize {
+        ((self.size.1 - PAGES_TOP) / PAGE_ROW).max(1) as usize
+    }
+
+    /// The rows that show.
+    fn rows_in_view(&self) -> core::ops::Range<usize> {
+        self.top..(self.top + self.visible_rows()).min(self.rows.len())
+    }
+
+    /// Brings the first row and the scroll bar to where they can be in a
+    /// window of this size.
+    fn arrange_list(&mut self) {
+        let visible = self.visible_rows();
+        self.top = self.top.min(self.rows.len().saturating_sub(visible));
+        let track = Rect::new(SIDEBAR - theme::SCROLLBAR, 0, theme::SCROLLBAR, self.size.1);
+        self.bar.set(track, self.rows.len(), visible, self.top);
+    }
+
+    /// Moves the list so that the page that shows is among the rows in view.
+    fn show_chosen(&mut self) {
+        self.top = self.top.clamp((self.chosen + 1).saturating_sub(self.visible_rows()), self.chosen);
+        self.arrange_list();
+    }
+
+    fn scroll_to(&mut self, top: usize) {
+        let before = self.top;
+        self.top = top;
+        self.arrange_list();
+        self.stale |= self.top != before;
+    }
+
+    /// The wheel was turned over the window. `false` if the pointer is not
+    /// over the list of pages, and the wheel is for the page.
+    pub fn wheel(&mut self, x: i32, rows: isize) -> bool {
+        if x >= SIDEBAR {
+            return false;
+        }
+        self.scroll_to(self.top.saturating_add_signed(rows));
+        true
+    }
+
+    /// The left button went down. Says whether that was on the scroll bar.
+    pub fn press_bar(&mut self, x: i32, y: i32) -> bool {
+        if !self.bar.contains(x, y) {
+            return false;
+        }
+        if let Some(top) = self.bar.press(x, y) {
+            self.scroll_to(top);
+        }
+        true
+    }
+
+    /// The pointer moved. Says whether the scroll bar moves with it.
+    pub fn drag_bar(&mut self, x: i32, y: i32) -> bool {
+        if !self.bar.dragging() {
+            return false;
+        }
+        if let Some(top) = self.bar.drag(x, y) {
+            self.scroll_to(top);
+        }
+        true
+    }
+
+    /// The button was let go. Says whether it held the scroll bar.
+    pub fn release_bar(&mut self) -> bool {
+        let held = self.bar.dragging();
+        self.bar.release();
+        held
+    }
+
     fn row_rect(&self, row: usize) -> Rect {
-        Rect::new(8, 10 + row as i32 * PAGE_ROW, SIDEBAR - 16, PAGE_ROW - 4)
+        let y = PAGES_TOP + (row as i32 - self.top as i32) * PAGE_ROW;
+        // Beside the scroll bar a row has less room around its text.
+        let (x, right) = if self.bar.needed() { (4, SIDEBAR - theme::SCROLLBAR - 2) } else { (8, SIDEBAR - 8) };
+        Rect::new(x, y, right - x, PAGE_ROW - 4)
     }
 
     /// The row of the list at a point of the window.
     pub fn row_at(&self, x: i32, y: i32) -> Option<usize> {
-        (0..self.rows.len()).find(|&row| self.row_rect(row).contains(x, y))
+        self.rows_in_view().find(|&row| self.row_rect(row).contains(x, y))
     }
 
     /// The pointer is at a point of the window. Says whether it is over
-    /// another row of the list than before, or over none any more.
+    /// another row of the list than before, or over none any more, or the
+    /// same of the scroll bar.
     pub fn pointer_at(&mut self, x: i32, y: i32) -> bool {
         let over = self.row_at(x, y);
-        core::mem::replace(&mut self.over, over) != over
+        let bar_over = self.bar.contains(x, y);
+        (mem::replace(&mut self.over, over) != over) | (mem::replace(&mut self.bar_over, bar_over) != bar_over)
     }
 
-    /// The pointer is over no row of the list. Says whether it was.
+    /// The pointer is over nothing of the list. Says whether it was.
     pub fn pointer_gone(&mut self) -> bool {
-        self.over.take().is_some()
+        self.over.take().is_some() | mem::take(&mut self.bar_over)
     }
 
     // --- The settings -----------------------------------------------------------
@@ -145,7 +236,8 @@ impl Frame {
         &self.settings
     }
 
-    fn read_settings(&mut self) {
+    /// Reads the settings again: they may have been changed elsewhere.
+    pub fn read_again(&mut self) {
         self.settings = stored_settings();
         self.stale = true;
     }
@@ -166,19 +258,19 @@ impl Frame {
                 failed = Some(error);
             }
         }
-        self.read_settings();
+        self.read_again();
         let Some(error) = failed else {
             return Ok(());
         };
         // The registry puts a value to use before it writes it down:
         // where the value is in use, it is the disk that failed.
         Err(if self.settings == *after {
-            format!(
-                "The setting is in use, but it could not be written to the disk ({}). It will be gone after a restart.",
-                shown(&fs::error(error))
+            tf!(
+                "The setting is in use, but it could not be written to the disk ({error}). It will be gone after a restart.",
+                error = shown(&fs::error(error))
             )
         } else {
-            format!("The setting could not be changed: {}.", shown(&error))
+            tf!("The setting could not be changed: {error}.", error = shown(&error))
         })
     }
 
@@ -191,7 +283,7 @@ impl Frame {
 
     /// Whether the window has to be drawn again; whoever asks does it.
     pub fn take_stale(&mut self) -> bool {
-        core::mem::take(&mut self.stale)
+        mem::take(&mut self.stale)
     }
 
     /// Draws the window with what `paint` paints.
@@ -219,15 +311,16 @@ impl Frame {
 
     /// Paints everything but the controls of the page, and hands the
     /// painter on for those. `on_list`: the keyboard is on the list of
-    /// pages.
-    pub fn paint<'c, 'a>(&self, canvas: &'c mut Canvas<'a>, on_list: bool, title: &str, about: &str) -> Painter<'c, 'a> {
+    /// pages. The name of the page and the line about it are in English.
+    pub fn paint<'c, 'a>(&self, canvas: &'c mut Canvas<'a>, on_list: bool, title: &'static str, about: &'static str) -> Painter<'c, 'a> {
         canvas.clear(theme::SURFACE.to_native());
         let mut painter = Painter::new(canvas);
         let (width, height) = self.size;
 
         painter.fill(Rect::new(0, 0, SIDEBAR, height), theme::CHROME);
         painter.fill(Rect::new(SIDEBAR, 0, 1, height), theme::DIVIDER);
-        for (index, Row { title, icon }) in self.rows.iter().enumerate() {
+        for index in self.rows_in_view() {
+            let Row { title, icon } = &self.rows[index];
             let row = self.row_rect(index);
             if index == self.chosen {
                 painter.round(row, theme::RADIUS_CONTROL, theme::SELECTION);
@@ -237,13 +330,17 @@ impl Frame {
             } else if self.over == Some(index) {
                 painter.round(row, theme::RADIUS_CONTROL, theme::HOVER_CHROME);
             }
-            painter.icon(*icon, icons::SMALL, row.x + 10, row.y + (row.h - icons::SMALL as i32) / 2, theme::TEXT);
-            painter.text(row.x + 10 + icons::SMALL as i32 + 10, text_y(row), title, theme::TEXT);
+            let indent = if self.bar.needed() { 8 } else { 10 };
+            painter.icon(*icon, icons::SMALL, row.x + indent, row.y + (row.h - icons::SMALL as i32) / 2, theme::TEXT);
+            painter.text(row.x + 2 * indent + icons::SMALL as i32, text_y(row), tr(title), theme::TEXT);
+        }
+        if self.bar.needed() {
+            self.bar.paint(&mut painter, self.bar_over);
         }
 
         let left = SIDEBAR + 1 + MARGIN;
-        painter.bold(left, 22, title, theme::TEXT);
-        painter.text_fitted(left, 46, about, width - left - MARGIN, theme::TEXT_MUTED, font::Weight::Regular);
+        painter.bold(left, 22, tr(title), theme::TEXT);
+        painter.text_fitted(left, 46, tr(about), width - left - MARGIN, theme::TEXT_MUTED, font::Weight::Regular);
         painter
     }
 }

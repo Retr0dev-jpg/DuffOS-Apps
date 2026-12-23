@@ -9,6 +9,7 @@ use duffos_sdk::gui::font;
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Touch};
+use duffos_sdk::lang::tr;
 use duffos_sdk::registry::system::Settings;
 
 use crate::page::{Page, Place};
@@ -20,6 +21,7 @@ pub const SWITCH_ROW: i32 = 62;
 pub struct Switch {
     /// What the tests call it. No two switches of a page have one name.
     pub name: &'static str,
+    /// In English, as the hint is: they are translated when they are painted.
     pub label: &'static str,
     /// The line below the label.
     pub hint: &'static str,
@@ -40,7 +42,7 @@ impl fmt::Debug for Switch {
 }
 
 /// The row of the switch with this place among those of a page.
-fn row(area: Rect, index: usize) -> Rect {
+pub fn row(area: Rect, index: usize) -> Rect {
     Rect::new(area.x - 8, area.y + index as i32 * SWITCH_ROW, area.w + 16, SWITCH_ROW - 10)
 }
 
@@ -60,7 +62,8 @@ pub fn paint(
     touch: impl Fn(Switch) -> Touch,
 ) {
     for (index, switch) in switches.iter().enumerate() {
-        switch.paint(painter, row(area, index), (switch.is_on)(settings), touch(*switch));
+        let on = (switch.is_on)(settings);
+        paint_row(painter, row(area, index), tr(switch.label), tr(switch.hint), on, touch(*switch));
     }
 }
 
@@ -73,22 +76,27 @@ where
     place.change(page, |settings| (switch.set)(settings, on));
 }
 
-impl Switch {
-    fn paint(&self, painter: &mut Painter<'_, '_>, row: Rect, on: bool, touch: Touch) {
-        if touch.hovered {
-            painter.round(row, theme::RADIUS_CONTROL, theme::HOVER);
-        }
-        let (width, height) = widgets::SWITCH_SIZE;
-        let knob = Rect::new(row.right() - 8 - width, row.y + (row.h - height) / 2, width, height);
-        let word = if on { "On" } else { "Off" };
-        let word_x = knob.x - 10 - font::text_width(word);
-        painter.text(word_x, text_y(knob), word, theme::TEXT_MUTED);
-        // The words at the left end where the ones at the right begin.
-        let room = word_x - 12 - (row.x + 8);
-        painter.text_fitted(row.x + 8, row.y + 8, self.label, room, theme::TEXT, font::Weight::Regular);
-        painter.text_fitted(row.x + 8, row.y + 8 + 20, self.hint, room, theme::TEXT_MUTED, font::Weight::Regular);
-        widgets::switch(painter, knob, on, touch);
+/// Paints one switch with its words, which are in the language in use.
+pub fn paint_row(painter: &mut Painter<'_, '_>, row: Rect, label: &str, hint: &str, on: bool, touch: Touch) {
+    let room = paint_knob(painter, row, on, touch);
+    painter.text_fitted(row.x + 8, row.y + 8, label, room, theme::TEXT, font::Weight::Regular);
+    painter.text_fitted(row.x + 8, row.y + 8 + 20, hint, room, theme::TEXT_MUTED, font::Weight::Regular);
+}
+
+/// Paints the ground of a row, and the switch at its right end with the word
+/// for how it stands. Returns how much room there is for text before that.
+pub fn paint_knob(painter: &mut Painter<'_, '_>, row: Rect, on: bool, touch: Touch) -> i32 {
+    if touch.hovered {
+        painter.round(row, theme::RADIUS_CONTROL, theme::HOVER);
     }
+    let (width, height) = widgets::SWITCH_SIZE;
+    let knob = Rect::new(row.right() - 8 - width, row.y + (row.h - height) / 2, width, height);
+    let word = if on { tr("On") } else { tr("Off") };
+    let word_x = knob.x - 10 - font::text_width(word);
+    painter.text(word_x, text_y(knob), word, theme::TEXT_MUTED);
+    widgets::switch(painter, knob, on, touch);
+    // The words at the left end where the ones at the right begin.
+    word_x - 12 - (row.x + 8)
 }
 
 /// "yes" or "no": for the automated tests.

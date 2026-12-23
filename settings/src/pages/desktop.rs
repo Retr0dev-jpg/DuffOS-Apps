@@ -14,6 +14,7 @@ use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::painter::Painter;
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Dialog, Look};
+use duffos_sdk::lang::{t, tf, tr};
 use duffos_sdk::registry::system::{Backdrop, Settings};
 use duffos_sdk::system::{self, LogLevel};
 use duffos_sdk::test_line;
@@ -26,14 +27,14 @@ use crate::switch::{self, SWITCH_ROW, Switch, yes_no};
 const SWATCH: (i32, i32) = (56, 36);
 const SWATCH_GAP: i32 = 12;
 /// The button that puts back the icons of a new desktop.
-const PUT_BACK: &str = "Put the standard icons back";
+const PUT_BACK: &str = t!("Put the standard icons back");
 /// What stands above that button until it was pressed.
-const PUT_BACK_HINT: &str = "For the icons of a new desktop that are gone.";
+const PUT_BACK_HINT: &str = t!("For the icons of a new desktop that are gone.");
 
 const SWITCHES: [Switch; 1] = [Switch {
     name: "DesktopIcons",
-    label: "Icons on the desktop",
-    hint: "Shortcuts to folders and programs.",
+    label: t!("Icons on the desktop"),
+    hint: t!("Shortcuts to folders and programs."),
     is_on: |settings| settings.desktop_icons,
     set: |settings, on| settings.desktop_icons = on,
 }];
@@ -50,6 +51,17 @@ pub enum Part {
 }
 
 type Place<'a> = page::Place<'a, Part>;
+
+/// What a colour of the desktop is called, in the language in use.
+fn name_of(backdrop: Backdrop) -> &'static str {
+    match backdrop {
+        Backdrop::Mist => tr("Mist"),
+        Backdrop::Sand => tr("Sand"),
+        Backdrop::Sage => tr("Sage"),
+        Backdrop::Lilac => tr("Lilac"),
+        Backdrop::Slate => tr("Slate"),
+    }
+}
 
 pub struct Desktop {
     /// What putting the standard icons back did, in a sentence.
@@ -68,7 +80,7 @@ impl Desktop {
         Rect::new(
             area.x,
             area.bottom() - theme::CONTROL_HEIGHT,
-            widgets::button_width(PUT_BACK),
+            widgets::button_width(tr(PUT_BACK)),
             theme::CONTROL_HEIGHT,
         )
     }
@@ -79,27 +91,27 @@ impl Desktop {
         match standard::put_back(&mut Disk) {
             Ok(written) if written.is_empty() => {
                 test_line!("settings", "no standard icon is missing");
-                self.said = String::from("None of the seven is missing.");
+                self.said = String::from(tr("None of the seven is missing."));
             }
             Ok(written) => {
                 let labels: Vec<&str> = written.iter().map(|link| shortcut::label(link)).collect();
                 let listed = labels.join(", ");
-                let (count, were) = match labels.len() {
-                    1 => (String::from("1 standard icon"), "was"),
-                    more => (format!("{more} standard icons"), "were"),
+                let count = match labels.len() {
+                    1 => String::from("1 standard icon"),
+                    more => format!("{more} standard icons"),
                 };
                 let _ = system::write_log(LogLevel::Ok, &format!("Put {count} back on the desktop ({listed})"));
                 test_line!("settings", "put back on the desktop: {}", written.join(", "));
                 // The line has room for three names; more are counted.
                 self.said = match labels.len() {
-                    1..=3 => format!("Put back: {listed}."),
-                    _ => format!("{count} {were} put back."),
+                    1..=3 => tf!("Put back: {listed}.", listed = listed),
+                    count => tf!("{count} standard icons were put back.", count = count),
                 };
             }
             Err(error) => {
                 test_line!("settings", "could not put the standard icons back: {}", widgets::explain_in_english(error));
-                let text = format!("The standard icons could not be put back. {}", widgets::explain(error));
-                place.tell(self, Dialog::message("Desktop", &text).warning());
+                let text = tf!("The standard icons could not be put back. {error}", error = widgets::explain(error));
+                place.tell(self, Dialog::message(tr("Desktop"), &text).warning());
             }
         }
     }
@@ -113,7 +125,7 @@ impl page::Page for Desktop {
     }
 
     fn title(&self) -> &'static str {
-        "Desktop"
+        t!("Desktop")
     }
 
     fn icon(&self) -> Icon {
@@ -121,7 +133,7 @@ impl page::Page for Desktop {
     }
 
     fn about(&self) -> &'static str {
-        "What is behind the windows."
+        t!("What is behind the windows.")
     }
 
     fn enter(&mut self, _: &mut Place<'_>) {
@@ -149,7 +161,7 @@ impl page::Page for Desktop {
         let content = place.area();
         switch::paint(painter, &SWITCHES, content, place.settings(), |switch| place.touch(Part::Switch(switch)));
         let first = Self::swatch_rect(content, Backdrop::ALL[0]);
-        painter.text(content.x, first.y - 26, "Colour of the desktop", theme::TEXT);
+        painter.text(content.x, first.y - 26, tr("Colour of the desktop"), theme::TEXT);
         for backdrop in Backdrop::ALL {
             let area = Self::swatch_rect(content, backdrop);
             let chosen = backdrop == place.settings().backdrop;
@@ -161,7 +173,7 @@ impl page::Page for Desktop {
             } else if place.is_over(Part::Colour(backdrop)) {
                 painter.stroke(area.inset(-2), theme::RADIUS_CONTROL + 2, theme::BORDER);
             }
-            let name = backdrop.name();
+            let name = name_of(backdrop);
             let color = if chosen { theme::TEXT } else { theme::TEXT_MUTED };
             painter.text(area.x + (area.w - font::text_width(name)) / 2, area.bottom() + 8, name, color);
         }
@@ -177,10 +189,10 @@ impl page::Page for Desktop {
 
         // The icons of a new desktop, for where they are gone.
         let button = Self::put_back_rect(content);
-        let said = if self.said.is_empty() { PUT_BACK_HINT } else { self.said.as_str() };
+        let said = if self.said.is_empty() { tr(PUT_BACK_HINT) } else { self.said.as_str() };
         let muted = theme::TEXT_MUTED;
         painter.text_fitted(content.x, button.y - 12 - CELL_H as i32, said, content.w, muted, font::Weight::Regular);
-        widgets::button(painter, button, PUT_BACK, Look::Plain, place.touch(Part::PutBack));
+        widgets::button(painter, button, tr(PUT_BACK), Look::Plain, place.touch(Part::PutBack));
     }
 
     fn told(&self, place: &Place<'_>) -> String {

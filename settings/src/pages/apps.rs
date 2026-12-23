@@ -22,7 +22,7 @@ use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Dialog, Look};
-use duffos_sdk::lang::shown;
+use duffos_sdk::lang::{locale, shown, t, tf, tr};
 use duffos_sdk::packages::{self, Installed};
 use duffos_sdk::registry::system::Settings;
 use duffos_sdk::system::{self, LogLevel};
@@ -42,9 +42,29 @@ const APP_ROW: i32 = theme::ROW_HEIGHT;
 /// Width of the column of sizes in that list.
 const APP_SIZE: i32 = 9 * font::CELL_W as i32;
 /// The button that puts the marked program on the desktop.
-const ON_DESKTOP: &str = "Put on the desktop";
+const ON_DESKTOP: &str = t!("Put on the desktop");
+/// The button that takes it off the system.
+const UNINSTALL: &str = t!("Uninstall");
 
-/// A size in words: "72 KB".
+/// A size in the language in use: "72 KB".
+fn size_shown(bytes: u64) -> String {
+    match bytes {
+        0..1024 => tf!("{count} bytes", count = bytes),
+        1024..0x10_0000 => format!("{} KB", bytes.div_ceil(1024)),
+        _ => format!("{} MB", locale().decimal(bytes / 0x10_0000 * 10 + bytes % 0x10_0000 * 10 / 0x10_0000)),
+    }
+}
+
+/// What a program holds on the volume, in the language in use: "2 files,
+/// 72 KB".
+fn held_shown((files, bytes): (usize, u64)) -> String {
+    match files {
+        1 => tf!("1 file, {size}", size = size_shown(bytes)),
+        _ => tf!("{count} files, {size}", count = files, size = size_shown(bytes)),
+    }
+}
+
+/// A size as the automated tests are told it: "72 KB".
 fn size_words(bytes: u64) -> String {
     match bytes {
         0..1024 => format!("{bytes} bytes"),
@@ -53,7 +73,8 @@ fn size_words(bytes: u64) -> String {
     }
 }
 
-/// What a program holds on the volume, in words: "2 files, 72 KB".
+/// What a program holds on the volume, as the automated tests are told it:
+/// "2 files, 72 KB".
 fn held_words((files, bytes): (usize, u64)) -> String {
     format!("{files} {}, {}", if files == 1 { "file" } else { "files" }, size_words(bytes))
 }
@@ -120,7 +141,7 @@ impl Apps {
         Rect::new(
             area.x,
             area.bottom() - theme::CONTROL_HEIGHT,
-            widgets::button_width("Uninstall"),
+            widgets::button_width(tr(UNINSTALL)),
             theme::CONTROL_HEIGHT,
         )
     }
@@ -129,7 +150,7 @@ impl Apps {
     /// one that takes it off.
     fn on_desktop_rect(area: Rect) -> Rect {
         let uninstall = Self::uninstall_rect(area);
-        Rect::new(uninstall.right() + 10, uninstall.y, widgets::button_width(ON_DESKTOP), theme::CONTROL_HEIGHT)
+        Rect::new(uninstall.right() + 10, uninstall.y, widgets::button_width(tr(ON_DESKTOP)), theme::CONTROL_HEIGHT)
     }
 
     // --- What can be done -----------------------------------------------------
@@ -142,19 +163,27 @@ impl Apps {
         };
         let Installed { name, version, folder, .. } = &program;
         self.said.clear();
-        let mut question = format!(
-            "Take {name} {version} off the system? Its folder {folder} is removed with everything in it, and so is what \
-             the program has kept in the registry."
+        let mut question = tf!(
+            "Take {name} {version} off the system? Its folder {folder} is removed with everything in it, and so is what the program has kept in the registry.",
+            name = name,
+            version = version,
+            folder = folder
         );
         // The shortcuts to it on the desktop would lead nowhere.
         let leads_to_it = |held: &Shortcut| matches!(&held.points, Points::Program(id) if *id == program.id);
         let shortcuts = shortcut::those_in(&mut Disk, standard::FOLDER).unwrap_or_default();
         match shortcuts.iter().filter(|(_, held)| leads_to_it(held)).count() {
             0 => {}
-            1 => question.push_str(" Its shortcut on the desktop goes too."),
-            _ => question.push_str(" Its shortcuts on the desktop go too."),
+            1 => {
+                question.push(' ');
+                question.push_str(tr("Its shortcut on the desktop goes too."));
+            }
+            _ => {
+                question.push(' ');
+                question.push_str(tr("Its shortcuts on the desktop go too."));
+            }
         }
-        if place.tell(self, Dialog::confirm("Uninstall", &question, &["Uninstall", "Cancel"])) != 0 {
+        if place.tell(self, Dialog::confirm(tr(UNINSTALL), &question, &[tr(UNINSTALL), tr("Cancel")])) != 0 {
             return;
         }
         match packages::uninstall(&program.id) {
@@ -171,18 +200,19 @@ impl Apps {
                         LogLevel::Warn,
                         &format!("Settings — files of {name} could not be removed yet ({left}); the next start removes them"),
                     );
-                    let text = format!(
-                        "{name} was taken off the system. Some of its files could not be removed yet ({left}); the system \
-                         removes them when it starts next."
+                    let text = tf!(
+                        "{name} was taken off the system. Some of its files could not be removed yet ({left}); the system removes them when it starts next.",
+                        name = name,
+                        left = shown(&left)
                     );
-                    place.tell(self, Dialog::message("Uninstall", &text).warning());
+                    place.tell(self, Dialog::message(tr(UNINSTALL), &text).warning());
                 }
             }
             Err(error) => {
                 let _ = system::write_log(LogLevel::Warn, &format!("Settings — {name} was not uninstalled: {error}"));
                 test_line!("settings", "could not uninstall {}: {error}", program.id);
-                let text = format!("{name} could not be taken off the system: {}.", shown(&error));
-                place.tell(self, Dialog::message("Uninstall", &text).warning());
+                let text = tf!("{name} could not be taken off the system: {error}.", name = name, error = shown(&error));
+                place.tell(self, Dialog::message(tr(UNINSTALL), &text).warning());
             }
         }
         self.read(place);
@@ -229,7 +259,7 @@ impl Page for Apps {
     }
 
     fn title(&self) -> &'static str {
-        "Apps"
+        t!("Apps")
     }
 
     fn icon(&self) -> Icon {
@@ -237,7 +267,7 @@ impl Page for Apps {
     }
 
     fn about(&self) -> &'static str {
-        "The programs that were installed from packages."
+        t!("The programs that were installed from packages.")
     }
 
     fn enter(&mut self, place: &mut Place<'_>) {
@@ -296,8 +326,8 @@ impl Page for Apps {
         if self.apps.is_empty() {
             let room = list.w - 24;
             let muted = theme::TEXT_MUTED;
-            painter.text_fitted(list.x + 12, list.y + 12, "No program was installed from a package.", room, muted, font::Weight::Regular);
-            painter.text_fitted(list.x + 12, list.y + 32, "Open a package (a .duff file) to install one.", room, muted, font::Weight::Regular);
+            painter.text_fitted(list.x + 12, list.y + 12, tr("No program was installed from a package."), room, muted, font::Weight::Regular);
+            painter.text_fitted(list.x + 12, list.y + 32, tr("Open a package (a .duff file) to install one."), room, muted, font::Weight::Regular);
         }
         for row in self.top..(self.top + Self::visible_rows(content)).min(self.apps.len()) {
             let area = self.row_rect(content, row);
@@ -309,9 +339,9 @@ impl Page for Apps {
             }
             let program = &self.apps[row];
             painter.icon(Icon::Package, icons::SMALL, area.x + 8, area.y + (area.h - icons::SMALL as i32) / 2, theme::TEXT);
-            let size = self.sizes.get(row).copied().flatten().map_or(String::new(), |(_, bytes)| size_words(bytes));
+            let size = self.sizes.get(row).copied().flatten().map_or(String::new(), |(_, bytes)| size_shown(bytes));
             painter.text(area.right() - 10 - font::text_width(&size), text_y(area), &size, theme::TEXT_MUTED);
-            let version = format!("version {}", program.version);
+            let version = tf!("version {version}", version = program.version);
             let version_x = area.right() - 10 - APP_SIZE - font::text_width(&version);
             let x = area.x + 8 + icons::SMALL as i32 + 8;
             painter.text_fitted(x, text_y(area), &program.name, version_x - 12 - x, theme::TEXT, font::Weight::Bold);
@@ -321,15 +351,26 @@ impl Page for Apps {
         let about = match self.apps.get(self.cursor) {
             Some(_) if !self.said.is_empty() => self.said.clone(),
             Some(program) => match self.sizes.get(self.cursor).copied().flatten() {
-                Some(held) => format!("{} {} is in {}: {}.", program.name, program.version, program.folder, held_words(held)),
-                None => format!("{} {} is in {}.", program.name, program.version, program.folder),
+                Some(held) => tf!(
+                    "{name} {version} is in {folder}: {held}.",
+                    name = program.name,
+                    version = program.version,
+                    folder = program.folder,
+                    held = held_shown(held)
+                ),
+                None => tf!(
+                    "{name} {version} is in {folder}.",
+                    name = program.name,
+                    version = program.version,
+                    folder = program.folder
+                ),
             },
-            None => String::from("The system's own programs are not listed here."),
+            None => String::from(tr("The system's own programs are not listed here.")),
         };
         painter.text_fitted(list.x, list.bottom() + 12, &about, list.w, theme::TEXT_MUTED, font::Weight::Regular);
         let touch = |part: Part| place.touch(part).disabled(self.apps.is_empty());
-        widgets::button(painter, Self::uninstall_rect(content), "Uninstall", Look::Plain, touch(Part::Uninstall));
-        widgets::button(painter, Self::on_desktop_rect(content), ON_DESKTOP, Look::Plain, touch(Part::OnDesktop));
+        widgets::button(painter, Self::uninstall_rect(content), tr(UNINSTALL), Look::Plain, touch(Part::Uninstall));
+        widgets::button(painter, Self::on_desktop_rect(content), tr(ON_DESKTOP), Look::Plain, touch(Part::OnDesktop));
     }
 
     fn told(&self, place: &Place<'_>) -> String {
