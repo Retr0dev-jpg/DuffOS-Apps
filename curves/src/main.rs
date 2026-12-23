@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! curves.app            the curves go by at a quarter of a turn a second
-//! curves.app <turns>    at this many turns a second: 2, 0.1, -0.5
+//! curves.app <turns>    at this many turns a second: 2, 0.1, -0.5; 1000 at most
 //! ```
 //!
 //! The space bar stops them and lets them go on; Escape closes the window.
@@ -53,6 +53,9 @@ duffos_sdk::program! {
 const PICTURE_MS: u64 = 33;
 /// Turns a second, unless the program is told otherwise.
 const USUAL_SPEED: f64 = 0.25;
+/// The most that it can be told. Nobody sees a difference far below that; and with a
+/// number that is far too large, what is calculated from it is no number any more.
+const MOST_SPEED: f64 = 1000.0;
 /// Pictures between two lines for the tests.
 const REPORT: u32 = 100;
 
@@ -281,7 +284,7 @@ fn main() -> i32 {
         println!("Curves shows itself in a window, and the system has given it none.");
         return 1;
     };
-    let speed = env::arguments().next().and_then(|word| word.parse().ok()).filter(|speed: &f64| speed.is_finite());
+    let speed = env::arguments().next().and_then(|word| word.parse().ok()).filter(|speed: &f64| speed.abs() <= MOST_SPEED);
     let mut view = View::new(window, speed.unwrap_or(USUAL_SPEED));
     let mut last = time::uptime_ms();
     view.next_picture(0);
