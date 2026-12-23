@@ -16,3 +16,7 @@ hayro-interpret = { path = "interpret" }
 # Smooth outlines, strokes with dashes, pictures that are turned, and the ways to
 # blend. `simd` lets it use the vector registers every processor of DuffOS has.
 tiny-skia = { version = "=0.12.0", default-features = false, features = ["no-std-float", "simd"] }
+
+[dev-dependencies]
+# The tests hold the pages against pictures of what another program shows.
+duffos-picture = { path = "../../DuffOS/crates/picture" }
