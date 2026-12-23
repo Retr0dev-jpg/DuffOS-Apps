@@ -10,7 +10,7 @@ use crate::PageError;
 use crate::draw::{Drawing, Shared};
 use crate::layer::{CLEAR, Layer, pixel};
 use crate::memory::room;
-use crate::shape::{Area, MOST_A_SIDE, scales};
+use crate::shape::{Area, scales};
 
 /// So many pixels of a gradient are worked out at a time: each takes 16 bytes until
 /// it is a colour of the page.
@@ -61,7 +61,7 @@ pub fn tiles(
     let cell = tiling.bbox;
     let across = Steps::new(x_scale, [cell.x0, cell.x1], tiling.x_step, [seen.x0, seen.x1]);
     let down = Steps::new(y_scale, [cell.y0, cell.y1], tiling.y_step, [seen.y0, seen.y1]);
-    if across.size.max(down.size) > MOST_A_SIDE as f64 {
+    if across.size.max(down.size) > MOST_A_SIDE {
         return Ok(None);
     }
 
@@ -89,6 +89,9 @@ pub fn tiles(
     let repeats = across.repeats || down.repeats;
     tile.spread(place, repeats, !(straight || turned), area, &shared.space).map(Some)
 }
+
+/// A tile, or what is seen of it, has at most so many pixels each way.
+const MOST_A_SIDE: f64 = 8192.0;
 
 /// The tiles in one direction.
 struct Steps {

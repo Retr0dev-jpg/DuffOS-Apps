@@ -79,6 +79,7 @@ impl Layer {
             };
             to.fill_rect(all, &paint, skia::Transform::identity(), None);
         }
+        spread.pixels.iter_mut().for_each(settle);
         Ok(spread)
     }
 }
@@ -176,6 +177,7 @@ pub fn lay<'a>(
                 let ready = &ready[(y - first) as usize * width..][..width];
                 let row = &mut layer.row_mut(y)[from..][..width];
                 row.iter_mut().zip(ready).for_each(|(below, above)| blend::lay(*above, below, blend));
+                row.iter_mut().for_each(settle);
             }
         } else if !usual {
             let height = (end - first) as usize;
@@ -239,7 +241,7 @@ fn over(below: &mut [u32], parts: &[u8], colours: Colours<'_>) {
 }
 
 /// No colour may be stronger than what it covers allows, or it would spill into its
-/// neighbour. The ways that mix colours in another order can miss that by a little.
+/// neighbour. Whoever mixes colours in another order can miss that by a little.
 fn settle(pixel: &mut u32) {
     let [red, green, blue, alpha] = pixel.to_le_bytes();
     *pixel = u32::from_le_bytes([red.min(alpha), green.min(alpha), blue.min(alpha), alpha]);

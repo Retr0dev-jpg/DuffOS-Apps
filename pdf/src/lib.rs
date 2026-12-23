@@ -9,7 +9,7 @@
 //! |---|---|
 //! | `draw.rs` | takes the steps, and keeps the clips and the groups |
 //! | `shape.rs` | how much of each pixel a shape covers: outlines, lines, clips |
-//! | `cut.rs` | outlines without what is outside of the area that is drawn |
+//! | `fill.rs` | what is inside of an outline |
 //! | `letters.rs` | the same for letters, which are kept |
 //! | `picture.rs` | pictures in the size they have on the page |
 //! | `paint.rs` | gradients, and tiles that repeat |
@@ -27,8 +27,8 @@
 extern crate alloc;
 
 mod blend;
-mod cut;
 mod draw;
+mod fill;
 mod layer;
 mod letters;
 mod memory;

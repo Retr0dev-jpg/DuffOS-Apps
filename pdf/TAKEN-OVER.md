@@ -35,6 +35,7 @@ python3 pdf/taken-over/take_over.py hayro-font-0.6.0.crate pdf/font
 **By hand, in `font`**
 
 * `cid.rs`: a table is not told how large it will become. Tables that are kept in order have no use for it.
+* `true_type.rs`: a letter with a number as large as numbers get does not count up beyond it. That ended the program.
 * `cid.rs`, a test only: its lock is that of the real standard library.
 
 **By hand, in `interpret`**

@@ -11,17 +11,9 @@ use pdf_lite::float::Float;
 use tiny_skia as skia;
 
 use crate::PageError;
-use crate::cut::cut;
+use crate::fill::fill;
 use crate::memory::{Block, Space};
 
-/// Shapes of at most so many pixels are looked at more closely: a pixel is
-/// judged by 256 places in it instead of 16. That is what letters and thin things
-/// need, and it costs too much for large ones.
-const CLOSELY: usize = 1 << 14;
-/// `tiny-skia` rasterizes at most so many pixels each way at once.
-pub const MOST_A_SIDE: usize = 8191;
-/// How many times finer each way.
-const FINER: usize = 4;
 /// A line whose dashes repeat in less than this many pixels looks as one without.
 const SHORTEST_DASHES: f64 = 0.1;
 /// A line of more dashes is drawn without them. Nobody can see so many on a page
@@ -195,10 +187,7 @@ impl Cover {
         space: &Space,
     ) -> Result<Self, PageError> {
         let area = Area::around(place.transform_rect_bbox(path.control_box())).meet(limits);
-        Self::rasterize(area, rule, space, |place_in_area, width, height| {
-            let place = place_in_area * place;
-            cut(path.elements().iter().map(|element| place * *element), width, height)
-        })
+        Self::filled(area, path.elements().iter().map(|element| place * *element), rule, space)
     }
 
     /// A line along an outline, never thinner than `thinnest` pixels.
@@ -260,64 +249,27 @@ impl Cover {
             [sides.left(), sides.top(), sides.right(), sides.bottom()].map(f64::from);
         let touched = back.transform_rect_bbox(Rect::new(left, top, right, bottom));
         let area = Area::around(touched).meet(limits);
-        Self::rasterize(area, FillRule::NonZero, space, |place_in_area, width, height| {
-            let place = place_in_area * back;
-            let at = |point: skia::Point| Point::new(point.x.into(), point.y.into());
-            let elements = path.segments().map(|segment| match segment {
-                skia::PathSegment::MoveTo(end) => PathEl::MoveTo(at(end)),
-                skia::PathSegment::LineTo(end) => PathEl::LineTo(at(end)),
-                skia::PathSegment::QuadTo(by, end) => PathEl::QuadTo(at(by), at(end)),
-                skia::PathSegment::CubicTo(by, and, end) => PathEl::CurveTo(at(by), at(and), at(end)),
-                skia::PathSegment::Close => PathEl::ClosePath,
-            });
-            cut(elements.map(|element| place * element), width, height)
-        })
+        let at = |point: skia::Point| back * Point::new(point.x.into(), point.y.into());
+        let elements = path.segments().map(|segment| match segment {
+            skia::PathSegment::MoveTo(end) => PathEl::MoveTo(at(end)),
+            skia::PathSegment::LineTo(end) => PathEl::LineTo(at(end)),
+            skia::PathSegment::QuadTo(by, end) => PathEl::QuadTo(at(by), at(end)),
+            skia::PathSegment::CubicTo(by, and, end) => PathEl::CurveTo(at(by), at(and), at(end)),
+            skia::PathSegment::Close => PathEl::ClosePath,
+        });
+        Self::filled(area, elements, FillRule::NonZero, space)
     }
 
-    /// `path` gives the outline as seen from the corner of the area, which may be
-    /// looked at more closely, for so many pixels across and down.
-    fn rasterize(
+    /// What of an area is inside of an outline on the page.
+    fn filled(
         area: Area,
+        elements: impl Iterator<Item = PathEl>,
         rule: FillRule,
         space: &Space,
-        path: impl FnOnce(Affine, usize, usize) -> Option<skia::Path>,
     ) -> Result<Self, PageError> {
-        let longest = area.width().max(area.height());
-        let times = if area.pixels() <= CLOSELY && longest * FINER <= MOST_A_SIDE { FINER } else { 1 };
-        let place = Affine::scale(times as f64) * Affine::translate((-f64::from(area.left), -f64::from(area.top)));
-        let (width, height) = (area.width() * times, area.height() * times);
-        let Some(size) = skia::IntSize::from_wh(width as u32, height as u32) else {
-            return Ok(Self::whole(Area::NOTHING));
-        };
-        let Some(path) = path(place, width, height) else { return Ok(Self::whole(Area::NOTHING)) };
-
-        // The crate wants the memory to be its own while it draws.
-        let counted = space.block(width * height, 0_u8)?;
-        let Some(mut mask) = skia::Mask::from_vec(counted.take(), size) else {
-            return Ok(Self::whole(Area::NOTHING));
-        };
-        let rule = match rule {
-            FillRule::NonZero => skia::FillRule::Winding,
-            FillRule::EvenOdd => skia::FillRule::EvenOdd,
-        };
-        mask.fill_path(&path, rule, true, skia::Transform::identity());
-
+        let to_area = Affine::translate((-f64::from(area.left), -f64::from(area.top)));
         let mut cover = Self::new(area, space)?;
-        if times == 1 {
-            cover.parts_mut().copy_from_slice(mask.data());
-            return Ok(cover);
-        }
-        let rows = mask.data().chunks_exact(width * times);
-        for (row, fine) in cover.parts_mut().chunks_exact_mut(area.width()).zip(rows) {
-            for (x, cover) in row.iter_mut().enumerate() {
-                let sum: u32 = fine
-                    .chunks_exact(width)
-                    .flat_map(|fine_row| &fine_row[x * times..][..times])
-                    .map(|part| u32::from(*part))
-                    .sum();
-                *cover = ((sum + 8) / 16) as u8;
-            }
-        }
+        fill(elements.map(|element| to_area * element), rule, area.width(), cover.parts_mut());
         Ok(cover)
     }
 }
