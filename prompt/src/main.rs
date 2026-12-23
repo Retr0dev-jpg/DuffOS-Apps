@@ -5,6 +5,15 @@
 //! This program connects it to the real system: the terminal in the window,
 //! the key presses that arrive at the window, the files, the registry, the
 //! other programs and the power control.
+//!
+//! Without arguments it is a prompt. It can also run one thing and be over:
+//!
+//! * `prompt.app <script> [argument]...` runs the commands in a file, and
+//!   leaves the window open until somebody has read what is in it,
+//! * `prompt.app -c <commands> [argument]...` runs these commands and ends.
+//!
+//! What they write goes to the window, and to the program that has started
+//! this one; the code it ends with is theirs.
 
 #![no_std]
 #![no_main]
@@ -17,6 +26,7 @@ mod firmware;
 mod terminal;
 
 use alloc::format;
+use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -62,6 +72,12 @@ const NOTEPAD: &str = "/System/Apps/notepad.app";
 
 /// Rows that one notch of the mouse wheel scrolls.
 const WHEEL_ROWS: isize = 3;
+/// The argument that says that the next one is commands and no file.
+const COMMANDS: &str = "-c";
+/// The code this program ends with if it was started the wrong way. Every
+/// command of the shell says it with the same number.
+const WRONG_CALL: i32 = 2;
+
 /// How long the prompt waits for a program to write something before it
 /// looks at the keyboard again, in milliseconds.
 const PROGRAM_WAIT_MS: u64 = 50;
@@ -141,6 +157,11 @@ struct Session {
     mirror: Mirror,
     /// The left mouse button is held and draws a selection.
     selecting: bool,
+    /// Whether what is shown is also handed to the program that has started
+    /// this one.
+    hands_on: bool,
+    /// The window was to be closed while a command waited for a line.
+    closing: bool,
     /// Whether what is carried over the window is files, whose paths the
     /// prompt takes: asked once, when they come. `None` while nothing is
     /// carried over it.
@@ -208,6 +229,9 @@ impl Env for Session {
         self.terminal.write(text);
         self.terminal.render_if_due();
         self.mirror.output(text);
+        if self.hands_on {
+            io::print(text);
+        }
     }
 
     fn clear_screen(&mut self) {
@@ -302,6 +326,27 @@ impl Env for Session {
     fn end_program(&mut self) {
         if let Some(child) = &self.program {
             let _ = child.kill();
+        }
+    }
+
+    fn program_number(&mut self) -> u32 {
+        env::program()
+    }
+
+    fn read_line(&mut self) -> Option<String> {
+        // What is typed here is no command, so it is not among those that
+        // the arrow keys bring back.
+        match self.line(&mut LineEditor::new(), "") {
+            Line::Entered(line) => Some(line),
+            Line::Cancelled(_) => {
+                // The shell says what has happened.
+                self.terminal.end_input();
+                None
+            }
+            Line::End => {
+                self.closing = true;
+                None
+            }
         }
     }
 
@@ -430,10 +475,33 @@ enum Typed {
     End,
 }
 
+/// How the typing of a line came to its end.
+enum Line {
+    /// With Enter.
+    Entered(String),
+    /// With Ctrl+C. The text is what stands there; the line is still open.
+    Cancelled(String),
+    /// The program has to end.
+    End,
+}
+
 impl Session {
-    /// Shows the prompt and lets the user type a command line. Returns
-    /// `None` if the program was told to end instead.
-    fn read_line(&mut self, editor: &mut LineEditor, prompt: &str) -> Option<String> {
+    fn new(window: Rc<Window>, hands_on: bool) -> Self {
+        Self {
+            terminal: Terminal::new(window),
+            mirror: Mirror::new(),
+            selecting: false,
+            hands_on,
+            closing: false,
+            takes: None,
+            program: None,
+            connections: Vec::new(),
+            next_connection: 1,
+        }
+    }
+
+    /// Shows the prompt and lets the user type a line.
+    fn line(&mut self, editor: &mut LineEditor, prompt: &str) -> Line {
         self.terminal.write(prompt);
         self.terminal.set_input(&editor.text(), editor.cursor());
         self.mirror.prompt(prompt);
@@ -443,7 +511,7 @@ impl Session {
             let edit = match self.at_the_prompt(event) {
                 Typed::End => {
                     self.terminal.end_input();
-                    return None;
+                    return Line::End;
                 }
                 Typed::Nothing => continue,
                 Typed::Paste(text) => editor.insert(&text),
@@ -455,17 +523,19 @@ impl Session {
                 Edit::Submitted(line) => {
                     self.terminal.end_input();
                     self.mirror.entered(&line);
-                    return Some(line);
+                    return Line::Entered(line);
                 }
-                Edit::Cancelled(text) => {
-                    let shown = format!("{text}^C");
-                    self.terminal.set_input(&shown, shown.chars().count());
-                    self.terminal.end_input();
-                    self.mirror.entered("^C");
-                    return Some(String::new());
-                }
+                Edit::Cancelled(text) => return Line::Cancelled(text),
             }
         }
+    }
+
+    /// Ends the line that was being typed after Ctrl+C, and shows that.
+    fn cancel(&mut self, text: &str) {
+        let shown = format!("{text}^C");
+        self.terminal.set_input(&shown, shown.chars().count());
+        self.terminal.end_input();
+        self.mirror.entered("^C");
     }
 
     /// Deals with something that happened to the window while the prompt
@@ -576,6 +646,52 @@ impl Session {
         }
     }
 
+    /// Does what a command line has asked for beyond itself. Returns the
+    /// code this program is to end with, if it is.
+    fn after(&mut self, outcome: Outcome) -> Option<i32> {
+        let asked = match outcome {
+            Outcome::Continue => return self.closing.then_some(0),
+            Outcome::Exit(code) => return Some(code),
+            Outcome::Reboot => system::restart(),
+            Outcome::Shutdown => system::power_off(),
+        };
+        if let Err(error) = asked {
+            self.print(&format!("The system did not take the request: {}.\n", words(&error)));
+            return None;
+        }
+        // The rest is up to the shutdown sequence, which ends this program
+        // like every other one, unless the user calls it off because of
+        // work that is not saved.
+        if self.wait_for_close() {
+            self.closing = true;
+            return Some(0);
+        }
+        self.print("The shutdown was called off.\n");
+        None
+    }
+
+    /// The script `name` has ended with this code. What it wrote stays in
+    /// the window until the user has seen it: a script can be started from
+    /// other places than a prompt.
+    fn stay(&mut self, name: &str, code: i32) {
+        let ended = match code {
+            0 => format!("\n\"{name}\" is over."),
+            code => format!("\n\"{name}\" has ended with code {code}."),
+        };
+        // This is for the window only, and nothing the script has written.
+        self.hands_on = false;
+        self.print(&format!("{ended} Press Enter to close the window.\n"));
+        loop {
+            self.terminal.render();
+            let event = self.terminal.window().next_event();
+            match self.at_the_prompt(event) {
+                Typed::End => return,
+                Typed::Key(key) if matches!(key.key, Key::Enter | Key::Escape) => return,
+                _ => {}
+            }
+        }
+    }
+
     /// After a shutdown was asked for: waits until the program is told to
     /// end. Returns `false` if the shutdown was called off instead.
     fn wait_for_close(&mut self) -> bool {
@@ -590,49 +706,62 @@ impl Session {
     }
 }
 
-/// Where the program begins: runs a command prompt in its window until the
-/// window is closed or the system shuts down.
+/// Where the program begins.
 fn main() -> i32 {
     let Some(window) = Window::open() else {
         println!("The Command Prompt shows itself in a window, and the system has given it none.");
         return 1;
     };
-    let mut session = Session {
-        terminal: Terminal::new(window),
-        mirror: Mirror::new(),
-        selecting: false,
-        takes: None,
-        program: None,
-        connections: Vec::new(),
-        next_connection: 1,
-    };
+    let arguments: Vec<String> = env::arguments().map(String::from).collect();
+    match arguments.split_first() {
+        None => prompt(Session::new(window, false)),
+        Some((first, rest)) => run(Session::new(window, true), first, rest),
+    }
+}
+
+/// Runs a command prompt until its window is closed, `exit` is entered or
+/// the system shuts down.
+fn prompt(mut session: Session) -> i32 {
     let mut shell = Shell::new();
     let mut editor = LineEditor::new();
     session.print(&format!(
         "DuffOS {}\nType \"help\" for the list of commands.\n\n",
         system::version()
     ));
-
-    while let Some(line) = session.read_line(&mut editor, &shell.prompt()) {
-        if env::is_crash_test() && crash::command(&line, &mut session) {
-            continue;
+    let mut outcome = shell.begin(&mut session);
+    loop {
+        if let Some(code) = session.after(outcome) {
+            return code;
         }
-        let asked = match shell.execute(&line, &mut session) {
-            Outcome::Continue => continue,
-            Outcome::Reboot => system::restart(),
-            Outcome::Shutdown => system::power_off(),
+        outcome = match session.line(&mut editor, &shell.prompt()) {
+            Line::Entered(line) if env::is_crash_test() && crash::command(&line, &mut session) => Outcome::Continue,
+            Line::Entered(line) => shell.execute(&line, &mut session),
+            Line::Cancelled(text) => {
+                session.cancel(&text);
+                shell.cancel();
+                Outcome::Continue
+            }
+            Line::End => return 0,
         };
-        if let Err(error) = asked {
-            session.print(&format!("The system did not take the request: {}.\n", words(&error)));
-            continue;
-        }
-        // The rest is up to the shutdown sequence, which ends this program
-        // like every other one, unless the user calls it off because of
-        // work that is not saved.
-        if session.wait_for_close() {
-            break;
-        }
-        session.print("The shutdown was called off.\n");
     }
-    0
+}
+
+/// Runs the script `first`, or with `-c` the commands behind it, in the
+/// folder this program was started in. Returns the code they end with.
+fn run(mut session: Session, first: &str, rest: &[String]) -> i32 {
+    let mut shell = Shell::in_folder(&env::folder());
+    let commands = first == COMMANDS;
+    let outcome = if !commands {
+        shell.run_script(first, rest, &mut session)
+    } else if let Some((commands, rest)) = rest.split_first() {
+        shell.run_commands(commands, rest, &mut session)
+    } else {
+        session.print("prompt.app: missing commands after -c\n");
+        Outcome::Exit(WRONG_CALL)
+    };
+    let code = session.after(outcome).unwrap_or(0);
+    if !commands && !session.closing {
+        session.stay(first, code);
+    }
+    code
 }
