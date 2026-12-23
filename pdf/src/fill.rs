@@ -26,9 +26,11 @@ const NEAR_ENOUGH: f64 = 0.02;
 /// of the area needs only one.
 const MOST_LINES: f64 = 64.0;
 /// An outline of more lines than this, or that cross more rows, is too much for a page:
-/// it would take two hundred megabytes, or minutes.
+/// it would take two hundred megabytes, or half a minute in which nobody could stop it.
+/// It is still enough for six thousand lines from the top to the bottom of the largest
+/// page.
 const MOST_LINES_AT_ALL: usize = 1 << 21;
-const MOST_CROSSINGS: i64 = 1 << 29;
+const MOST_CROSSINGS: i64 = 1 << 27;
 /// How often a curve is halved. Then its parts are smaller than anything a number can
 /// tell apart, however large it was.
 const MOST_HALVES: u32 = 80;
