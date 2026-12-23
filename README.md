@@ -57,6 +57,7 @@ here are single programs, each with a version of its own
 | Installer | 0.6.0 | `installer/` | Part of the system: `/System/Apps/installer.app` |
 | Desktop | 0.6.0 | `desktop/` | Part of the system: `/System/Apps/desktop.app` |
 | Message | 0.6.0 | `message/` | Part of the system: `/System/Apps/message.app` |
+| curl | 0.6.0 | `curl/` | Part of the system: `/System/Apps/curl.app`. The command `curl` of the Command Prompt starts it; it has no window. |
 | Registry Editor | 0.6.0 | `regedit/` | Part of the system: `/System/Apps/regedit.app` |
 | Clock | 2.0.0 | `clock/` | The package [`clock-2.0.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-2.0.0); the image of the system carries it in `/samples`. The clock before alarms, timer and stopwatch is [`clock-1.0.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-1.0.0) |
 | Clock | 2.1.0 | `clock-seconds/` | The package [`clock-2.1.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-2.1.0); the image of the system carries it in `/samples`. The one before is [`clock-1.1.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-1.1.0) |
