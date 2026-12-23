@@ -40,6 +40,7 @@ use core::mem;
 
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
+use duffos_sdk::lang::tr;
 use duffos_sdk::{appearance, env, println};
 
 use crate::frame::Frame;
@@ -267,7 +268,7 @@ fn run(window: Rc<Window>) {
 /// Where the program begins: with its window.
 fn main() -> i32 {
     let Some(window) = Window::open() else {
-        println!("Settings shows itself in a window, and the system has given it none.");
+        println!("{}", tr("Settings shows itself in a window, and the system has given it none."));
         return 1;
     };
     run(window);

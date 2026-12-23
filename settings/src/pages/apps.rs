@@ -22,7 +22,7 @@ use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Dialog, Look};
-use duffos_sdk::lang::{locale, shown, t, tf, tr};
+use duffos_sdk::lang::{locale, shown, t, tf, tr, tr_name};
 use duffos_sdk::packages::{self, Installed};
 use duffos_sdk::registry::system::Settings;
 use duffos_sdk::system::{self, LogLevel};
@@ -162,10 +162,12 @@ impl Apps {
             return;
         };
         let Installed { name, version, folder, .. } = &program;
+        // As the Menu calls it; the log has the English name.
+        let called = tr_name(name);
         self.said.clear();
         let mut question = tf!(
             "Take {name} {version} off the system? Its folder {folder} is removed with everything in it, and so is what the program has kept in the registry.",
-            name = name,
+            name = called,
             version = version,
             folder = folder
         );
@@ -202,7 +204,7 @@ impl Apps {
                     );
                     let text = tf!(
                         "{name} was taken off the system. Some of its files could not be removed yet ({left}); the system removes them when it starts next.",
-                        name = name,
+                        name = called,
                         left = shown(&left)
                     );
                     place.tell(self, Dialog::message(tr(UNINSTALL), &text).warning());
@@ -211,7 +213,7 @@ impl Apps {
             Err(error) => {
                 let _ = system::write_log(LogLevel::Warn, &format!("Settings — {name} was not uninstalled: {error}"));
                 test_line!("settings", "could not uninstall {}: {error}", program.id);
-                let text = tf!("{name} could not be taken off the system: {error}.", name = name, error = shown(&error));
+                let text = tf!("{name} could not be taken off the system: {error}.", name = called, error = shown(&error));
                 place.tell(self, Dialog::message(tr(UNINSTALL), &text).warning());
             }
         }
@@ -227,10 +229,11 @@ impl Apps {
         match shortcut::place(&mut Disk, standard::FOLDER, &program.name, &Shortcut::to_program(&program.id)) {
             Ok(link) => {
                 test_line!("settings", "put {} on the desktop as {link}", program.id);
-                self.said = several::shortcut_made(&program.name, shortcut::label(&link));
+                let label = shortcut::shown_label(shortcut::label(&link), &program.name);
+                self.said = several::shortcut_made(tr_name(&program.name), &label);
             }
             Err(error) => {
-                let words = several::no_shortcut(&program.name, widgets::explain(error));
+                let words = several::no_shortcut(tr_name(&program.name), widgets::explain(error));
                 test_line!(
                     "settings",
                     "could not put {} on the desktop: {}",
@@ -344,7 +347,7 @@ impl Page for Apps {
             let version = tf!("version {version}", version = program.version);
             let version_x = area.right() - 10 - APP_SIZE - font::text_width(&version);
             let x = area.x + 8 + icons::SMALL as i32 + 8;
-            painter.text_fitted(x, text_y(area), &program.name, version_x - 12 - x, theme::TEXT, font::Weight::Bold);
+            painter.text_fitted(x, text_y(area), tr_name(&program.name), version_x - 12 - x, theme::TEXT, font::Weight::Bold);
             painter.text(version_x, text_y(area), &version, theme::TEXT_MUTED);
         }
 
@@ -353,14 +356,14 @@ impl Page for Apps {
             Some(program) => match self.sizes.get(self.cursor).copied().flatten() {
                 Some(held) => tf!(
                     "{name} {version} is in {folder}: {held}.",
-                    name = program.name,
+                    name = tr_name(&program.name),
                     version = program.version,
                     folder = program.folder,
                     held = held_shown(held)
                 ),
                 None => tf!(
                     "{name} {version} is in {folder}.",
-                    name = program.name,
+                    name = tr_name(&program.name),
                     version = program.version,
                     folder = program.folder
                 ),

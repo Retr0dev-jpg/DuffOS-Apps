@@ -232,3 +232,5 @@
 "The clock stays as it is: set it above." = "L'orologio non cambia: regolalo qui sopra."
 "It goes by the computer's clock, in summer too." = "Segue l'orologio del computer, anche d'estate."
 "DuffOS knows no summer time: add an hour in summer." = "Niente ora legale: d'estate scegli un'ora in più."
+
+"Settings shows itself in a window, and the system has given it none." = "Impostazioni si mostra in una finestra, e il sistema non gliene ha data nessuna."
