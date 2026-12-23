@@ -1,11 +1,9 @@
-//! How urgent a program is beside the others: what the system refuses, and two programs
-//! that show what the levels are for.
-
-use core::hint::black_box;
+//! How urgent a program is beside the others: what the system refuses, and a program that
+//! has only what the others leave.
 
 use duffos_sdk::abi::{Error, call};
 use duffos_sdk::process::{self, Level};
-use duffos_sdk::{env, println, time};
+use duffos_sdk::{env, println};
 
 use crate::{endless, refused};
 
@@ -56,26 +54,4 @@ pub fn endless_in_the_background() -> i32 {
         return 3;
     }
     endless()
-}
-
-/// Computes the same ten times, and says how long the quickest took: longer if others have
-/// the processor meanwhile. If they take turns with it, that slows every one of the ten; a
-/// computer that emulates this one and has something else to do for a moment does not.
-pub fn work() -> i32 {
-    /// About a tenth of a second for an emulated processor.
-    const STEPS: u64 = 50_000_000;
-    let mut number = black_box(1u64);
-    let quickest = (0..10).map(|_| {
-        let began = time::uptime_ms();
-        // Every step needs the one before, and the compiler has no shorter way for several.
-        for _ in 0..STEPS {
-            number ^= number << 13;
-            number ^= number >> 7;
-            number ^= number << 17;
-        }
-        number = black_box(number);
-        time::uptime_ms() - began
-    });
-    println!("faults: a tenth of my work took {} ms.", quickest.min().unwrap_or_default());
-    0
 }

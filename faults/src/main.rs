@@ -5,8 +5,7 @@
 //! say in the log what it did, and to go on as if nothing had happened; or,
 //! where a system call is asked something impossible, to refuse. One mode does
 //! what a program may do, `vector`, and the system is expected to keep others
-//! out of its registers; and `work` does nothing but that, to show what the others
-//! take from it.
+//! out of its registers.
 //!
 //! ```text
 //! faults.app                 lists the modes
@@ -57,7 +56,7 @@ const KERNEL_LOW: usize = 0x10_0000;
 /// and returns the code to end with if it was a call that is refused.
 type Mode = fn() -> i32;
 
-const MODES: [(&str, &str, Mode); 26] = [
+const MODES: [(&str, &str, Mode); 25] = [
     ("read-kernel", "reads memory of the kernel", read_kernel),
     ("write-kernel", "writes to memory of the kernel", write_kernel),
     ("jump-kernel", "jumps to an address of the kernel", jump_kernel),
@@ -74,7 +73,6 @@ const MODES: [(&str, &str, Mode); 26] = [
     ("run-data", "jumps into its own data", run_data),
     ("loop", "never ends and never calls the system", endless),
     ("loop-low", "the same, after saying that nobody waits for it", level::endless_in_the_background),
-    ("work", "computes the same ten times, and says how long the quickest took", level::work),
     ("level", "asks to go before other programs", level::choose),
     ("memory", "asks for more memory than a program may have", memory),
     ("given-back", "reads memory that it has given back", given_back),

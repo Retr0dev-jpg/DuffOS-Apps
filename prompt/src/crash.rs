@@ -32,8 +32,8 @@
 //!   in them,
 //! * `crash keys`: the desktop tells the tests how long it took, since the last time,
 //!   from a key, a click or a movement of the mouse to the screen,
-//! * `crash work`: this program computes the same ten times, and says how long the quickest
-//!   took: longer if others have the processor meanwhile,
+//! * `crash shares` and `crash shares work`: how the processors were shared out among the
+//!   programs for three seconds, in which this one sleeps or computes,
 //! * `crash stress <seconds> <n>`: the kernel keeps all processors busy for so
 //!   long with what they can get into each other's way with, halts all but one `n`
 //!   times in between and starts them again; and this program says what memory is
@@ -48,7 +48,6 @@
 use alloc::format;
 use alloc::string::String;
 use core::arch::asm;
-use core::hint::black_box;
 
 use duffos_sdk::files::{self as fs, path};
 use duffos_sdk::process::{self, Exit};
@@ -63,32 +62,15 @@ const RUN_MS: u64 = 30_000;
 /// How long a run that was ended has for being over, in milliseconds.
 const END_MS: u64 = 5000;
 
+/// For how long `crash shares` looks, in milliseconds.
+const SHARES_MS: u64 = 3000;
+
 /// An address at which no program has memory.
 const NOWHERE: usize = 0x10;
 
 /// Says that the system did not do what a command asked for.
 fn refused(session: &mut Session, command: &str, error: Error) {
     session.print(&format!("{command}: {}\n", error.message()));
-}
-
-/// Computes the same ten times. Returns how many milliseconds the quickest took: others that
-/// take turns with this program slow every one of them.
-fn work() -> u64 {
-    /// About a tenth of a second for an emulated processor.
-    const STEPS: u64 = 50_000_000;
-    let mut number = black_box(1u64);
-    let quickest = (0..10).map(|_| {
-        let began = time::uptime_ms();
-        // Every step needs the one before, and the compiler has no shorter way for several.
-        for _ in 0..STEPS {
-            number ^= number << 13;
-            number ^= number >> 7;
-            number ^= number << 17;
-        }
-        number = black_box(number);
-        time::uptime_ms() - began
-    });
-    quickest.min().unwrap_or_default()
 }
 
 /// Never comes back, and never asks the system for anything: what a
@@ -165,7 +147,15 @@ pub fn command(line: &str, session: &mut Session) -> bool {
                 refused(session, line, error);
             }
         }
-        "crash work" => session.print(&format!("crash work: a tenth of my work took {} ms.\n", work())),
+        "crash shares" => shares(session, line, || {
+            let _ = time::sleep_ms(SHARES_MS);
+        }),
+        "crash shares work" => shares(session, line, || {
+            let began = time::uptime_ms();
+            while time::uptime_ms() - began < SHARES_MS {
+                core::hint::spin_loop();
+            }
+        }),
         // The seven that follow do not come back where they work.
         "crash" => {
             if let Err(error) = test::panic() {
@@ -331,6 +321,39 @@ fn stress(session: &mut Session, seconds: u16, restarts: u16) {
         }
         Err(error) => refused(session, "crash stress", error),
     }
+}
+
+/// Says how the processors were shared out while `meanwhile` ran, in hundredths of what all
+/// of them had to give. How long some work takes would say less: a computer that emulates
+/// this one and is busy itself makes it take twice as long, but slows down everybody alike.
+fn shares(session: &mut Session, command: &str, meanwhile: impl FnOnce()) {
+    let outcome = system::tasks().and_then(|before| {
+        meanwhile();
+        Ok((before, system::tasks()?))
+    });
+    let (before, after) = match outcome {
+        Ok(looks) => looks,
+        Err(error) => return refused(session, command, error),
+    };
+    let had = |task: &system::Task| {
+        let earlier = before.tasks.iter().find(|earlier| (earlier.program, earlier.slot) == (task.program, task.slot));
+        task.cpu_time.saturating_sub(earlier.map_or(0, |earlier| earlier.cpu_time))
+    };
+    let own = Some(env::program());
+    let (mut mine, mut others, mut low) = (0, 0, 0);
+    for task in after.tasks.iter().filter(|task| task.program.is_some()) {
+        let share = match task {
+            _ if task.program == own => &mut mine,
+            _ if task.low_priority => &mut low,
+            _ => &mut others,
+        };
+        *share += had(task);
+    }
+    let time = after.now.saturating_sub(before.now).max(1);
+    let [mine, others, low] = [mine, others, low].map(|share| share.saturating_mul(100) / time);
+    session.print(&format!(
+        "Of the processors {mine} hundredths were for this program, {others} for others, and {low} for those of a low priority.\n"
+    ));
 }
 
 /// How many page frames are free, and how much of its heap the kernel uses. The
