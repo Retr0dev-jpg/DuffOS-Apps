@@ -33,8 +33,13 @@
 //!   finds a mistake of its own or gets no memory,
 //! * `crash skip <n>`: the next shutdown passes over the first `n` ways of
 //!   powering off or restarting,
-//! * `crash programs <n> <path>`: starts the program at `path` `n` times,
-//!   one run after the other, and says what memory is free before and after,
+//! * `crash programs <n> <path> [argument]`: starts the program at `path` `n`
+//!   times, one run after the other, and says what memory is free before and
+//!   after,
+//! * `crash picture`: this program hands the system pictures for its window that
+//!   lie where there is no memory of its own, at the end of all addresses among
+//!   others, and one whose memory a second thread takes away in the meantime,
+//! * `crash menu`: this program asks for a menu at a point that is on no screen,
 //! * `crash test-program <path>`: writes the program the kernel tests user
 //!   space with at boot to a file, so that it can be started from there,
 //! * `crash detached <path> [argument]`: starts a program and lets go of it
@@ -59,12 +64,16 @@
 
 use alloc::format;
 use alloc::string::String;
+use alloc::sync::Arc;
 use core::arch::asm;
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+use duffos_sdk::abi::call;
 use duffos_sdk::files::{self as fs, path};
+use duffos_sdk::gui::menu::MenuItem;
 use duffos_sdk::process::{self, Exit};
 use duffos_sdk::system::{self, test};
-use duffos_sdk::{Error, env, mem, time};
+use duffos_sdk::{Error, env, mem, sys, thread, time};
 use duffos_shell::Env;
 
 use crate::{PROGRAM_WAIT_MS, Session, disks, firmware};
@@ -118,7 +127,7 @@ pub fn command(line: &str, session: &mut Session) -> bool {
     if let Some(rest) = line.strip_prefix("crash programs ") {
         let mut words = rest.split_whitespace();
         match (words.next().and_then(|count| count.parse().ok()), words.next()) {
-            (Some(count), Some(path)) => start_many(session, count, path),
+            (Some(count), Some(path)) => start_many(session, count, path, words.next()),
             _ => session.print("crash programs: a number and a path are needed\n"),
         }
         return true;
@@ -170,6 +179,11 @@ pub fn command(line: &str, session: &mut Session) -> bool {
             Ok(()) => session.print("The note names the beginning of the disk now.\n"),
             Err(error) => refused(session, line, error),
         },
+        "crash picture" => pictures(session),
+        "crash menu" => {
+            let items = [(1, "One"), (2, "Two")].map(|(id, text)| MenuItem::new(id, text));
+            session.terminal.window().popup_menu(i32::MAX, i32::MIN, items.into());
+        }
         "crash keys" => {
             if let Err(error) = test::tell_ways_to_the_screen() {
                 refused(session, line, error);
@@ -308,11 +322,11 @@ fn keeps_registers() -> Result<bool, Error> {
 /// free before and after. What the kernel keeps for good the first time a
 /// program runs (tables for its own half of the address space, a larger
 /// heap) is there before the counting starts: one run comes first.
-fn start_many(session: &mut Session, count: usize, path: &str) {
+fn start_many(session: &mut Session, count: usize, path: &str, argument: Option<&str>) {
     let path = path::normalize(path::ROOT, path);
     let _ = env::set_folder(path::ROOT);
     let run = |session: &mut Session| -> Result<Option<Exit>, String> {
-        let child = process::spawn(&path, &[], false).map_err(process::describe)?;
+        let child = process::spawn(&path, argument.as_slice(), false).map_err(process::describe)?;
         let deadline = time::uptime_ms() + RUN_MS;
         loop {
             match child.wait_timeout(PROGRAM_WAIT_MS) {
@@ -346,6 +360,64 @@ fn start_many(session: &mut Session, count: usize, path: &str) {
         "{path} was started {count} times: {good} ended with code 0, {other} in another way, {refused} did not start.\n"
     ));
     print_lost(session, before);
+}
+
+/// Hands the system pictures for the window that it cannot get at, and then one that it can get
+/// at now and then: a second thread takes the memory away and brings it back all the time.
+fn pictures(session: &mut Session) {
+    const SIDE: usize = 64;
+    const BYTES: usize = SIDE * SIDE * 4;
+    const FOR_MS: u64 = 2000;
+    let side = SIDE as u64;
+    // SAFETY: the system only reads what it is told to, or finds that it cannot.
+    let of_whole = |pixels: u64| unsafe { sys::ask(call::WINDOW_DRAW, [pixels, side, 0, 0, side, side]) };
+    // SAFETY: as above.
+    let of_part = |pixels: u64| unsafe { sys::ask(call::WINDOW_DRAW_PART, [pixels, 0, 0, side, side, 0]) };
+    // The end of all addresses, where the kernel is, and nowhere.
+    let all_refused = [u64::MAX - 3, u64::MAX - 4 * side * side / 2 + 1, 0xFFFF_8000_0000_0000, 0]
+        .into_iter()
+        .all(|pixels| of_whole(pixels) == Err(Error::BadAddress) && of_part(pixels) == Err(Error::BadAddress));
+    session.print(if all_refused {
+        "Pictures that lie nowhere were refused.\n"
+    } else {
+        "crash picture: A PICTURE THAT LIES NOWHERE WAS TAKEN\n"
+    });
+
+    let place = Arc::new(AtomicU64::new(0));
+    let ends = Arc::new(AtomicBool::new(false));
+    let comes_and_goes = {
+        let (place, ends) = (place.clone(), ends.clone());
+        thread::spawn("picture", move || {
+            while !ends.load(Ordering::Relaxed) {
+                if let Ok(block) = mem::map(BYTES) {
+                    place.store(block.as_ptr() as u64, Ordering::Relaxed);
+                    // SAFETY: nobody in this program uses the block.
+                    let _ = unsafe { mem::unmap(block, BYTES) };
+                }
+            }
+        })
+    };
+    let thread = match comes_and_goes {
+        Ok(thread) => thread,
+        Err(error) => return refused(session, "crash picture", error),
+    };
+    let (mut taken, mut refused, mut other) = (0u32, 0u32, 0u32);
+    let start = time::uptime_ms();
+    while time::uptime_ms() - start < FOR_MS {
+        let pixels = place.load(Ordering::Relaxed);
+        for answer in [of_whole(pixels), of_part(pixels)] {
+            match answer {
+                Ok(_) => taken += 1,
+                Err(Error::BadAddress) => refused += 1,
+                Err(_) => other += 1,
+            }
+        }
+    }
+    ends.store(true, Ordering::Relaxed);
+    thread.join();
+    session.print(&format!(
+        "Of a picture that came and went {taken} were taken and {refused} refused; {other} had another answer.\n"
+    ));
 }
 
 /// Has the kernel keep all processors busy. What it takes for good the first time
