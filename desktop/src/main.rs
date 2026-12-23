@@ -1642,13 +1642,15 @@ impl View {
             self.change_drop(&before);
             self.change_drop(&drop);
         }
+        // The system first, then whoever reads along: a button that is let go
+        // after the line below finds the answer.
+        self.window.answer_drop(effect);
         if told != self.told_over {
             if !told.is_empty() {
                 test_line!("icons", "letting go here: {told}");
             }
             self.told_over = told;
         }
-        self.window.answer_drop(effect);
     }
 
     /// Nothing is carried over the desktop any more.

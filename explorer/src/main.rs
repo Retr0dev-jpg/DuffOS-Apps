@@ -2084,6 +2084,9 @@ impl View {
             (Some(paths), Some(folder)) => act::effect_of(act::would_drop(paths, folder, copy)),
             _ => Effect::Nothing,
         };
+        // The system first, then whoever reads along: a button that is let go
+        // after the line below finds the answer.
+        self.window.answer_drop(effect);
         let changed = self.over.as_ref().is_none_or(|over| over.effect != effect || over.folder != folder);
         if changed {
             match (&folder, effect) {
@@ -2097,7 +2100,6 @@ impl View {
         if changed || self.over.as_ref().is_some_and(|over| over.target != target) {
             self.stale = true;
         }
-        self.window.answer_drop(effect);
         self.over = Some(Over {
             x,
             y,
