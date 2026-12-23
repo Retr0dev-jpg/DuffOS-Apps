@@ -227,7 +227,7 @@
 "The clock could not be set: {error}." = "L'orologio non si è potuto regolare: {error}."
 "Time zone" = "Fuso orario"
 "Automatic|zone" = "Automatico"
-"that of the computer's own clock" = "quello dell'orologio del computer"
+"that of the computer's own clock" = "dall'orologio del computer"
 "{zone} is set, which is not in this list." = "È impostato {zone}, che non è in questo elenco."
 "The clock stays as it is: set it above." = "L'orologio non cambia: regolalo qui sopra."
 "DuffOS knows no summer time: add an hour in summer." = "Niente ora legale: d'estate scegli un'ora in più."

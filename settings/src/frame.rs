@@ -56,10 +56,9 @@ pub struct Frame {
     /// The first row that shows, where the window is too low for all of them.
     top: usize,
     bar: Scrollbar,
-    /// The row of the list the pointer is over, and whether it is over the
-    /// scroll bar.
-    over: Option<usize>,
-    bar_over: bool,
+    /// Where the pointer is, if it is over the window. What it is over is
+    /// looked up when it is asked for: the list can move beneath it.
+    pointer: Option<(i32, i32)>,
     /// What shows is not what there is any more.
     stale: bool,
     /// What the tests were last told.
@@ -77,8 +76,7 @@ impl Frame {
             chosen: 0,
             top: 0,
             bar: Scrollbar::new(true),
-            over: None,
-            bar_over: false,
+            pointer: None,
             stale: true,
             told: String::new(),
         };
@@ -216,18 +214,29 @@ impl Frame {
         self.rows_in_view().find(|&row| self.row_rect(row).contains(x, y))
     }
 
+    /// Where the pointer is, if it is over the window.
+    pub fn pointer(&self) -> Option<(i32, i32)> {
+        self.pointer
+    }
+
+    /// The row of the list the pointer is over, and whether it is over the
+    /// scroll bar.
+    fn over(&self) -> (Option<usize>, bool) {
+        self.pointer.map_or((None, false), |(x, y)| (self.row_at(x, y), self.bar.contains(x, y)))
+    }
+
     /// The pointer is at a point of the window. Says whether it is over
     /// another row of the list than before, or over none any more, or the
     /// same of the scroll bar.
     pub fn pointer_at(&mut self, x: i32, y: i32) -> bool {
-        let over = self.row_at(x, y);
-        let bar_over = self.bar.contains(x, y);
-        (mem::replace(&mut self.over, over) != over) | (mem::replace(&mut self.bar_over, bar_over) != bar_over)
+        let before = self.over();
+        self.pointer = Some((x, y));
+        self.over() != before
     }
 
-    /// The pointer is over nothing of the list. Says whether it was.
+    /// The pointer is not over the window. Says whether it was.
     pub fn pointer_gone(&mut self) -> bool {
-        self.over.take().is_some() | mem::take(&mut self.bar_over)
+        self.pointer.take().is_some()
     }
 
     // --- The settings -----------------------------------------------------------
@@ -319,6 +328,7 @@ impl Frame {
 
         painter.fill(Rect::new(0, 0, SIDEBAR, height), theme::CHROME);
         painter.fill(Rect::new(SIDEBAR, 0, 1, height), theme::DIVIDER);
+        let (over, bar_over) = self.over();
         for index in self.rows_in_view() {
             let Row { title, icon } = &self.rows[index];
             let row = self.row_rect(index);
@@ -327,7 +337,7 @@ impl Frame {
                 if self.focused && on_list {
                     painter.stroke(row, theme::RADIUS_CONTROL, theme::ACCENT_MARK);
                 }
-            } else if self.over == Some(index) {
+            } else if over == Some(index) {
                 painter.round(row, theme::RADIUS_CONTROL, theme::HOVER_CHROME);
             }
             let indent = if self.bar.needed() { 8 } else { 10 };
@@ -335,7 +345,7 @@ impl Frame {
             painter.text(row.x + 2 * indent + icons::SMALL as i32, text_y(row), tr(title), theme::TEXT);
         }
         if self.bar.needed() {
-            self.bar.paint(&mut painter, self.bar_over);
+            self.bar.paint(&mut painter, bar_over);
         }
 
         let left = SIDEBAR + 1 + MARGIN;

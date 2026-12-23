@@ -271,6 +271,8 @@ impl<Part: Copy + PartialEq + fmt::Debug> Place<'_, Part> {
             return;
         }
         page.arrange(self);
+        // Something else may have come under a pointer that did not move.
+        self.at.hover = self.frame.pointer().and_then(|(x, y)| self.part_at(page, x, y));
         self.frame.draw(&mut |canvas| self.paint(page, canvas));
         if env::is_test() {
             let told = page.told(self);
