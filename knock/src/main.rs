@@ -16,6 +16,10 @@
 //!                                           shows it, 64 KB at the most, or
 //!                                           writes it to a file, and says how
 //!                                           far it is on the way
+//! knock.app two <machine> <machine>         asks two machines for the page at
+//!                                           /, over two encrypted connections
+//!                                           that are open at the same time,
+//!                                           and says how much memory that takes
 //! knock.app crash <machine> <port>          connects, and then does what
 //!                                           a program may not do
 //! knock.app sockets                         opens sockets until the system
@@ -41,8 +45,8 @@ use core::hint::black_box;
 
 use duffos_sdk::net::{self, Ipv4, Tcp, Udp};
 use duffos_sdk::time::{self, Date};
-use duffos_sdk::web::{self, Options};
-use duffos_sdk::{Error, env, print, println, random};
+use duffos_sdk::web::{self, Connection, Options, Wire};
+use duffos_sdk::{Error, env, mem, print, println, random};
 
 duffos_sdk::program! {
     main: main,
@@ -68,6 +72,8 @@ const LINE: usize = 512;
 /// The longest page that is shown, and the longest that is written to a file.
 const PAGE_BYTES: u64 = 64 * 1024;
 const FILE_BYTES: u64 = 1024 * 1024 * 1024;
+/// The port of the web where everything is encrypted.
+const HTTPS: u16 = 443;
 /// How often `page` says how far a file is.
 const SAID_MS: u64 = 1_000;
 
@@ -316,6 +322,50 @@ fn page_to_file(address: &str, file: &str) -> i32 {
     }
 }
 
+/// Talks to two machines at once, a piece with one and a piece with the
+/// other.
+fn two(machines: [&str; 2]) -> i32 {
+    println!("knock: {} KB of memory before the first connection", mem::info().used / 1024);
+    let mut talks = Vec::new();
+    for machine in machines {
+        let started_ms = time::uptime_ms();
+        let mut connection = Connection::new();
+        if let Err(error) = connection.open(true, machine, HTTPS, NAME_MS) {
+            println!("knock: {machine}: {error}");
+            return 1;
+        }
+        let passed_ms = time::uptime_ms() - started_ms;
+        println!("knock: {machine} has shown who it is after {passed_ms} ms; {} KB of memory", mem::info().used / 1024);
+        talks.push((machine, connection, Vec::new(), false));
+    }
+    for (machine, connection, ..) in &mut talks {
+        let request = format!("GET / HTTP/1.1\r\nHost: {machine}\r\nConnection: close\r\n\r\n");
+        if let Err(error) = connection.send(request.as_bytes()) {
+            println!("knock: {machine}: {error}");
+            return 1;
+        }
+    }
+    let mut piece = [0u8; LINE];
+    while talks.iter().any(|(.., is_over)| !is_over) {
+        for (machine, connection, page, is_over) in talks.iter_mut().filter(|(.., is_over)| !is_over) {
+            match connection.receive(&mut piece, ANSWER_MS) {
+                Ok(0) => *is_over = true,
+                Ok(count) => page.extend_from_slice(&piece[..count]),
+                Err(error) => {
+                    println!("knock: {machine}: {error}");
+                    return 1;
+                }
+            }
+        }
+    }
+    for (machine, _, page, _) in &talks {
+        let status = page.split(|&byte| byte == b'\r').next().unwrap_or_default();
+        println!("knock: {machine} answered with {} bytes: {}", page.len(), line_of(status));
+    }
+    println!("knock: {} KB of memory at the end", mem::info().used / 1024);
+    0
+}
+
 fn crash(machine: &str, port: &str) -> i32 {
     let Some((_connection, _, _)) = connect(machine, port) else {
         return 1;
@@ -389,6 +439,7 @@ fn main() -> i32 {
         ["hold", machine, port] => hold(machine, port),
         ["page", address] => page(address),
         ["page", address, file] => page_to_file(address, file),
+        ["two", first, second] => two([first, second]),
         ["crash", machine, port] => crash(machine, port),
         ["sockets"] => sockets(),
         ["random"] => random_numbers(),
@@ -400,6 +451,7 @@ fn main() -> i32 {
             println!("  listen <port>                  wait for a machine to connect and answer it");
             println!("  hold <machine> <port>          connect and stay connected");
             println!("  page <address> [<file>]        fetch a page from the web, to show it or into a file");
+            println!("  two <machine> <machine>        fetch from two at once, over encrypted connections");
             println!("  crash <machine> <port>         connect, then do what a program may not do");
             println!("  sockets                        open sockets until the system gives no more");
             println!("  random                         show random numbers of the system, twice");
