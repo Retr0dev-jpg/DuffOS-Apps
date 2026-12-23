@@ -1,6 +1,7 @@
 # Italian: Clock. It is installed from a package, and this file is in it.
 
-"The time, alarms, a timer, and a stopwatch with laps." = "L'ora, le sveglie, un timer e un cronometro con i giri."
+# What the Installer says of it: 51 characters at most.
+"The time, alarms, a timer, and a stopwatch with laps." = "Ora, sveglie, timer e un cronometro con i giri."
 
 # --- The pages --------------------------------------------------------------------
 # The name of a page, and below it a line of 53 characters at most. The name of

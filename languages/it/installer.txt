@@ -1,13 +1,15 @@
 # Italian: the Installer.
 
 # --- The question -----------------------------------------------------------------
+# There is room for 51 characters in the line of a question, with the name and the
+# versions, and as many in the line below it.
 
 "Install a program" = "Installa un programma"
-"A program comes as a package: a file whose name ends with .duff." = "Un programma arriva in un pacchetto: un file che finisce con .duff."
+"A program comes as a package: a file whose name ends with .duff." = "I programmi arrivano in pacchetti: file .duff."
 "Reading {name}..." = "Lettura di {name}..."
 "Install {name} {version}?" = "Installare {name} {version}?"
 "Replace {name} {now} with version {version}?" = "Sostituire {name} {now} con la versione {version}?"
-"Replace {name} {now} with the older version {version}?" = "Sostituire {name} {now} con la versione precedente {version}?"
+"Replace {name} {now} with the older version {version}?" = "Tornare da {name} {now} alla versione {version}?"
 "Install {name} {version} again?" = "Installare di nuovo {name} {version}?"
 # The buttons that say yes to it.
 "Install" = "Installa"

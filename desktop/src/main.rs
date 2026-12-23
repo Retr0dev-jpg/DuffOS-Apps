@@ -166,7 +166,7 @@ struct Item {
 /// fit into a cell, [`NAME_LINES`] at most. Dots at the end stand for what
 /// is left out.
 fn lines_of(label: &str) -> Vec<String> {
-    let columns = ((duffos_desk::grid::CELL.0 - 4) / CELL_W as i32).max(4) as usize;
+    let columns = duffos_desk::grid::name_columns(label, CELL_W as i32);
     let mut lines = widgets::wrap(label, columns);
     if lines.len() > NAME_LINES {
         lines.truncate(NAME_LINES);
