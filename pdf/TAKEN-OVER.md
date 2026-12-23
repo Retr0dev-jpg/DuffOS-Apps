@@ -52,6 +52,10 @@ python3 pdf/taken-over/take_over.py hayro-font-0.6.0.crate pdf/font
 * `x_object/soft_mask.rs`: a mask that does not say in which colours its brightness is meant is a mask as well. The original showed everything then.
 * `context.rs`, and where `NESTED_DRAWING` is used: patterns, masks and letters drawn by the document count four times when they are in one another. A program of DuffOS has a stack of 256 KiB, and fifty of them needed twice as much.
 * `types.rs`: clips have no key to be kept under. Nobody uses it, and it was made with `BezPath::to_svg`, which wants the standard library.
+* `types.rs`, `color/mod.rs`, `color/device_n.rs`: a picture says how many colours a pixel has, and how much memory it takes to turn so many pixels into colours of the screen. That memory is asked for in a way that ends the program, so the drawer makes sure of it beforehand.
+* `function/type0.rs`: a table of colours has eight million numbers at the most, and a colour is worked out between the samples of eight inks; for the others the nearest sample counts. Every ink doubles the work: with sixteen a picture of 100 by 100 pixels took half a minute, and nothing could stop it.
+* `function/type4.rs`: a formula has 16,384 steps at the most, for the same reason.
+* `interpret/mod.rs`: a gradient or tiles that cannot be read give a warning (`UnresolvedPattern`), as pictures do. They were left out without a word.
 
 ## Taking a new version
 

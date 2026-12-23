@@ -107,6 +107,21 @@ impl DeviceN {
         evaluated
     }
 
+    /// How many bytes the colors of the alternate space take on the way.
+    pub(super) fn evaluated_size(&self, pixels: u64) -> u64 {
+        // An entry of the table, and twice a color while the list of them grows.
+        const CACHED: u64 = 64;
+
+        if self.num_components == 1 {
+            return 0;
+        }
+
+        pixels
+            .saturating_mul(u64::from(self.alternate_space.num_components()))
+            .saturating_add(pixels.min(MAX_CACHED_COLORS as u64) * CACHED)
+            .saturating_add(self.alternate_space.evaluated_size(pixels))
+    }
+
     fn convert_inner(&self, input: &[u8], output: &mut [u8]) -> Option<()> {
         let evaluated = self.evaluate(input);
         self.alternate_space.convert(&evaluated, output)

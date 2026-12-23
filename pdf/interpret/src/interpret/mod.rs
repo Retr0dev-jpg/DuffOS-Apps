@@ -88,6 +88,8 @@ pub enum InterpreterWarning {
     ImageDecodeFailure,
     /// The normal appearance of an annotation could not be loaded.
     UnresolvedAnnotationAppearance,
+    /// A shading or a tiling pattern could not be loaded.
+    UnresolvedPattern,
 }
 
 /// Interpret the page and render it into the device.
@@ -413,6 +415,10 @@ pub fn interpret<'a>(
                     resources
                         .get_pattern(name)
                         .and_then(|d| Pattern::new(d, context, context.fill_paint()))
+                        .or_else(|| {
+                            (context.settings.warning_sink)(InterpreterWarning::UnresolvedPattern);
+                            None
+                        })
                 });
             }
             TypedInstruction::StrokeColorNamed(n) => {
@@ -421,6 +427,10 @@ pub fn interpret<'a>(
                     resources
                         .get_pattern(name)
                         .and_then(|d| Pattern::new(d, context, context.stroke_paint()))
+                        .or_else(|| {
+                            (context.settings.warning_sink)(InterpreterWarning::UnresolvedPattern);
+                            None
+                        })
                 });
             }
             TypedInstruction::BeginMarkedContentWithProperties(bdc) => {
@@ -650,6 +660,8 @@ pub fn interpret<'a>(
 
                     context.pop_root_transform();
                     context.restore_state(device);
+                } else {
+                    (context.settings.warning_sink)(InterpreterWarning::UnresolvedPattern);
                 }
             }
             TypedInstruction::BeginCompatibility(_) => {}

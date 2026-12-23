@@ -2,11 +2,15 @@ use std::prelude::*;
 // A test has the standard library, whose numbers can do this by themselves.
 #[cfg(not(test))]
 use std::float::Float;
-use crate::function::{Interval, MAX_COMPONENTS, read_intervals};
+use crate::function::{Interval, read_intervals};
 use hayro_syntax::bit_reader::BitReader;
 use hayro_syntax::object::Array;
 use hayro_syntax::object::Stream;
 use hayro_syntax::object::dict::keys::{BITS_PER_SAMPLE, DECODE, ENCODE, SIZE};
+
+/// Each input that lies between two samples doubles the work for a color.
+const MAX_INTERPOLATED: usize = 8;
+const MAX_SAMPLES: usize = 1 << 23;
 
 #[derive(Debug)]
 pub(crate) struct Type0 {
@@ -89,6 +93,10 @@ impl Type0 {
             stride = stride.checked_mul(size as usize)?;
         }
 
+        if stride > MAX_SAMPLES {
+            return None;
+        }
+
         let decoded = stream.decoded_data().ok()?;
 
         if decoded.len() * 8 / usize::from(bits_per_sample) < stride {
@@ -113,7 +121,7 @@ impl Type0 {
 
     pub(crate) fn eval(&self, input: &[f32], output: &mut [f32]) {
         let mut offset = 0;
-        let mut fractions = [(0, 0.0); MAX_COMPONENTS];
+        let mut fractions = [(0, 0.0); MAX_INTERPOLATED];
         let mut num_fractions = 0;
 
         for (x, input) in input.iter().zip(&self.inputs) {
@@ -121,8 +129,12 @@ impl Type0 {
             offset += index * input.stride;
 
             if let Some(fraction) = fraction {
-                fractions[num_fractions] = (input.stride, fraction);
-                num_fractions += 1;
+                if let Some(interpolated) = fractions.get_mut(num_fractions) {
+                    *interpolated = (input.stride, fraction);
+                    num_fractions += 1;
+                } else if fraction >= 0.5 {
+                    offset += input.stride;
+                }
             }
         }
 

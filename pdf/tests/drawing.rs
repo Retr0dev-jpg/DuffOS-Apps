@@ -243,6 +243,27 @@ fn a_mask_says_what_is_seen_of_a_picture() {
 }
 
 #[test]
+fn a_gradient_or_tiles_that_cannot_be_read_are_counted() {
+    let resources = "/Resources << /Shading << /S 4 0 R >> /Pattern << /P 5 0 R /T 6 0 R >> >>";
+    let page = |content: &str, function: &str| {
+        let mut paper = Paper::new(10.0, 10.0, resources);
+        let shading = format!("<< /ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 10 0] /Function {function} >>");
+        paper.object(&shading);
+        paper.object(&format!("<< /PatternType 2 /Shading {shading} >>"));
+        paper.object("<< /PatternType 1 >>");
+        drawn(paper.finish(content)).not_shown
+    };
+    let right = "<< /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >>";
+    let wrong = "<< /FunctionType 9 /Domain [0 1] >>";
+    let all = "0 0 10 10 re f";
+    assert_eq!((page("/S sh", right), page("/S sh", wrong), page("/Other sh", right)), (0, 1, 1));
+    let filled = format!("/Pattern cs /P scn {all}");
+    assert_eq!((page(&filled, right), page(&filled, wrong)), (0, 1));
+    assert_eq!(page(&format!("/Pattern cs /T scn {all}"), right), 1);
+    assert_eq!(page("/Pattern CS /T SCN 0 0 10 10 re S", right), 1);
+}
+
+#[test]
 fn a_round_gradient_is_round_in_its_middle() {
     let shading = "<< /ShadingType 3 /ColorSpace /DeviceGray /Coords [20 20 0 20 20 10] \
         /Function << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [0.5] /N 1 >> >>";

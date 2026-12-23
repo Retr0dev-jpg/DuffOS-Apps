@@ -7,6 +7,8 @@ use hayro_syntax::object::Stream;
 
 const MAX_PROCEDURE_DEPTH: usize = 256;
 const MAX_STACK_DEPTH: usize = 100;
+// It is executed for every color, and nobody can stop it in between.
+const MAX_OPERATORS: usize = 1 << 14;
 
 #[derive(Debug)]
 pub(crate) struct Type4 {
@@ -246,7 +248,9 @@ fn execute(code: &[PostScriptOp], stack: &mut Stack) -> Option<()> {
 
 fn parse_procedure(data: &[u8]) -> Option<Vec<PostScriptOp>> {
     let procedure = Scanner::new(data).parse_procedure().ok()?;
-    parse_procedure_inner(procedure, 0)
+    let code = parse_procedure_inner(procedure, 0)?;
+
+    (code.len() <= MAX_OPERATORS).then_some(code)
 }
 
 fn parse_procedure_inner(procedure: Procedure<'_>, depth: usize) -> Option<Vec<PostScriptOp>> {

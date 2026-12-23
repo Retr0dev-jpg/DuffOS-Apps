@@ -1,6 +1,6 @@
 use std::prelude::*;
 use crate::CacheKey;
-use crate::color::Color;
+use crate::color::{Color, ColorSpace};
 use crate::pattern::Pattern;
 use crate::util::hash128;
 use crate::x_object::ImageXObject;
@@ -77,6 +77,20 @@ impl RasterImage<'_> {
     /// Return the underlying image stream.
     pub fn stream(&self) -> &Stream<'_> {
         self.0.stream()
+    }
+
+    /// The number of components of the color space the dictionary names.
+    pub fn num_components(&self) -> Option<u8> {
+        self.0.color_space.as_ref().map(ColorSpace::num_components)
+    }
+
+    /// How many bytes it takes beside the decoded data to convert so many pixels.
+    pub fn conversion_size(&self, pixels: u64) -> u64 {
+        match &self.0.color_space {
+            Some(color_space) => color_space.conversion_size(pixels),
+            // The data say it themselves, and it may be CMYK.
+            None => pixels.saturating_mul(3),
+        }
     }
 
     // Hidden: clients should use the dimensions of the decoded data.

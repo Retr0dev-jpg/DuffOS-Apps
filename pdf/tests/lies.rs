@@ -10,6 +10,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::PathBuf;
 use std::ptr;
+use std::time::{Duration, Instant};
 
 use common::Paper;
 use pdf::hayro_syntax::Pdf;
@@ -200,6 +201,39 @@ fn there_is_too_little_memory() {
         }
     }
     assert!((40..62).contains(&refused), "{refused}");
+}
+
+#[test]
+fn colours_that_take_for_ever_to_work_out() {
+    // A colour out of sixteen inks, which lies between two samples of each: that would be
+    // 65,536 of them for every pixel.
+    let begin = Instant::now();
+    const SIDE: usize = 256;
+    let inks = "/Ink ".repeat(16);
+    let mut paper = Paper::new(256.0, 256.0, PICTURE);
+    let mut pixels = vec![0x40; SIDE * SIDE * 16];
+    for (index, pixel) in pixels.as_chunks_mut::<16>().0.iter_mut().enumerate() {
+        pixel[0] = index as u8;
+        pixel[1] = (index >> 8) as u8;
+        pixel[15] = if index % SIDE < SIDE / 2 { 0x20 } else { 0xE0 };
+    }
+    paper.stream(
+        &format!("/Type /XObject /Subtype /Image /Width {SIDE} /Height {SIDE} /BitsPerComponent 8 /ColorSpace [/DeviceN [{inks}] /DeviceGray 5 0 R]"),
+        pixels,
+    );
+    // It is white where there is more than the half of the last ink.
+    let samples = [vec![0; 1 << 15], vec![0xFF; 1 << 15]].concat();
+    let sides = "2 ".repeat(16);
+    paper.stream(&format!("/FunctionType 0 /Domain [{}] /Range [0 1] /Size [{sides}] /BitsPerSample 8", "0 1 ".repeat(16)), samples);
+    let sheet = drawn(paper.finish("256 0 0 256 0 0 cm /Picture Do"), 1.0).0.unwrap();
+    let half = |colour: u32| sheet.pixels.iter().filter(|pixel| **pixel == colour).count();
+    assert_eq!((sheet.not_shown, half(0xFF00_0000), half(0xFFFF_FFFF)), (0, SIDE * SIDE / 2, SIDE * SIDE / 2));
+
+    // A formula of a million steps for each place of a gradient.
+    let mut paper = Paper::new(256.0, 256.0, "/Resources << /Shading << /S << /ShadingType 1 /ColorSpace /DeviceGray /Domain [0 256 0 256] /Function 4 0 R >> >> >>");
+    paper.stream("/FunctionType 4 /Domain [0 256 0 256] /Range [0 1]", format!("{{ pop 256 div {} }}", "dup sin add ".repeat(350_000)));
+    assert_eq!(drawn(paper.finish("/S sh"), 1.0).0.unwrap().not_shown, 1);
+    assert!(begin.elapsed() < Duration::from_secs(20), "{:?}", begin.elapsed());
 }
 
 #[test]
@@ -450,7 +484,6 @@ fn tables_of_letters_without_end() {
         text_is_no_trouble(file, &table);
     }
 }
-// TEMP
 
 /// Everything that can be in itself, many times deeper than it has to be. The name says
 /// what it is.

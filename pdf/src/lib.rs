@@ -72,9 +72,9 @@ pub struct Sheet {
     pub height: u32,
     /// Row after row, as `0xFFRRGGBB`.
     pub pixels: Vec<u32>,
-    /// How many things on the page could not be shown: pictures that are damaged,
-    /// whatever needs too much memory or time, and notes without a picture of
-    /// themselves. All text whose font could not be read is one more; it is there, with
+    /// How many things on the page could not be shown: pictures, gradients and tiles that
+    /// are damaged, whatever needs too much memory or time, and notes without a picture
+    /// of themselves. All text whose font could not be read is one more; it is there, with
     /// letters of another font.
     pub not_shown: u32,
 }

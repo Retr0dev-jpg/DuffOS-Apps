@@ -287,6 +287,22 @@ impl ColorSpace {
         ColorSpaceType::new_from_name(name).map(|c| Self(Arc::new(c)))
     }
 
+    /// How many bytes it takes beside the components of an image to convert so many pixels.
+    pub(crate) fn conversion_size(&self, pixels: u64) -> u64 {
+        let in_place =
+            self.to_luma(&mut []).is_some() || self.convert_in_place(&mut []).is_some();
+        let output = if in_place { 0 } else { pixels.saturating_mul(3) };
+
+        output.saturating_add(self.evaluated_size(pixels))
+    }
+
+    fn evaluated_size(&self, pixels: u64) -> u64 {
+        match self.0.as_ref() {
+            ColorSpaceType::DeviceN(i) => i.evaluated_size(pixels),
+            _ => 0,
+        }
+    }
+
     pub(crate) fn device_gray() -> Self {
         Self(Arc::new(ColorSpaceType::DeviceGray(DeviceGray)))
     }
