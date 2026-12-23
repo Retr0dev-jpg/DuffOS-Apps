@@ -37,6 +37,7 @@ here are single programs, each with a version of its own
 | `hello/` | The first program: says where it runs, prints the files named after it, ends with a code. Shows the SDK in sixty lines. It has no window. |
 | `peek/` | A small program with a window: shows any file as text or as numbers. It draws its own picture and says that it opens every kind of file. |
 | `knock/` | A small program for the network: sends a line to a port of a machine and shows the answer, over TCP or UDP, or listens on a port and answers who connects. It shows the network of the SDK, and the scenarios of the system use it to hold a connection open while the program is ended. It also shows random numbers of the system and the time in universal time. It has no window. |
+| `curves/` | Three curves that move: a sine, a cosine, and a wave made of eight sines. It shows how a program calculates with floating-point numbers (see "Floating-point numbers" below), and with every picture it does one calculation again whose result has to stay the same: another program uses the same registers, and the system keeps them apart. |
 | `clock/` | A program that is distributed as a package: Clock 2.0.0, which brings a text file along (`clock/files/`). Four pages: the time, alarms, a timer, and a stopwatch with laps. |
 | `clock-seconds/` | Clock 2.1.0: the source of `clock`, built so that the page Clock can show the seconds too. It is there so that a newer version can be installed over an older one. |
 | `faults/` | Does on purpose what a program may not do (reads kernel memory, divides by zero, never ends ...), to show that the system ends it and nothing else. It also writes packages that are wrong, for the Installer to refuse. The scenarios of the system run every mode of it. |
@@ -63,8 +64,9 @@ here are single programs, each with a version of its own
 | Hello | 0.6.0 | `hello/` | In the image of the system as `/samples/hello.app`. It has no window, so there is no package of it |
 | Faults | 0.6.0 | `faults/` | In the image of the system as `/samples/faults.app`. It has no window, so there is no package of it |
 | Knock | 0.6.0 | `knock/` | In the image of the system as `/samples/knock.app`. It has no window, so there is no package of it |
+| Curves | 0.6.0 | `curves/` | In the image of the system as `/samples/curves.app` |
 
-The nine programs of the system, Peek, Hello, Faults and Knock carry the
+The nine programs of the system, Peek, Hello, Faults, Knock and Curves carry the
 version of the system they belong to, which is the version of this workspace
 (`[workspace.package]` in `Cargo.toml`). Clock has a version of its own,
 in the `Cargo.toml` of its folder. `cargo test` holds this table against
@@ -73,10 +75,11 @@ program that is added each want their row here.
 
 ## Building
 
-Once, the Rust target for code without an operating system underneath:
+Once, the Rust target for code without an operating system underneath, and the
+one for programs that calculate with floating-point numbers:
 
 ```
-rustup target add x86_64-unknown-none
+rustup target add x86_64-unknown-none x86_64-unknown-linux-musl
 ```
 
 Then, in this folder:
@@ -86,7 +89,8 @@ cargo xtask build
 ```
 
 builds every program listed in `programs.txt` and says where the files
-are (`target/x86_64-unknown-none/release/<package>`), and makes the
+are (`target/x86_64-unknown-none/release/<package>`, or in the folder of
+the other target), and makes the
 packages of the programs that go on the volume as one
 (`target/packages/`). A plain `cargo build` does not build the programs:
 they are built for DuffOS, not for this machine. `cargo test` runs the
@@ -218,9 +222,9 @@ fn main() -> i32 {
   moving and deleting with a report of what was done).
 * A path that does not begin with `/` is read from the current folder of
   the program, which is the folder the prompt was in when it started it.
-* A program has one thread, and neither floating-point nor vector
-  registers: the compiler is told so, and a program that uses one anyway
-  is ended.
+* A program has one thread. It is built without the registers for
+  floating-point numbers and vectors, unless it asks for them; see
+  "Floating-point numbers" below.
 * A program that panics prints where and why and ends with code 101. A
   program that does what it may not (touches memory that is not its own,
   runs an instruction that is the kernel's) is ended by the system, which
@@ -316,6 +320,41 @@ WindowEvent::DragEnd { taken } => self.carrying = false,
   that `Drop` its drag is over.
 * No program of this folder begins a drag of text or takes one yet, and
   Peek and the template of `cargo xtask new` take nothing.
+
+### Floating-point numbers
+
+Every program may calculate with `f64` and `f32`. Usually each sum and each
+product is then a call of a function that puts it together out of whole
+numbers, because the target the programs are built for has no registers for
+such numbers. A program that draws curves or works on pictures or sound asks
+for the registers, in two places:
+
+```
+stopwatch float /samples/stopwatch.duff       in programs.txt
+```
+
+```toml
+duffos-sdk = { workspace = true, features = ["gui", "float"] }    # in its Cargo.toml
+```
+
+```rust
+use duffos_sdk::cpu::{self, Feature};
+use duffos_sdk::float::math;
+
+let height = math::sin(angle) * math::sqrt(size);
+if cpu::has(Feature::Avx2) { /* a function with #[target_feature(enable = "avx2")] */ }
+```
+
+* `float::math` is the crate `libm` of the Rust project: `core` has no sine
+  and no square root.
+* The registers of SSE and SSE2 are on every processor DuffOS runs on, and the
+  compiler uses them by itself. Wider ones are there where `cpu::has` says so.
+  The system keeps all of them apart for each program.
+* The program is built for the Rust target `x86_64-unknown-linux-musl`, the one
+  of the ready-made targets with these registers that fits. Nothing of Linux
+  gets into it, and there is no standard library: the crates it uses have to be
+  `no_std`, like those of every program here. `.cargo/config.toml` says more.
+* `curves/` is the example.
 
 ### Random numbers and universal time
 
@@ -508,7 +547,8 @@ and the version of the program, as the program says them of itself:
 `clock-1.1.0`, `clock-1.1.0.duff`.
 
 There is a release of every program that has a window and is not part of
-the system: Clock, in both versions, and Peek. There is none of the nine
+the system: Clock, in both versions, and Peek. (Curves is newer than those
+releases and has none yet.) There is none of the nine
 programs of the system: they come with the system, in every image of it,
 and the Installer refuses a package whose program has the id of one of
 them. Hello, Faults and Knock have no window, and a program without one

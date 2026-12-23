@@ -1,12 +1,15 @@
 # The programs of this folder. One on each line: the name of its package,
 # and, if the program is part of the image of DuffOS, the path of its file
-# on the volume. `cargo xtask build` here builds every program listed;
-# `cargo xtask` of the system builds them too and puts on the volume those
-# that have a path.
+# on the volume. The word `float` between the two says that the program
+# calculates with floating-point numbers: it is built for the target that
+# has registers for them (see .cargo/config.toml). `cargo xtask build` here
+# builds every program listed; `cargo xtask` of the system builds them too
+# and puts on the volume those that have a path.
 hello   /samples/hello.app
 faults  /samples/faults.app
 peek    /samples/peek.app
 knock   /samples/knock.app
+curves  float /samples/curves.app
 notepad /System/Apps/notepad.app
 prompt  /System/Apps/prompt.app
 explorer /System/Apps/explorer.app
