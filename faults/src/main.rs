@@ -74,7 +74,7 @@ const MODES: [(&str, &str, Mode); 26] = [
     ("run-data", "jumps into its own data", run_data),
     ("loop", "never ends and never calls the system", endless),
     ("loop-low", "the same, after saying that nobody waits for it", level::endless_in_the_background),
-    ("work", "computes the same each time, and says how long it took", level::work),
+    ("work", "computes the same ten times, and says how long the quickest took", level::work),
     ("level", "asks to go before other programs", level::choose),
     ("memory", "asks for more memory than a program may have", memory),
     ("given-back", "reads memory that it has given back", given_back),

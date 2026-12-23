@@ -32,6 +32,8 @@
 //!   in them,
 //! * `crash keys`: the desktop tells the tests how long it took, since the last time,
 //!   from a key, a click or a movement of the mouse to the screen,
+//! * `crash work`: this program computes the same ten times, and says how long the quickest
+//!   took: longer if others have the processor meanwhile,
 //! * `crash stress <seconds> <n>`: the kernel keeps all processors busy for so
 //!   long with what they can get into each other's way with, halts all but one `n`
 //!   times in between and starts them again; and this program says what memory is
@@ -46,6 +48,7 @@
 use alloc::format;
 use alloc::string::String;
 use core::arch::asm;
+use core::hint::black_box;
 
 use duffos_sdk::files::{self as fs, path};
 use duffos_sdk::process::{self, Exit};
@@ -66,6 +69,26 @@ const NOWHERE: usize = 0x10;
 /// Says that the system did not do what a command asked for.
 fn refused(session: &mut Session, command: &str, error: Error) {
     session.print(&format!("{command}: {}\n", error.message()));
+}
+
+/// Computes the same ten times. Returns how many milliseconds the quickest took: others that
+/// take turns with this program slow every one of them.
+fn work() -> u64 {
+    /// About a tenth of a second for an emulated processor.
+    const STEPS: u64 = 50_000_000;
+    let mut number = black_box(1u64);
+    let quickest = (0..10).map(|_| {
+        let began = time::uptime_ms();
+        // Every step needs the one before, and the compiler has no shorter way for several.
+        for _ in 0..STEPS {
+            number ^= number << 13;
+            number ^= number >> 7;
+            number ^= number << 17;
+        }
+        number = black_box(number);
+        time::uptime_ms() - began
+    });
+    quickest.min().unwrap_or_default()
 }
 
 /// Never comes back, and never asks the system for anything: what a
@@ -142,6 +165,7 @@ pub fn command(line: &str, session: &mut Session) -> bool {
                 refused(session, line, error);
             }
         }
+        "crash work" => session.print(&format!("crash work: a tenth of my work took {} ms.\n", work())),
         // The seven that follow do not come back where they work.
         "crash" => {
             if let Err(error) = test::panic() {
