@@ -1,0 +1,12 @@
+[package]
+name = "pdf-lite"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "What the crates taken over from hayro use of the standard library, without the standard library."
+
+[dependencies]
+# The one thing that is set once and shared by everybody, without a lock.
+once_cell = { version = "=1.21.4", default-features = false, features = ["alloc", "race"] }
+# Roots, sines and powers: `core` has only what the processor does in one step.
+libm = { version = "=0.2.16", default-features = false }

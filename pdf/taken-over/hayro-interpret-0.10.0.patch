@@ -1,0 +1,453 @@
+--- a/src/cache.rs
++++ b/src/cache.rs
+@@ -6,11 +6,12 @@
+ use std::collections::FxHashMap;
+ use std::any::Any;
+ use std::collections::hash_map::Entry;
+-use std::sync::{Arc, Mutex};
++use std::cell::RefCell;
++use std::rc::Rc;
+ 
+ type CacheMap = FxHashMap<u128, Option<Box<dyn Any + Send + Sync>>>;
+ #[derive(Clone)]
+-pub(crate) struct Cache(Arc<Mutex<CacheMap>>);
++pub(crate) struct Cache(Rc<RefCell<CacheMap>>);
+ 
+ impl Default for Cache {
+     fn default() -> Self {
+@@ -20,7 +21,7 @@
+ 
+ impl Cache {
+     pub(crate) fn new() -> Self {
+-        Self(Arc::new(Mutex::new(FxHashMap::default())))
++        Self(Rc::new(RefCell::new(FxHashMap::default())))
+     }
+ 
+     pub(crate) fn get_or_insert_with<T: Clone + Send + Sync + 'static>(
+@@ -28,9 +29,9 @@
+         id: u128,
+         f: impl FnOnce() -> Option<T>,
+     ) -> Option<T> {
+-        let mut locked = self.0.lock().unwrap();
++        let mut locked = self.0.borrow_mut();
+ 
+-        // `get_or_insert_with` would deadlock if the closure accesses the cache.
++        // Holding on to it would be a panic if the closure accesses the cache.
+         match locked.entry(id) {
+             Entry::Occupied(o) => o
+                 .get()
+@@ -39,7 +40,7 @@
+             Entry::Vacant(_) => {
+                 drop(locked);
+                 let val = f();
+-                self.0.lock().unwrap().insert(
++                self.0.borrow_mut().insert(
+                     id,
+                     val.clone()
+                         .map(|val| Box::new(val) as Box<dyn Any + Send + Sync>),
+--- a/src/color/device_cmyk.rs
++++ b/src/color/device_cmyk.rs
+@@ -1,20 +1,22 @@
+ use super::ToRgb;
+-use super::icc::ICCProfile;
+-use std::sync::LazyLock;
+ 
+ #[derive(Debug, Clone)]
+ pub(crate) struct DeviceCmyk;
+ 
++// DuffOS has no library for profiles of colors, so this is the simple formula: what each
++// ink and the black leave of the white. Real inks are duller than that.
+ impl ToRgb for DeviceCmyk {
+     fn convert(&self, input: &[u8], output: &mut [u8]) -> Option<()> {
+-        CMYK_TRANSFORM.convert(input, output)
++        for (input, output) in input
++            .as_chunks::<4>()
++            .0
++            .iter()
++            .zip(output.as_chunks_mut::<3>().0)
++        {
++            let [c, m, y, k] = input.map(|ink| 255 - u32::from(ink));
++            *output = [c, m, y].map(|left| ((left * k + 127) / 255) as u8);
++        }
++
++        Some(())
+     }
+ }
+-
+-static CMYK_TRANSFORM: LazyLock<ICCProfile> = LazyLock::new(|| {
+-    ICCProfile::new(
+-        include_bytes!("../../assets/CGATS001Compat-v2-micro.icc"),
+-        4,
+-    )
+-    .unwrap()
+-});
+--- a/src/color/icc.rs
++++ b/src/color/icc.rs
+@@ -1,157 +1,68 @@
++use super::device_cmyk::DeviceCmyk;
++use super::lab::lab_to_rgb;
+ use super::{ToLuma, ToRgb};
+-use moxcms::{
+-    ColorProfile, DataColorSpace, InPlaceTransformExecutor, Layout, Transform8BitExecutor,
+-    TransformOptions,
+-};
+-use std::fmt::{Debug, Formatter};
+-use std::sync::{Arc, OnceLock};
+-
+-struct ICCColorRepr {
+-    number_components: usize,
+-    is_srgb: bool,
+-    is_lab: bool,
+-    src_profile: Option<ColorProfile>,
+-    src_layout: Layout,
+-    transform_u8: OnceLock<Option<Arc<Transform8BitExecutor>>>,
+-    transform_in_place_u8: Option<Arc<dyn InPlaceTransformExecutor<u8> + Send + Sync>>,
+-    transform_in_place_luma_u8: Option<Arc<dyn InPlaceTransformExecutor<u8> + Send + Sync>>,
+-}
+-
+-#[derive(Clone)]
+-pub(crate) struct ICCProfile(Arc<ICCColorRepr>);
+ 
+-impl Debug for ICCProfile {
+-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+-        write!(f, "ICCColor {{..}}")
+-    }
++// DuffOS has no library for profiles of colors. How many components a profile is for says
++// which of the simple color spaces stands in for it, as the standard allows it.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub(crate) enum ICCProfile {
++    Gray,
++    Rgb,
++    Lab,
++    Cmyk,
+ }
+ 
+ impl ICCProfile {
+     pub(super) fn new(profile: &[u8], number_components: usize) -> Option<Self> {
+-        let src_profile = ColorProfile::new_from_slice(profile).ok()?;
+-
+-        const SRGB_MARKER: &[u8] = b"sRGB";
+-
+-        let is_srgb = profile
+-            .get(52..56)
+-            .map(|device_model| device_model == SRGB_MARKER)
+-            .unwrap_or(false);
+-        Self::new_from_src_profile(src_profile, is_srgb, number_components)
+-    }
+-
+-    pub(super) fn new_from_src_profile(
+-        src_profile: ColorProfile,
+-        is_srgb: bool,
+-        number_components: usize,
+-    ) -> Option<Self> {
+-        let is_lab = src_profile.color_space == DataColorSpace::Lab;
+-        let src_layout = match number_components {
+-            1 => Layout::Gray,
+-            3 => Layout::Rgb,
+-            4 => Layout::Rgba,
+-            _ => {
+-                return None;
+-            }
+-        };
++        // Where a profile says what it is for.
++        let is_lab = profile.get(16..20) == Some(b"Lab ");
+ 
+-        let dest_profile = ColorProfile::new_srgb();
+-        let transform_in_place_luma_u8 = if src_layout == Layout::Gray {
+-            let mut dest_luma_profile = ColorProfile::new_gray_with_gamma(1.0);
+-            dest_luma_profile.gray_trc = dest_profile.red_trc.clone();
+-            src_profile
+-                .create_in_place_transform_8bit(
+-                    src_layout,
+-                    &dest_luma_profile,
+-                    TransformOptions::default(),
+-                )
+-                .ok()
+-        } else {
+-            None
+-        };
+-        let transform_in_place_u8 = if src_layout == Layout::Rgb {
+-            src_profile
+-                .create_in_place_transform_8bit(
+-                    src_layout,
+-                    &dest_profile,
+-                    TransformOptions::default(),
+-                )
+-                .ok()
+-        } else {
+-            None
+-        };
+-        let (src_profile, transform_u8) = if transform_in_place_u8.is_some() {
+-            (Some(src_profile), OnceLock::new())
+-        } else {
+-            let transform_u8 = src_profile
+-                .create_transform_8bit(
+-                    src_layout,
+-                    &dest_profile,
+-                    Layout::Rgb,
+-                    TransformOptions::default(),
+-                )
+-                .ok()?;
+-            (None, OnceLock::from(Some(transform_u8)))
+-        };
+-
+-        Some(Self(Arc::new(ICCColorRepr {
+-            number_components,
+-            is_srgb,
+-            is_lab,
+-            src_profile,
+-            src_layout,
+-            transform_u8,
+-            transform_in_place_u8,
+-            transform_in_place_luma_u8,
+-        })))
++        match number_components {
++            1 => Some(Self::Gray),
++            3 if is_lab => Some(Self::Lab),
++            3 => Some(Self::Rgb),
++            4 => Some(Self::Cmyk),
++            _ => None,
++        }
+     }
+ 
+     pub(super) fn number_components(&self) -> usize {
+-        self.0.number_components
++        match self {
++            Self::Gray => 1,
++            Self::Rgb | Self::Lab => 3,
++            Self::Cmyk => 4,
++        }
+     }
+ 
+     pub(super) fn is_srgb(&self) -> bool {
+-        self.0.is_srgb
++        *self == Self::Rgb
+     }
+ 
+     pub(super) fn is_lab(&self) -> bool {
+-        self.0.is_lab
+-    }
+-
+-    fn transform_u8(&self) -> Option<&Arc<Transform8BitExecutor>> {
+-        self.0
+-            .transform_u8
+-            .get_or_init(|| {
+-                self.0
+-                    .src_profile
+-                    .as_ref()?
+-                    .create_transform_8bit(
+-                        self.0.src_layout,
+-                        &ColorProfile::new_srgb(),
+-                        Layout::Rgb,
+-                        TransformOptions::default(),
+-                    )
+-                    .ok()
+-            })
+-            .as_ref()
+-    }
+-
+-    fn transform_in_place_u8(
+-        &self,
+-    ) -> Option<&Arc<dyn InPlaceTransformExecutor<u8> + Send + Sync>> {
+-        self.0.transform_in_place_u8.as_ref()
++        *self == Self::Lab
+     }
+ }
+ 
+ impl ToRgb for ICCProfile {
+     fn convert(&self, input: &[u8], output: &mut [u8]) -> Option<()> {
+-        self.transform_u8()?.transform(input, output).ok()?;
+-
+-        Some(())
+-    }
+-
+-    fn convert_in_place(&self, input: &mut [u8]) -> Option<()> {
+-        if !self.is_srgb() {
+-            self.transform_in_place_u8()?.transform(input).ok()?;
++        match self {
++            Self::Gray => {
++                for (input, output) in input.iter().zip(output.as_chunks_mut::<3>().0) {
++                    *output = [*input; 3];
++                }
++            }
++            Self::Rgb => output.get_mut(..input.len())?.copy_from_slice(input),
++            Self::Lab => {
++                for (input, output) in input
++                    .as_chunks::<3>()
++                    .0
++                    .iter()
++                    .zip(output.as_chunks_mut::<3>().0)
++                {
++                    *output = lab_to_rgb(*input);
++                }
++            }
++            Self::Cmyk => DeviceCmyk.convert(input, output)?,
+         }
+ 
+         Some(())
+@@ -159,17 +70,7 @@
+ }
+ 
+ impl ToLuma for ICCProfile {
+-    fn to_luma(&self, input: &mut [u8]) -> Option<()> {
+-        if self.number_components() != 1 {
+-            return None;
+-        }
+-
+-        self.0
+-            .transform_in_place_luma_u8
+-            .as_ref()?
+-            .transform(input)
+-            .ok()?;
+-
+-        Some(())
++    fn to_luma(&self, _: &mut [u8]) -> Option<()> {
++        (*self == Self::Gray).then_some(())
+     }
+ }
+--- a/src/color/lab.rs
++++ b/src/color/lab.rs
+@@ -1,43 +1,80 @@
++// A test has the standard library, whose numbers can do this by themselves.
++#[cfg(not(test))]
++use std::float::Float;
+ use super::ToRgb;
+-use super::icc::ICCProfile;
+ use hayro_syntax::object::Dict;
+-use hayro_syntax::object::dict::keys::{BLACK_POINT, RANGE, WHITE_POINT};
+-use moxcms::{ColorProfile, Xyzd};
++use hayro_syntax::object::dict::keys::RANGE;
+ 
++// The white point is taken for that of the screen. That is what adapting the colors to it
++// comes to, up to the last few steps of 255.
+ #[derive(Debug, Clone)]
+ pub(crate) struct Lab {
+     pub(super) range: [f32; 4],
+-    profile: ICCProfile,
+ }
+ 
+ impl Lab {
+     pub(super) fn new(dict: &Dict<'_>) -> Option<Self> {
+-        let white_point = dict.get::<[f32; 3]>(WHITE_POINT).unwrap_or([1.0, 1.0, 1.0]);
+-        let _black_point = dict.get::<[f32; 3]>(BLACK_POINT).unwrap_or([0.0, 0.0, 0.0]);
+         let range = dict
+             .get::<[f32; 4]>(RANGE)
+             .unwrap_or([-100.0, 100.0, -100.0, 100.0]);
+ 
+-        let mut profile =
+-            ColorProfile::new_from_slice(include_bytes!("../../assets/LAB.icc")).ok()?;
+-        profile.white_point = Xyzd::new(
+-            white_point[0] as f64,
+-            white_point[1] as f64,
+-            white_point[2] as f64,
+-        );
+-
+-        let profile = ICCProfile::new_from_src_profile(profile, false, 3)?;
+-
+-        Some(Self { range, profile })
++        Some(Self { range })
+     }
+ }
+ 
+ impl ToRgb for Lab {
+     fn convert(&self, input: &[u8], output: &mut [u8]) -> Option<()> {
+-        self.profile.convert(input, output)
++        for (input, output) in input
++            .as_chunks::<3>()
++            .0
++            .iter()
++            .zip(output.as_chunks_mut::<3>().0)
++        {
++            *output = lab_to_rgb(*input);
++        }
++
++        Some(())
+     }
+ 
+     fn convert_in_place(&self, input: &mut [u8]) -> Option<()> {
+-        self.profile.convert_in_place(input)
++        for pixel in input.as_chunks_mut::<3>().0 {
++            *pixel = lab_to_rgb(*pixel);
++        }
++
++        Some(())
+     }
+ }
++
++// The bytes stand for 0 to 100 and twice for -128 to 127, as `ColorSpace::component_ranges`
++// says it.
++pub(super) fn lab_to_rgb([l, a, b]: [u8; 3]) -> [u8; 3] {
++    const WHITE: [f32; 3] = [0.95047, 1.0, 1.08883];
++
++    let y = (f32::from(l) / 2.55 + 16.0) / 116.0;
++    let x = y + (f32::from(a) - 128.0) / 500.0;
++    let z = y - (f32::from(b) - 128.0) / 200.0;
++    let [x, y, z] = [x, y, z].map(|t| {
++        if t > 6.0 / 29.0 {
++            t * t * t
++        } else {
++            (t - 4.0 / 29.0) * 108.0 / 841.0
++        }
++    });
++    let (x, y, z) = (x * WHITE[0], y * WHITE[1], z * WHITE[2]);
++
++    [
++        3.2404542 * x - 1.5371385 * y - 0.4985314 * z,
++        -0.969_266 * x + 1.8760108 * y + 0.0415560 * z,
++        0.0556434 * x - 0.2040259 * y + 1.0572252 * z,
++    ]
++    .map(|light| {
++        let light = light.clamp(0.0, 1.0);
++        let shown = if light <= 0.0031308 {
++            12.92 * light
++        } else {
++            1.055 * light.powf(1.0 / 2.4) - 0.055
++        };
++
++        (shown * 255.0 + 0.5) as u8
++    })
++}
+--- a/src/interpret/mod.rs
++++ b/src/interpret/mod.rs
+@@ -60,9 +60,6 @@
+                 crate::font::FontQuery::Standard(s) => Some(s.get_font_data()),
+                 crate::font::FontQuery::Fallback(f) => Some(f.pick_standard_font().get_font_data()),
+             }),
+-            #[cfg(feature = "embed-cmaps")]
+-            cmap_resolver: Arc::new(hayro_cmap::load_embedded),
+-            #[cfg(not(feature = "embed-cmaps"))]
+             cmap_resolver: Arc::new(|_| None),
+             warning_sink: Arc::new(|_| {}),
+             render_content: RenderContent::all(),
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -18,13 +18,11 @@
+ This crate forbids unsafe code via a crate-level attribute.
+ 
+ # Cargo features
+-This crate has two default features:
++This crate has one default feature:
+ - `embed-fonts`: PDF processors are required to support 14 predefined fonts that do not need to be
+   embedded into a PDF file. If you enable this feature, hayro will embed a (permissively-licensed)
+   substitute for each font, so that you don't have to implement your custom font loading logic. This
+   will add around ~240KB to your binary.
+-- `embed-cmaps`: Embed the 61 predefined cmaps, so that you don't have to implement your custom
+-  cmap loading logic. This will add around ~250KB to your binary.
+ */
+ 
+ #![no_std]
+--- a/src/types.rs
++++ b/src/types.rs
+@@ -18,12 +18,6 @@
+     pub fill: FillRule,
+ }
+ 
+-impl CacheKey for ClipPath {
+-    fn cache_key(&self) -> u128 {
+-        hash128(&(&self.path.to_svg(), &self.fill))
+-    }
+-}
+-
+ /// A stencil image.
+ pub struct StencilImage<'a, 'b> {
+     pub(crate) paint: Paint<'a>,

@@ -1,0 +1,13 @@
+[package]
+name = "pdf"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Draws the pages of PDF documents: the part of the PDF Viewer of DuffOS that needs no window."
+
+[dependencies]
+# What a page says, step by step: taken over from hayro, see TAKEN-OVER.md.
+hayro-interpret = { path = "interpret" }
+# Smooth outlines, strokes with dashes, pictures that are turned, and the ways to
+# blend. `simd` lets it use the vector registers every processor of DuffOS has.
+tiny-skia = { version = "=0.12.0", default-features = false, features = ["no-std-float", "simd"] }

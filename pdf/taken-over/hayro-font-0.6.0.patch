@@ -1,0 +1,23 @@
+--- a/src/cid.rs
++++ b/src/cid.rs
+@@ -376,7 +376,6 @@
+ 
+             let mut inverse = FxHashMap::default();
+             if with_inverse {
+-                inverse.reserve(forward.len());
+                 for (cid, gid) in forward.iter().enumerate() {
+                     inverse.insert(GlyphId::new(u32::from(*gid)), cid as u16);
+                 }
+@@ -562,7 +561,11 @@
+     use crate::standard_font::StandardFont;
+     use crate::{CMapResolverFn, FontCache, FontQuery, FontResolverFn};
+     use hayro_syntax::object::{Dict, FromBytes};
+-    use std::sync::{Arc, Mutex};
++    use std::sync::Arc;
++
++    // What resolves fonts could be sent to other threads, so its lock has to be a real one.
++    extern crate std as real_std;
++    use real_std::sync::Mutex;
+ 
+     fn query_for(base_font: &str, ordering: &str) -> String {
+         let data = format!(
