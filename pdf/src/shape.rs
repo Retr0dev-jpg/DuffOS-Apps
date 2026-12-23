@@ -386,7 +386,9 @@ pub fn straight_rect(path: &BezPath, place: Affine) -> Option<Rect> {
 /// round ends: the rectangle it is.
 pub fn straight_line(path: &BezPath, place: Affine, line: &StrokeProps) -> Option<Rect> {
     let [PathEl::MoveTo(from), PathEl::LineTo(to)] = path.elements() else { return None };
-    if !line.dash_array.is_empty() || line.line_cap == Cap::Round || from == to {
+    // One that ends where it begins is no line across or down.
+    let nowhere = from.distance(*to) * largest_scale(place) < 1.0 / 256.0;
+    if nowhere || !line.dash_array.is_empty() || line.line_cap == Cap::Round {
         return None;
     }
     let half = f64::from(line.line_width).abs() / 2.0;

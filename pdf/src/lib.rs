@@ -43,6 +43,7 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 pub use hayro_interpret;
 pub use hayro_interpret::hayro_syntax;
 
+use hayro_interpret::hayro_syntax::object::dict::keys::USER_UNIT;
 use hayro_interpret::hayro_syntax::page::Page;
 use hayro_interpret::kurbo::{Affine, Rect};
 use hayro_interpret::{Context, InterpreterCache, InterpreterSettings, InterpreterWarning, TransformExt, interpret_page};
@@ -113,14 +114,21 @@ impl Cache<'_> {
     }
 }
 
-/// How many pixels a page has in a scale of so many pixels for a point, of which 72
-/// are an inch.
-pub fn size(page: &Page<'_>, scale: f64) -> Result<(u32, u32), PageError> {
+/// How large a page is in points, of which 72 are an inch. Large plans say that their
+/// numbers mean more than a point each.
+fn points(page: &Page<'_>) -> (f64, f64) {
+    let unit = page.raw().get::<f32>(USER_UNIT).filter(|unit| *unit > 0.0).unwrap_or(1.0);
     let (width, height) = page.render_dimensions();
-    let pixels = |points: f32| {
-        // A page has at least a pixel. What is an error of calculation does not count.
-        let pixels = pdf_lite::float::Float::ceil(f64::from(points) * scale - 0.01).max(1.0);
-        if pixels <= f64::from(MOST_PIXELS) { Ok(pixels as u32) } else { Err(PageError::TooLarge) }
+    (f64::from(width) * f64::from(unit), f64::from(height) * f64::from(unit))
+}
+
+/// How many pixels a page has in a scale of so many pixels for a point.
+pub fn size(page: &Page<'_>, scale: f64) -> Result<(u32, u32), PageError> {
+    let (width, height) = points(page);
+    let pixels = |points: f64| {
+        // What is an error of calculation does not count. A page has at least a pixel.
+        let pixels = pdf_lite::float::Float::ceil(points * scale - 0.01);
+        if pixels <= f64::from(MOST_PIXELS) { Ok(pixels.max(1.0) as u32) } else { Err(PageError::TooLarge) }
     };
     Ok((pixels(width)?, pixels(height)?))
 }
@@ -156,7 +164,10 @@ pub fn draw<'a>(
 
     let shared = Shared::new(Space::new(WORKSPACE), &cache.letters, stop);
     let mut drawing = Drawing::on(paper, &shared);
-    let place = Affine::scale(scale) * page.initial_transform(true).to_kurbo();
+    // The page is stretched by less than a pixel, so that it ends where the pixels do.
+    let (across, down) = page.render_dimensions();
+    let place = Affine::scale_non_uniform(f64::from(width) / f64::from(across), f64::from(height) / f64::from(down))
+        * page.initial_transform(true).to_kurbo();
     let whole = Rect::new(0.0, 0.0, width.into(), height.into());
     let mut context = Context::new(place, whole, &cache.interpreter, page.xref(), settings);
     interpret_page(page, &mut context, &mut drawing);
