@@ -6,6 +6,11 @@ publish.workspace = true
 description = "Draws the pages of PDF documents: the part of the PDF Viewer of DuffOS that needs no window."
 
 [dependencies]
+# Pixels of four bytes as the bytes they are, which is what `tiny-skia` wants, without
+# `unsafe` here. It is in the tree already, by way of `tiny-skia`.
+bytemuck = "=1.25.2"
+# The functions of numbers that `core` does not have.
+pdf-lite = { path = "lite" }
 # What a page says, step by step: taken over from hayro, see TAKEN-OVER.md.
 hayro-interpret = { path = "interpret" }
 # Smooth outlines, strokes with dashes, pictures that are turned, and the ways to

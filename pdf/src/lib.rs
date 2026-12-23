@@ -1,6 +1,171 @@
 //! Pages of PDF documents: the part of the PDF Viewer that needs no window.
 //!
 //! What a page says is worked out by `hayro-interpret`, which was taken over with
-//! `hayro-font` (`TAKEN-OVER.md` says how and what was changed).
+//! `hayro-font` (`TAKEN-OVER.md` says how and what was changed). It goes through the
+//! page step by step and tells a drawer what to do: fill this outline, lay that
+//! picture there, only within this clip. The drawer is here:
+//!
+//! | File | What it does |
+//! |---|---|
+//! | `draw.rs` | takes the steps, and keeps the clips and the groups |
+//! | `shape.rs` | how much of each pixel a shape covers: outlines, lines, clips |
+//! | `letters.rs` | the same for letters, which are kept |
+//! | `picture.rs` | pictures in the size they have on the page |
+//! | `paint.rs` | gradients, and tiles that repeat |
+//! | `layer.rs` | the colours of a page or a group, and how one thing is laid over another |
+//! | `memory.rs` | the memory for it, which can be refused |
+//!
+//! A document comes from anywhere, and nothing in it is believed: a page that would
+//! need too much memory is an error, and one that would take for ever can be stopped.
+//! One thing cannot be helped: `hayro-syntax` unpacks what is packed in a
+//! file without a limit, and the program ends if there is not enough memory for it.
 
 #![no_std]
+
+extern crate alloc;
+
+mod draw;
+mod layer;
+mod letters;
+mod memory;
+mod paint;
+mod picture;
+mod shape;
+
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::error::Error;
+use core::fmt;
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+pub use hayro_interpret;
+pub use hayro_interpret::hayro_syntax;
+
+use hayro_interpret::hayro_syntax::page::Page;
+use hayro_interpret::kurbo::{Affine, Rect};
+use hayro_interpret::{Context, InterpreterCache, InterpreterSettings, InterpreterWarning, TransformExt, interpret_page};
+
+use draw::{Drawing, Shared};
+use layer::Layer;
+use letters::Letters;
+use memory::Space;
+use shape::Area;
+
+/// A page is drawn with at most so many pixels each way.
+pub const MOST_PIXELS: u32 = 4096;
+
+/// So many bytes may be in use while a page is drawn, beside the page itself: for
+/// its layers, clips, masks and tiles.
+const WORKSPACE: usize = 256 << 20;
+
+/// White, and nothing shines through it.
+const PAPER: u32 = u32::MAX;
+
+/// A page that has been drawn.
+pub struct Sheet {
+    pub width: u32,
+    pub height: u32,
+    /// Row after row, as `0xFFRRGGBB`.
+    pub pixels: Vec<u32>,
+    /// How many things on the page could not be shown: pictures that are damaged or
+    /// need too much memory, and notes without a picture of themselves. All text
+    /// whose font could not be read is one more; it is there, with letters of another
+    /// font.
+    pub not_shown: u32,
+}
+
+/// Why a page was not drawn.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PageError {
+    /// In this scale it would have more than [`MOST_PIXELS`] on a side.
+    TooLarge,
+    /// There is not enough memory, or it would take more than any page should.
+    NoMemory,
+    /// The one who asked for it does not want it any more.
+    Stopped,
+}
+
+impl fmt::Display for PageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::TooLarge => "the page is too large to be drawn in this size",
+            Self::NoMemory => "there is not enough memory for the page",
+            Self::Stopped => "the page is not wanted any more",
+        })
+    }
+}
+
+impl Error for PageError {}
+
+/// What is worth keeping from one page of a document to the next: its fonts, its
+/// colours and the letters that have been drawn. It belongs to one document.
+#[derive(Default)]
+pub struct Cache<'a> {
+    interpreter: InterpreterCache<'a>,
+    letters: Letters,
+}
+
+impl Cache<'_> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+/// How many pixels a page has in a scale of so many pixels for a point, of which 72
+/// are an inch.
+pub fn size(page: &Page<'_>, scale: f64) -> Result<(u32, u32), PageError> {
+    let (width, height) = page.render_dimensions();
+    let pixels = |points: f32| {
+        // A page has at least a pixel. What is an error of calculation does not count.
+        let pixels = pdf_lite::float::Float::ceil(f64::from(points) * scale - 0.01).max(1.0);
+        if pixels <= f64::from(MOST_PIXELS) { Ok(pixels as u32) } else { Err(PageError::TooLarge) }
+    };
+    Ok((pixels(width)?, pixels(height)?))
+}
+
+/// Draws a page on white paper.
+///
+/// `stop` is asked before every step whether the page is still wanted. There are
+/// some thousand steps on a page, or endlessly many: a few lines can say that
+/// something is to be drawn ten times, which consists of ten times something else, and
+/// so on.
+pub fn draw<'a>(
+    page: &Page<'a>,
+    scale: f64,
+    cache: &Cache<'a>,
+    stop: &dyn Fn() -> bool,
+) -> Result<Sheet, PageError> {
+    let (width, height) = size(page, scale)?;
+    let area = Area { left: 0, top: 0, right: width as i32, bottom: height as i32 };
+    // The page itself does not count as workspace.
+    let paper = Layer::new(area, PAPER, &Space::new(usize::MAX))?;
+
+    let (pictures, text) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicBool::new(false)));
+    let (failed_pictures, failed_text) = (pictures.clone(), text.clone());
+    let settings = InterpreterSettings {
+        warning_sink: Arc::new(move |warning| match warning {
+            InterpreterWarning::UnsupportedFont => failed_text.store(true, Ordering::Relaxed),
+            _ => {
+                failed_pictures.fetch_add(1, Ordering::Relaxed);
+            }
+        }),
+        ..Default::default()
+    };
+
+    let shared = Shared::new(Space::new(WORKSPACE), &cache.letters, stop);
+    let mut drawing = Drawing::on(paper, &shared);
+    let place = Affine::scale(scale) * page.initial_transform(true).to_kurbo();
+    let whole = Rect::new(0.0, 0.0, width.into(), height.into());
+    let mut context = Context::new(place, whole, &cache.interpreter, page.xref(), settings);
+    interpret_page(page, &mut context, &mut drawing);
+    shared.end()?;
+
+    let mut pixels = drawing.finish().map(|paper| paper.pixels.take()).ok_or(PageError::NoMemory)?;
+    // Red comes first in what is drawn, and blue on the screen.
+    for pixel in &mut pixels {
+        let [red, green, blue, _] = pixel.to_le_bytes();
+        *pixel = u32::from_be_bytes([0xFF, red, green, blue]);
+    }
+    let not_shown = pictures.load(Ordering::Relaxed) + u32::from(text.load(Ordering::Relaxed)) + shared.left_out.get();
+    Ok(Sheet { width, height, pixels, not_shown })
+}

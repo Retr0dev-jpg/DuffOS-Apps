@@ -890,7 +890,9 @@ dependencies = [
 name = "pdf"
 version = "0.6.0"
 dependencies = [
+ "bytemuck",
  "hayro-interpret",
+ "pdf-lite",
  "tiny-skia",
 ]
 
