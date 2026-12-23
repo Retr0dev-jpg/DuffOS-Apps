@@ -58,6 +58,12 @@ codegen-units = 1
 # fault names; what a debugger would want does not.
 strip = "debuginfo"
 
+# The kernel carries a copy of the Command Prompt in its own file, and the
+# shell is most of that. Nobody waits for it: what takes time is the disk
+# and the screen.
+[profile.release.package.duffos-shell]
+opt-level = "s"
+
 [profile.dev]
 opt-level = 1
 panic = "abort"
