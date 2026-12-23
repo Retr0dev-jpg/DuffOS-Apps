@@ -43,6 +43,9 @@ const LIST_FILE: &str = "programs.txt";
 /// The folder beside the sources of a program whose files go into its
 /// package with it.
 const PACKED_FOLDER: &str = "files";
+/// The folder with the texts of the programs in other languages. A package
+/// takes those of its program with it.
+const LANGUAGES_FOLDER: &str = "languages";
 /// The folder below `target` that the packages are written to.
 const PACKAGES_FOLDER: &str = "packages";
 /// Where a new program goes on the volume of DuffOS: as a package among
@@ -63,10 +66,11 @@ COMMANDS:
                the package of each program whose path in the list ends
                with .duff (target/packages/<name of the package>)
     pack <package> [<file>]
-               Build one program and make its package: the program's file
-               and what lies in <package>/files, as one file that the
-               Installer of DuffOS installs. Without <file> it is written
-               to target/packages/<id>-<version>.duff
+               Build one program and make its package: the program's file,
+               what lies in <package>/files and the texts of the program
+               in other languages (languages/<tag>/<id>.txt), as one file
+               that the Installer of DuffOS installs. Without <file> it is
+               written to target/packages/<id>-<version>.duff
     release <id>-<version>
                Build the programs and make the package of the one that says
                this id and this version of itself, as a release of that name
@@ -230,7 +234,8 @@ fn compile(folder: &Path, target: &str, programs: &[&&Listed]) -> Result<()> {
 /// Makes the package of a program that was built, writes it to `file` and
 /// says what it holds.
 fn write_package(folder: &Path, program: &Listed, file: &Path) -> Result<duffos_pack::host::Made> {
-    let made = duffos_pack::host::pack(&built_file(folder, program), Some(&folder.join(&program.package).join(PACKED_FOLDER)))?;
+    let beside = folder.join(&program.package).join(PACKED_FOLDER);
+    let made = duffos_pack::host::pack(&built_file(folder, program), Some(&beside), Some(&folder.join(LANGUAGES_FOLDER)))?;
     if let Some(parent) = file.parent() {
         fs::create_dir_all(parent).map_err(|error| format!("cannot make {}: {error}", parent.display()))?;
     }

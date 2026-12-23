@@ -9,7 +9,8 @@
 //! message.app [--warning] <heading> <text> [<button> ...]
 //! ```
 //!
-//! The heading goes into the title bar. Without a button there is "OK".
+//! The heading goes into the title bar. Without a button there is "OK". What it
+//! shows is in the language of the user already: the one who asks says it.
 //! The first button is the one Enter chooses; the last one changes
 //! nothing, and Escape and closing the window choose it. The program ends
 //! with the code of the button that was chosen (`files::ask::code_of`): 10
@@ -32,6 +33,7 @@ use duffos_sdk::gui::painter::Painter;
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Look, Touch};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
+use duffos_sdk::lang::{tf, tr};
 use duffos_sdk::{env, println, test_line};
 use files::ask;
 
@@ -221,15 +223,21 @@ fn main() -> i32 {
     let mut arguments = env::arguments().peekable();
     let warning = arguments.next_if_eq(&ask::WARNING).is_some();
     let (Some(heading), Some(text)) = (arguments.next(), arguments.next()) else {
-        println!("Message shows a question of another program: message.app [{}] <heading> <text> [<button> ...]", ask::WARNING);
+        println!(
+            "{}",
+            tf!(
+                "Message shows a question of another program: message.app [{warning}] <heading> <text> [<button> ...]",
+                warning = ask::WARNING
+            )
+        );
         return NOTHING_TO_SHOW;
     };
     let mut buttons: Vec<String> = arguments.take(ask::MAX_BUTTONS).filter(|label| !label.is_empty()).map(String::from).collect();
     if buttons.is_empty() {
-        buttons.push(String::from("OK"));
+        buttons.push(String::from(tr("OK")));
     }
     let Some(window) = Window::open() else {
-        println!("Message shows its text in a window, and the system has given it none.");
+        println!("{}", tr("Message shows its text in a window, and the system has given it none."));
         return NOTHING_TO_SHOW;
     };
     window.set_title(heading);

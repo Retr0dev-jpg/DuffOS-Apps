@@ -1,0 +1,5 @@
+# Italian: Message, which shows a question of another program. The question and
+# its buttons are in the language of the user before they get here.
+
+"Message shows a question of another program: message.app [{warning}] <heading> <text> [<button> ...]" = "Messaggio mostra una domanda di un altro programma: message.app [{warning}] <titolo> <testo> [<pulsante> ...]"
+"Message shows its text in a window, and the system has given it none." = "Messaggio mostra il suo testo in una finestra, e il sistema non gliene ha data nessuna."
