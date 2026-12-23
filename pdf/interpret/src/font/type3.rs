@@ -122,6 +122,10 @@ impl<'a, T: Device<'a>> Device<'a> for Type3ShapeGlyphDevice<'_, T> {
 
     fn pop_transparency_group(&mut self) {}
 
+    fn is_over(&self) -> bool {
+        self.0.is_over()
+    }
+
     fn draw_image(&mut self, image: Image<'a, '_>, props: ImageDrawProps<'a>) {
         if matches!(image, Image::Stencil(_)) {
             self.0.draw_image(image, props);

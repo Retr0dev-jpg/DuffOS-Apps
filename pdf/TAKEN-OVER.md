@@ -44,6 +44,8 @@ python3 pdf/taken-over/take_over.py hayro-font-0.6.0.crate pdf/font
 * `color/lab.rs`: L\*a\*b\* is worked out here, for the same reason. The white of the document is the white of the screen.
 * `cache.rs`: what is kept is behind an `Rc` without a lock. A document cannot leave its thread, so the lock could not be waited for, and an `Arc` around it only looked as if it could.
 * `interpret/mod.rs` and the description in `lib.rs`: the tables that say which letter of a Chinese, Japanese or Korean font is meant are not there to be chosen (`embed-cmaps`): they are packed in a way that wants one more crate and the standard library. A document that names such a table instead of bringing its own does not show that text rightly, and the interpreter gives a warning. What programs write today brings its own.
+* `device.rs`, the loop in `interpret/mod.rs`, and the two drawers in `pattern.rs` and `font/type3.rs` that stand between the interpreter and the real one: before every instruction the drawer is asked whether the rest is still wanted (`Device::is_over`). A few lines of a document can say
+  that ten things are to be drawn, each of ten others, and so on: nobody would see the end of it, and the program could not be stopped.
 * `types.rs`: clips have no key to be kept under. Nobody uses it, and it was made with `BezPath::to_svg`, which wants the standard library.
 
 ## Taking a new version

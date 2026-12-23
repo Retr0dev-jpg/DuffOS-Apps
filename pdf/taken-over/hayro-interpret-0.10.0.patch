@@ -407,6 +407,32 @@
 +        (shown * 255.0 + 0.5) as u8
 +    })
 +}
+--- a/src/device.rs
++++ b/src/device.rs
+@@ -48,6 +48,10 @@
+     fn begin_marked_content(&mut self, _tag: &[u8], _properties: Option<&Dict<'_>>) {}
+     /// Called at the end of a marked content sequence (EMC).
+     fn end_marked_content(&mut self) {}
++    /// Whether the rest is not wanted any more. Asked before every instruction.
++    fn is_over(&self) -> bool {
++        false
++    }
+ }
+ 
+ /// A device that discards all drawing operations.
+--- a/src/font/type3.rs
++++ b/src/font/type3.rs
+@@ -122,6 +122,10 @@
+ 
+     fn pop_transparency_group(&mut self) {}
+ 
++    fn is_over(&self) -> bool {
++        self.0.is_over()
++    }
++
+     fn draw_image(&mut self, image: Image<'a, '_>, props: ImageDrawProps<'a>) {
+         if matches!(image, Image::Stencil(_)) {
+             self.0.draw_image(image, props);
 --- a/src/interpret/mod.rs
 +++ b/src/interpret/mod.rs
 @@ -60,9 +60,6 @@
@@ -419,6 +445,17 @@
              cmap_resolver: Arc::new(|_| None),
              warning_sink: Arc::new(|_| {}),
              render_content: RenderContent::all(),
+@@ -190,6 +187,10 @@
+     context.save_state();
+ 
+     while let Some(op) = ops.next() {
++        if device.is_over() {
++            break;
++        }
++
+         match op {
+             TypedInstruction::SaveState(_) => context.save_state(),
+             TypedInstruction::StrokeColorDeviceRgb(s) => {
 --- a/src/lib.rs
 +++ b/src/lib.rs
 @@ -18,13 +18,11 @@
@@ -436,6 +473,17 @@
  */
  
  #![no_std]
+--- a/src/pattern.rs
++++ b/src/pattern.rs
+@@ -321,4 +321,8 @@
+     }
+ 
+     fn pop_transparency_group(&mut self) {}
++
++    fn is_over(&self) -> bool {
++        self.inner.is_over()
++    }
+ }
 --- a/src/types.rs
 +++ b/src/types.rs
 @@ -18,12 +18,6 @@
