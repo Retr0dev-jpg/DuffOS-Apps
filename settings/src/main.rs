@@ -232,6 +232,13 @@ impl SettingsWindow {
     }
 }
 
+/// Says in the title that the system is in safe mode, where some of what is chosen here
+/// does not show.
+fn say_safe_mode(window: &Window) {
+    use duffos_sdk::lang::tr;
+    window.set_title(&alloc::format!("{} - {}", tr("Settings"), tr("Safe mode")));
+}
+
 /// The program: shows the window and lets the user work in it until it is
 /// closed.
 fn run(window: Rc<Window>) {
@@ -240,7 +247,12 @@ fn run(window: Rc<Window>) {
     if let Some(what) = env::arguments().next() {
         settings.open(what);
     }
+    let is_safe = duffos_sdk::boot::info().is_ok_and(|info| info.safe);
     loop {
+        if is_safe {
+            // Each time, for the language may be another one since.
+            say_safe_mode(&window);
+        }
         let (page, frame) = settings.shown();
         page.draw(frame);
         // Some pages show things that change by themselves.
