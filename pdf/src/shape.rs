@@ -11,12 +11,15 @@ use pdf_lite::float::Float;
 use tiny_skia as skia;
 
 use crate::PageError;
+use crate::cut::cut;
 use crate::memory::{Block, Space};
 
 /// Shapes of at most so many pixels are looked at more closely: a pixel is
 /// judged by 256 places in it instead of 16. That is what letters and thin things
 /// need, and it costs too much for large ones.
 const CLOSELY: usize = 1 << 14;
+/// `tiny-skia` rasterizes at most so many pixels each way at once.
+pub const MOST_A_SIDE: usize = 8191;
 /// How many times finer each way.
 const FINER: usize = 4;
 /// A line whose dashes repeat in less than this many pixels looks as one without.
@@ -192,7 +195,10 @@ impl Cover {
         space: &Space,
     ) -> Result<Self, PageError> {
         let area = Area::around(place.transform_rect_bbox(path.control_box())).meet(limits);
-        Self::rasterize(area, rule, space, |place_in_area| outline(path, place_in_area * place))
+        Self::rasterize(area, rule, space, |place_in_area, width, height| {
+            let place = place_in_area * place;
+            cut(path.elements().iter().map(|element| place * *element), width, height)
+        })
     }
 
     /// A line along an outline, never thinner than `thinnest` pixels.
@@ -254,26 +260,36 @@ impl Cover {
             [sides.left(), sides.top(), sides.right(), sides.bottom()].map(f64::from);
         let touched = back.transform_rect_bbox(Rect::new(left, top, right, bottom));
         let area = Area::around(touched).meet(limits);
-        Self::rasterize(area, FillRule::NonZero, space, |place_in_area| {
-            path.transform(transform(place_in_area * back))
+        Self::rasterize(area, FillRule::NonZero, space, |place_in_area, width, height| {
+            let place = place_in_area * back;
+            let at = |point: skia::Point| Point::new(point.x.into(), point.y.into());
+            let elements = path.segments().map(|segment| match segment {
+                skia::PathSegment::MoveTo(end) => PathEl::MoveTo(at(end)),
+                skia::PathSegment::LineTo(end) => PathEl::LineTo(at(end)),
+                skia::PathSegment::QuadTo(by, end) => PathEl::QuadTo(at(by), at(end)),
+                skia::PathSegment::CubicTo(by, and, end) => PathEl::CurveTo(at(by), at(and), at(end)),
+                skia::PathSegment::Close => PathEl::ClosePath,
+            });
+            cut(elements.map(|element| place * element), width, height)
         })
     }
 
     /// `path` gives the outline as seen from the corner of the area, which may be
-    /// looked at more closely.
+    /// looked at more closely, for so many pixels across and down.
     fn rasterize(
         area: Area,
         rule: FillRule,
         space: &Space,
-        path: impl FnOnce(Affine) -> Option<skia::Path>,
+        path: impl FnOnce(Affine, usize, usize) -> Option<skia::Path>,
     ) -> Result<Self, PageError> {
-        let times = if area.pixels() <= CLOSELY { FINER } else { 1 };
+        let longest = area.width().max(area.height());
+        let times = if area.pixels() <= CLOSELY && longest * FINER <= MOST_A_SIDE { FINER } else { 1 };
         let place = Affine::scale(times as f64) * Affine::translate((-f64::from(area.left), -f64::from(area.top)));
         let (width, height) = (area.width() * times, area.height() * times);
         let Some(size) = skia::IntSize::from_wh(width as u32, height as u32) else {
             return Ok(Self::whole(Area::NOTHING));
         };
-        let Some(path) = path(place) else { return Ok(Self::whole(Area::NOTHING)) };
+        let Some(path) = path(place, width, height) else { return Ok(Self::whole(Area::NOTHING)) };
 
         // The crate wants the memory to be its own while it draws.
         let counted = space.block(width * height, 0_u8)?;
@@ -431,8 +447,8 @@ pub fn transform(place: Affine) -> skia::Transform {
     skia::Transform::from_row(a, b, c, d, e, f)
 }
 
-/// The outline as `tiny-skia` wants it. There is none if nothing is in it, or if it
-/// leads to where no page is.
+/// The outline as `tiny-skia` wants it for a line along it. There is none if nothing is
+/// in it, or if it leads to where no number is.
 fn outline(path: &BezPath, place: Affine) -> Option<skia::Path> {
     let mut to = skia::PathBuilder::new();
     let at = |point: Point| {

@@ -22,6 +22,9 @@ use kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape};
 use smallvec::smallvec;
 
 pub(crate) const MAX_NESTED_INTERPRETATION_DEPTH: u32 = 50;
+/// By how much a pattern, a mask or a type3 glyph goes deeper than a form: the device
+/// begins a drawing of its own for it, which takes as much of the stack as four forms.
+pub(crate) const NESTED_DRAWING: u32 = 4;
 
 /// A cache shared by interpreter invocations on the same document.
 // TODO: Cache keys are only unique within a document (streams, for example, are keyed by

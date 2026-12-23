@@ -189,7 +189,7 @@ impl<'a> TilingPattern<'a> {
                 .unwrap_or_else(ColorSpace::device_gray);
             Color::new(cs, paint.color.clone(), 1.0)
         });
-        let nesting_depth = ctx.nesting_depth().saturating_add(1);
+        let nesting_depth = ctx.nesting_depth() + crate::context::NESTED_DRAWING;
         let resources = Resources::new(dict.get(RESOURCES).unwrap_or_default());
 
         Some(Self {

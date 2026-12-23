@@ -48,6 +48,8 @@ python3 pdf/taken-over/take_over.py hayro-font-0.6.0.crate pdf/font
   that ten things are to be drawn, each of ten others, and so on: nobody would see the end of it, and the program could not be stopped.
 * `font/type3.rs`: a letter that is drawn by the document itself and has no colours of its own is all in the colour of the text. The original draws the lines in it in the colour that lines have outside of letters; Poppler and PDFium do not.
 * `interpret/path.rs`: an outline that is one point and closed again stays closed. With round ends it is a dot, and the original left it out.
+* `x_object/soft_mask.rs`: a mask that does not say in which colours its brightness is meant is a mask as well. The original showed everything then.
+* `context.rs`, and where `NESTED_DRAWING` is used: patterns, masks and letters drawn by the document count four times when they are in one another. A program of DuffOS has a stack of 256 KiB, and fifty of them needed twice as much.
 * `types.rs`: clips have no key to be kept under. Nobody uses it, and it was made with `BezPath::to_svg`, which wants the standard library.
 
 ## Taking a new version

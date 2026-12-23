@@ -91,10 +91,13 @@ impl<'a> SoftMask<'a> {
             .map(TransferFunction::new);
         let (mask_type, background) = match dict.get::<Name<'_>>(S)?.deref() {
             LUMINOSITY => {
-                let cs = ColorSpace::new(
-                    group.dict.get::<Dict<'_>>(GROUP)?.get::<Object<'_>>(CS)?,
-                    &context.interpreter_cache.object_cache,
-                )?;
+                // The color space should be there. A mask without it is still one.
+                let cs = group
+                    .dict
+                    .get::<Dict<'_>>(GROUP)
+                    .and_then(|group| group.get::<Object<'_>>(CS))
+                    .and_then(|cs| ColorSpace::new(cs, &context.interpreter_cache.object_cache))
+                    .unwrap_or_else(ColorSpace::device_gray);
                 let color = dict
                     .get::<ColorComponents>(BC)
                     .map(|c| Color::new(cs, c, 1.0))
@@ -109,7 +112,7 @@ impl<'a> SoftMask<'a> {
             ),
             _ => return None,
         };
-        let nesting_depth = context.nesting_depth().saturating_add(1);
+        let nesting_depth = context.nesting_depth() + crate::context::NESTED_DRAWING;
         let parent_resources_key = group
             .resources
             .is_none()

@@ -407,6 +407,18 @@
 +        (shown * 255.0 + 0.5) as u8
 +    })
 +}
+--- a/src/context.rs
++++ b/src/context.rs
+@@ -22,6 +22,9 @@
+ use smallvec::smallvec;
+ 
+ pub(crate) const MAX_NESTED_INTERPRETATION_DEPTH: u32 = 50;
++/// By how much a pattern, a mask or a type3 glyph goes deeper than a form: the device
++/// begins a drawing of its own for it, which takes as much of the stack as four forms.
++pub(crate) const NESTED_DRAWING: u32 = 4;
+ 
+ /// A cache shared by interpreter invocations on the same document.
+ // TODO: Cache keys are only unique within a document (streams, for example, are keyed by
 --- a/src/device.rs
 +++ b/src/device.rs
 @@ -48,6 +48,10 @@
@@ -420,6 +432,17 @@
  }
  
  /// A device that discards all drawing operations.
+--- a/src/font/mod.rs
++++ b/src/font/mod.rs
+@@ -154,7 +154,7 @@
+     match font.glyph(glyph, char_code) {
+         FontGlyph::Outline(outline) => Glyph::Outline(outline),
+         FontGlyph::Type3(glyph) => {
+-            let nesting_depth = ctx.nesting_depth().saturating_add(1);
++            let nesting_depth = ctx.nesting_depth() + crate::context::NESTED_DRAWING;
+ 
+             Glyph::Type3(Box::new(Type3Glyph {
+                 stroke_paint: ctx.get_paint(true),
 --- a/src/font/type3.rs
 +++ b/src/font/type3.rs
 @@ -75,7 +75,9 @@
@@ -498,6 +521,15 @@
  #![no_std]
 --- a/src/pattern.rs
 +++ b/src/pattern.rs
+@@ -189,7 +189,7 @@
+                 .unwrap_or_else(ColorSpace::device_gray);
+             Color::new(cs, paint.color.clone(), 1.0)
+         });
+-        let nesting_depth = ctx.nesting_depth().saturating_add(1);
++        let nesting_depth = ctx.nesting_depth() + crate::context::NESTED_DRAWING;
+         let resources = Resources::new(dict.get(RESOURCES).unwrap_or_default());
+ 
+         Some(Self {
 @@ -321,4 +321,8 @@
      }
  
@@ -522,3 +554,32 @@
  /// A stencil image.
  pub struct StencilImage<'a, 'b> {
      pub(crate) paint: Paint<'a>,
+--- a/src/x_object/soft_mask.rs
++++ b/src/x_object/soft_mask.rs
+@@ -91,10 +91,13 @@
+             .map(TransferFunction::new);
+         let (mask_type, background) = match dict.get::<Name<'_>>(S)?.deref() {
+             LUMINOSITY => {
+-                let cs = ColorSpace::new(
+-                    group.dict.get::<Dict<'_>>(GROUP)?.get::<Object<'_>>(CS)?,
+-                    &context.interpreter_cache.object_cache,
+-                )?;
++                // The color space should be there. A mask without it is still one.
++                let cs = group
++                    .dict
++                    .get::<Dict<'_>>(GROUP)
++                    .and_then(|group| group.get::<Object<'_>>(CS))
++                    .and_then(|cs| ColorSpace::new(cs, &context.interpreter_cache.object_cache))
++                    .unwrap_or_else(ColorSpace::device_gray);
+                 let color = dict
+                     .get::<ColorComponents>(BC)
+                     .map(|c| Color::new(cs, c, 1.0))
+@@ -109,7 +112,7 @@
+             ),
+             _ => return None,
+         };
+-        let nesting_depth = context.nesting_depth().saturating_add(1);
++        let nesting_depth = context.nesting_depth() + crate::context::NESTED_DRAWING;
+         let parent_resources_key = group
+             .resources
+             .is_none()

@@ -21,3 +21,14 @@
  
      fn query_for(base_font: &str, ordering: &str) -> String {
          let data = format!(
+--- a/src/true_type.rs
++++ b/src/true_type.rs
+@@ -410,7 +410,7 @@
+                         if let Ok(code) = code.try_into() {
+                             map.insert(code, name.as_str().to_string());
+                         }
+-                        code += 1;
++                        code = code.saturating_add(1);
+                     }
+                     _ => {}
+                 }

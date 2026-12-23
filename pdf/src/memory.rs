@@ -13,6 +13,12 @@ use core::ops::{Deref, DerefMut};
 
 use crate::PageError;
 
+/// When a block of at least so many bytes is given away, so many are to be left. The
+/// many small things around it are asked for in the ordinary way, and the last block
+/// must not be what they are missing.
+const LARGE: usize = 1 << 16;
+const RESERVE: u64 = 2 << 20;
+
 /// So many bytes may be in use at a time.
 #[derive(Clone)]
 pub struct Space(Rc<Cell<usize>>);
@@ -28,6 +34,9 @@ impl Space {
         let left = self.0.get().checked_sub(bytes).ok_or(PageError::NoMemory)?;
         let mut items = Vec::new();
         items.try_reserve_exact(count).map_err(|_| PageError::NoMemory)?;
+        if bytes >= LARGE {
+            room(RESERVE)?;
+        }
         items.resize(count, value);
         self.0.set(left);
         Ok(Block { items, bytes, space: self.clone() })
