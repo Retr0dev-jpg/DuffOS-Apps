@@ -15,10 +15,11 @@ use duffos_sdk::gui::canvas::Rect;
 use duffos_sdk::gui::font;
 use duffos_sdk::gui::icons::Icon;
 use duffos_sdk::gui::keyboard::KeyEvent;
+use duffos_sdk::gui::keyboard::layout::{Layout, by_id};
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::Dialog;
-use duffos_sdk::lang::{ENGLISH, Locale, Moment, files as texts, shown, t, tf, tr};
+use duffos_sdk::lang::{ENGLISH, Locale, Moment, files as texts, t, tf, tr};
 use duffos_sdk::registry::system::{self as stored, Settings};
 use duffos_sdk::{appearance, fs, time};
 
@@ -111,7 +112,7 @@ impl Language {
         let Some(offered) = self.offered.get(row) else {
             return;
         };
-        let (language, layout) = (offered.language, String::from(offered.locale.layout()));
+        let (language, layout) = (offered.language, by_id(offered.locale.layout()));
         self.list.cursor = row;
         self.list.show_cursor();
         if language == place.settings().language {
@@ -122,22 +123,18 @@ impl Language {
         // has been asked.
         appearance::refresh();
         place.redraw();
-        let in_use = layouts::chosen();
-        if place.settings().language == language && layouts::exists(&layout) && in_use.first() != Some(&layout) {
-            self.offer_layout(place, &layout);
+        let settings = place.settings();
+        if let Some(layout) = layout.filter(|&layout| settings.language == language && settings.keyboard.layout != layout) {
+            self.offer_layout(place, layout);
         }
     }
 
     /// Asks whether the keyboard is to go with the language.
-    fn offer_layout(&mut self, place: &mut Place<'_>, layout: &str) {
+    fn offer_layout(&mut self, place: &mut Place<'_>, layout: &'static Layout) {
         let question = tf!("Use the {layout} keyboard too?", layout = layouts::name(layout));
         let answers = [tr("Use it"), tr("Leave it as it is")];
-        if place.tell(self, Dialog::confirm(tr("Keyboard"), &question, &answers)) != 0 {
-            return;
-        }
-        if let Err(error) = layouts::put_to_use(layout) {
-            let text = tf!("The setting could not be changed: {error}.", error = shown(&error));
-            place.tell(self, Dialog::message(tr("Keyboard"), &text).warning());
+        if place.tell(self, Dialog::confirm(tr("Keyboard"), &question, &answers)) == 0 {
+            place.change(self, |settings| layouts::put_to_use(layout, settings));
         }
     }
 }

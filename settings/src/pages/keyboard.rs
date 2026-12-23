@@ -12,13 +12,15 @@ use alloc::vec::Vec;
 use duffos_sdk::gui::canvas::Rect;
 use duffos_sdk::gui::font;
 use duffos_sdk::gui::icons::Icon;
+use duffos_sdk::gui::keyboard::layout::Layout;
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
-use duffos_sdk::gui::widgets::{self, Choice, Chooser, Dialog, Look, TextField};
-use duffos_sdk::lang::{shown, t, tf, tr};
+use duffos_sdk::gui::widgets::{self, Choice, Chooser, Look, TextField};
+use duffos_sdk::lang::{t, tr};
 use duffos_sdk::registry::system::Settings;
 
+use crate::frame::stored_settings;
 use crate::layouts;
 use crate::list::{List, Marks, ROW, Spot};
 use crate::page::{self, Press, activates};
@@ -70,8 +72,8 @@ type Place<'a> = page::Place<'a, Part>;
 const BUTTONS: [(Part, &str); 3] = [(Part::Add, t!("Add...")), (Part::Remove, t!("Remove")), (Part::Up, t!("Up"))];
 
 pub struct Keyboard {
-    /// The layouts the user has chosen, by their ids; the first is in use.
-    layouts: Vec<String>,
+    /// The layouts the user has chosen; the first is in use.
+    layouts: Vec<&'static Layout>,
     list: List,
     attempt: TextField,
 }
@@ -122,25 +124,23 @@ impl Keyboard {
     }
 
     /// Keeps the layouts as they are in the list now, and marks one of them.
-    fn keep(&mut self, place: &mut Place<'_>, wanted: Vec<String>, cursor: usize) {
-        let kept = layouts::choose(&wanted);
-        self.layouts = layouts::chosen();
+    fn keep(&mut self, place: &mut Place<'_>, wanted: &[&'static Layout], cursor: usize) {
+        if let Some(choice) = layouts::choice(wanted) {
+            place.change(self, |settings| settings.keyboard = choice);
+        }
+        self.layouts = layouts::chosen(place.settings());
         self.list.cursor = cursor.min(self.layouts.len() - 1);
         self.list.show_cursor();
         place.redraw();
-        if let Err(error) = kept {
-            let text = tf!("The setting could not be changed: {error}.", error = shown(&error));
-            place.tell(self, Dialog::message(tr("Keyboard"), &text).warning());
-        }
     }
 
     /// Asks which layout is to come to the others. It is put at the end: the
     /// one in use stays the one in use.
     fn add(&mut self, place: &mut Place<'_>) {
         let offered = layouts::beside(&self.layouts);
-        let choices = offered.iter().map(|id| Choice {
+        let choices = offered.iter().map(|layout| Choice {
             icon: self.picture(),
-            label: String::from(layouts::name(id)),
+            label: String::from(layouts::name(layout)),
         });
         let text = tr("Which layout is to be added? System+Space changes between the first two.");
         let chooser = Chooser::new(tr("Keyboard"), text, choices.collect()).accept(tr("Add"));
@@ -148,25 +148,24 @@ impl Keyboard {
             return;
         };
         // System+Space may have changed them while the question was there.
-        let mut wanted = layouts::chosen();
-        if !wanted.iter().any(|id| id == offered[added]) {
-            wanted.push(String::from(offered[added]));
+        let mut wanted = layouts::chosen(&stored_settings());
+        if !wanted.contains(&offered[added]) {
+            wanted.push(offered[added]);
         }
-        let last = wanted.len() - 1;
-        self.keep(place, wanted, last);
+        self.keep(place, &wanted, wanted.len() - 1);
     }
 
     fn remove(&mut self, place: &mut Place<'_>) {
         let mut wanted = self.layouts.clone();
         wanted.remove(self.list.cursor);
-        self.keep(place, wanted, self.list.cursor);
+        self.keep(place, &wanted, self.list.cursor);
     }
 
     fn move_up(&mut self, place: &mut Place<'_>) {
         let at = self.list.cursor;
         let mut wanted = self.layouts.clone();
         wanted.swap(at, at - 1);
-        self.keep(place, wanted, at - 1);
+        self.keep(place, &wanted, at - 1);
     }
 
     fn picture(&self) -> Icon {
@@ -177,9 +176,9 @@ impl Keyboard {
 impl page::Page for Keyboard {
     type Part = Part;
 
-    fn new(_: &Settings) -> Self {
+    fn new(settings: &Settings) -> Self {
         Self {
-            layouts: layouts::chosen(),
+            layouts: layouts::chosen(settings),
             list: List::new(),
             attempt: empty_field(),
         }
@@ -199,8 +198,8 @@ impl page::Page for Keyboard {
 
     fn enter(&mut self, place: &mut Place<'_>) {
         self.attempt = empty_field();
-        self.list.cursor = 0;
         self.read(place);
+        self.list.cursor = 0;
     }
 
     fn read(&mut self, place: &mut Place<'_>) {
@@ -214,11 +213,17 @@ impl page::Page for Keyboard {
     }
 
     fn tick(&mut self) -> bool {
-        let layouts = layouts::chosen();
-        let changed = layouts != self.layouts;
+        let layouts = layouts::chosen(&stored_settings());
+        if layouts == self.layouts {
+            return false;
+        }
+        // The mark stays with its layout, wherever that is now: the buttons are
+        // for the one that the user has marked.
+        let marked = self.layouts.get(self.list.cursor);
+        let row = marked.and_then(|marked| layouts.iter().position(|layout| layout == marked));
+        self.list.cursor = row.unwrap_or(self.list.cursor).min(layouts.len() - 1);
         self.layouts = layouts;
-        self.list.cursor = self.list.cursor.min(self.layouts.len() - 1);
-        changed
+        true
     }
 
     fn stops(&self, _: &Place<'_>) -> Vec<Part> {
@@ -273,13 +278,12 @@ impl page::Page for Keyboard {
             chosen: Some(0),
         };
         self.list.paint(painter, &marks, |painter, row, area| {
-            let id = &self.layouts[row];
             // The one the buttons are for shows also while the keyboard is
             // somewhere else.
             let weight = if row == self.list.cursor { font::Weight::Bold } else { font::Weight::Regular };
             let note = if row == 0 { tr("in use") } else { "" };
             let note_x = area.right() - font::text_width(note);
-            painter.text_fitted(area.x, text_y(area), layouts::name(id), note_x - 12 - area.x, theme::TEXT, weight);
+            painter.text_fitted(area.x, text_y(area), layouts::name(self.layouts[row]), note_x - 12 - area.x, theme::TEXT, weight);
             painter.text(note_x, text_y(area), note, theme::TEXT_MUTED);
         });
 
@@ -290,12 +294,13 @@ impl page::Page for Keyboard {
     }
 
     fn told(&self, place: &Place<'_>) -> String {
-        let marked = self.layouts.get(self.list.cursor).map_or("nothing", String::as_str);
+        let ids: Vec<&str> = self.layouts.iter().map(|layout| layout.id).collect();
         let mut told = format!(
-            "Keyboard: shortcuts in menus {}, keyboard on {}; layouts {}, marked {marked}",
+            "Keyboard: shortcuts in menus {}, keyboard on {}; layouts {}, marked {}",
             yes_no(place.settings().shortcut_hints),
             place.keyboard_told(),
-            self.layouts.join(" "),
+            ids.join(" "),
+            ids.get(self.list.cursor).unwrap_or(&"nothing"),
         );
         if place.focus() == Some(Part::Try) {
             told.push_str(&format!("; tried \"{}\"", self.attempt.text()));

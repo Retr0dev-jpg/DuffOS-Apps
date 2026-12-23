@@ -32,7 +32,7 @@ const MARGIN: i32 = 24;
 const CONTROLS_TOP: i32 = 84;
 
 /// The settings as the registry has them now.
-fn stored_settings() -> Settings {
+pub fn stored_settings() -> Settings {
     stored::read(|key| registry::read(key).ok().flatten()).0
 }
 

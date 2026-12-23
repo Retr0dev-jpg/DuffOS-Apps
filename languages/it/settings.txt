@@ -69,14 +69,6 @@
 "Up" = "Su"
 "Try it here" = "Prova qui"
 "Which layout is to be added? System+Space changes between the first two." = "Quale disposizione vuoi aggiungere? Sistema+Spazio passa dall'una all'altra delle prime due."
-# The names of the layouts.
-"US" = "Stati Uniti"
-"US International" = "Stati Uniti internazionale"
-"UK" = "Regno Unito"
-"Italian" = "Italiano"
-"German" = "Tedesco"
-"French" = "Francese"
-"Spanish" = "Spagnolo"
 
 # --- Network ----------------------------------------------------------------------
 
