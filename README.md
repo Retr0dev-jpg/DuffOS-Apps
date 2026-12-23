@@ -33,14 +33,16 @@ here are single programs, each with a version of its own
 | `desktop/` | The seventh: the icons on the background of the screen, which are the files and folders of `/Home/Desktop`. The system starts it with the desktop, behind every window, and starts it again when it ends. The Menu does not list it. |
 | `message/` | The eighth: a question of another program, or something the user has to know, in a window of its own. A program starts it with the text and the buttons, and reads the answer from the code it ends with. |
 | `regedit/` | The ninth: the Registry Editor. The registry as folders and values, with the defaults of the system shown where nothing is stored; a value is changed, made or deleted there. |
+| `curl/` | The tenth, and the only one of the system without a window: fetches what an address on the web names, encrypted or not, to the screen or into a file. The command `curl` of the Command Prompt starts it. What it does is in `crates/fetch` of the system; this folder is only its beginning and its end. |
 | `files/` | A library, not a program: what the File Explorer and the Desktop have in common. The kinds of files and their pictures, what opening a file means, copying, moving and deleting (to the Recycle Bin or for good), a shortcut to a thing put on the desktop, and the questions that are asked about it. |
 | `hello/` | The first program: says where it runs, prints the files named after it, ends with a code. With `--look` it says how the user wants things to look. It has no window. |
 | `peek/` | A small program with a window: shows any file as text or as numbers. It draws its own picture and says that it opens every kind of file. |
-| `knock/` | A small program for the network: sends a line to a port of a machine and shows the answer, over TCP or UDP, or listens on a port and answers who connects. It shows the network of the SDK, and the scenarios of the system use it to hold a connection open while the program is ended. It also shows random numbers of the system and the time in universal time. It has no window. |
+| `knock/` | A small program for the network: sends a line to a port of a machine and shows the answer, over TCP or UDP, or listens on a port and answers who connects. It shows the network of the SDK, and the scenarios of the system use it to hold a connection open while the program is ended. It also fetches a page or a file from the web (`knock.app page <address> [<file>]`) and opens two encrypted connections at once (`knock.app two <machine> <machine>`), which is how a program does it with the SDK, and shows random numbers of the system and the time in universal time. It has no window. |
 | `curves/` | Three curves that move: a sine, a cosine, and a wave made of eight sines; `curves.app -1.75` says how fast, and which way. It shows how a program calculates with floating-point numbers (see "Floating-point numbers" below), and with every picture it does one calculation again whose result has to stay the same: another program uses the same registers, and the system keeps them apart. |
 | `clock/` | A program that is distributed as a package: Clock 2.0.0, which brings a text file along (`clock/files/`). Four pages: the time, alarms, a timer, and a stopwatch with laps. An alarm, and a timer that is over, are told by a notification too; the name of a page as its argument (`clock.app Timer`) opens that one. |
 | `clock-seconds/` | Clock 2.1.0: the source of `clock`, built so that the page Clock can show the seconds too. It is there so that a newer version can be installed over an older one. |
-| `faults/` | Does on purpose what a program may not do (reads kernel memory, divides by zero, asks the processor where the kernel has its tables, never ends ...), to show that the system ends it and nothing else. Some modes show what a program may do: `vector` keeps numbers in the vector registers while another program does the same, `replace` puts files in the place of others, `notify` tells the user something, and more of it than it may. It also writes packages that are wrong, for the Installer to refuse. The scenarios of the system run every mode of it but `sse`, for which QEMU does not do what a processor does. |
+| `faults/` | Does on purpose what a program may not do (reads kernel memory, divides by zero, asks the processor where the kernel has its tables, never ends ...), to show that the system ends it and nothing else. Some modes show what a program may do: `vector` keeps numbers in the vector registers while another program does the same, `replace` puts files in the place of others, `notify` tells the user something, and more of it than it may, `level` asks to go before other programs, and `loop-low` works without an end and says first that nobody waits for it. It also writes damaged copies of itself, and packages that are wrong, for the system and the Installer to refuse. The scenarios of the system run every mode of it but `sse`, for which QEMU does not do what a processor does. |
+| `languages/` | The texts of the programs in other languages: a folder for each language, a file for each program ([Texts in other languages](#texts-in-other-languages)). |
 | `xtask/` | The tool of this folder (`cargo xtask ...`). |
 | `programs.txt` | The list of the programs, and where each goes on the volume of DuffOS. |
 | `.cargo/config.toml` | How a program is compiled and linked. |
@@ -67,7 +69,7 @@ here are single programs, each with a version of its own
 | Knock | 0.6.0 | `knock/` | In the image of the system as `/samples/knock.app`. It has no window, so there is no package of it |
 | Curves | 0.6.0 | `curves/` | In the image of the system as `/samples/curves.app` |
 
-The nine programs of the system, Peek, Hello, Faults, Knock and Curves carry the
+The ten programs of the system, Peek, Hello, Faults, Knock and Curves carry the
 version of the system they belong to, which is the version of this workspace
 (`[workspace.package]` in `Cargo.toml`). Clock has a version of its own,
 in the `Cargo.toml` of its folder. `cargo test` holds this table against
@@ -190,7 +192,7 @@ fn main() -> i32 {
   | `icon` | The picture of the program, in the Menu, on its button of the taskbar, in the File Explorer and on a shortcut to it on the desktop: the name of one of the system's pictures (`"gear"`, `"notepad"`, `"package"` ...), or a drawing on a grid of 64 by 64, as in `clock` and `peek`: layers of one colour (`#RRGGBB`, or `tint` for the colour of text) made of `disc x y r`, `ring x y r w`, `line x1 y1 x2 y2 w`, `block x y w h r` and `outline`. Never an emoji: see the rule below the table. |
   | `single: "yes"` | There is one window of the program at a time: starting it again brings that window to the front. |
   | `opens: "txt, md"` | The endings of the files the program opens; `"*"` for every file. The File Explorer offers the program under "Open with" for them, and hands it the path of the file as its first argument. |
-  | `about` | A sentence about the program. It goes into the package, and the Installer shows it. |
+  | `about` | A sentence about the program. It goes into the package, and the Installer shows it, translated if the program has it in the language of the user. |
 
   **No emoji as icons** (a rule of the project). The picture of a program
   and every picture inside its window (on a button, in a list, beside an
@@ -208,26 +210,35 @@ fn main() -> i32 {
   `replace` puts a file in the place of another one in one step, so that a
   power cut leaves the old one or the new one whole; `sync` waits until
   everything is on the disk), `time`, `random` (see "Random numbers and
-  universal time" below), `appearance` (how the user wants things to look)
-  and `lang` (the texts in the language of the user; see "Themes and
-  languages" below for both), `notify` (telling the user something when the
+  universal time" below), `appearance` (how the user wants things to look) and
+  `lang` (the texts in the language of the user; see "Themes" and "Texts in
+  other languages" below), `notify` (telling the user something when the
   window is not in front; see "Notifications" below), `mem`, `cpu` (what the
   processor can do that not every one can), `process` (ending, starting
-  another program, reading what it writes, waiting for it), `registry` (the
+  another program, reading what it writes, waiting for it, and `set_level`,
+  by which a program says that nobody waits for its work), `registry` (the
   program's own keys, `apps/<id>/...`, and reading the rest), `programs`
   (what a file says about its program, the programs the system knows, the
   kind of a file), `packages` (reading, installing and removing packages:
   only a program of the system may write where they go), `net` (the network;
-  see "The network" below). With the feature `float` also `float::math`.
+  see "The network" below). With the feature `float` also `float::math`, and
+  with the feature `web` also `web`, which fetches from the web (see "From the
+  web" below).
 * With the feature `gui` of the SDK: `gui::window` (the window, its
   events, drawing into it, menus), `gui::canvas`, `painter`, `font`,
   `theme` and `icons` (the drawing code the desktop itself draws with),
   `gui::widgets` (buttons, text fields, scroll bars, dialogs, which can
   carry a box to tick under their text, the file picker, the chooser of
-  "Open with"), `gui::text` (text that is being
-  edited), `clipboard`, `drag` (things carried from one window to
-  another with the mouse; see "Dragging" below), and `files` (copying,
-  moving and deleting with a report of what was done).
+  "Open with"), `gui::text` (text that is being edited), `gui::keyboard` (the
+  layouts the keyboard can have), `clipboard`, `drag` (things carried from one
+  window to another with the mouse; see "Dragging" below), `files` (copying,
+  moving and deleting with a report of what was done), and `boot` (what the
+  computer starts, as its firmware has it: for the programs of the system
+  only, and nothing but a command for the tests uses it yet).
+* The keys a program is told of are those of the layout the user has chosen:
+  `Key::Character` is the letter that came out, whatever key it is on, and
+  Ctrl+Z is the key that says Z. The right Alt key, where it brings the third
+  sign of a key, is no Alt for a program.
 * A path that does not begin with `/` is read from the current folder of
   the program, which is the folder the prompt was in when it started it.
 * A program has one thread, and with several programs that work each can
@@ -370,12 +381,12 @@ if cpu::has(Feature::Avx2) { /* a function with #[target_feature(enable = "avx2"
   `no_std`, like those of every program here. `.cargo/config.toml` says more.
 * `curves/` is the example.
 
-### Themes and languages
+### Themes
 
-The user chooses a light or a dark theme and one of seven accents (in the
-registry, `system/appearance/theme` and `accent`; there is no page of
-Settings for it yet). A program with a window has nothing to do for it but
-draw with the colours of `gui::theme`:
+The user chooses a light or a dark theme and one of seven accents (Settings,
+*Appearance*; in the registry, `system/appearance/theme` and `accent`). A
+program with a window has nothing to do for it but draw with the colours of
+`gui::theme`:
 
 * `theme::TEXT`, `theme::SURFACE`, `theme::ACCENT` and the others are not
   colours but what a colour is for. What they look like is looked up when
@@ -396,6 +407,8 @@ draw with the colours of `gui::theme`:
   nothing for it: where a letter is not built in, the SDK reads the font file
   of the system. What the font does not have (Greek, Cyrillic) is a `?`.
 
+### Texts in other languages
+
 **Every text is written in English in the source, and marked**:
 `tr("Close")` for one that is shown as it stands, `tf!("{name} is full.",
 name = ...)` for one with values, both of `duffos_sdk::lang`. A marked text
@@ -405,17 +418,33 @@ the system or the SDK has to say about an error is there in the language of
 the user with `shown(&error)`; `{error}` alone is English, for the log and
 for the tests, which stay English in every language.
 
-The translations of the programs here are kept in `languages/<language>/<id
-of the program>.txt`, and are on the volume in `/System/Languages`. **A
-program that is installed from a package brings its own**, as
-`languages/<language>.txt` in its folder: a file `files/languages/it.txt` in
-its sources ends up there.
+A text that is written down in one place and shown in another (in a table, in
+a `const`, as an argument) is marked with `t!("...")` where it is written, and
+looked up with `tr` where it is drawn. So is what a program hands to a library
+in the middle of a sentence: `files::act::paste` wants `t!("on the desktop")`,
+in English, and puts the translation into its own sentence.
 
-The user chooses with `reg set system/language = it`. The desktop, and what
-the SDK draws for a program (the window to choose a file, questions, the
-menu of a text field), speak Italian then. The programs of this folder still
-speak English, but for the greeting of `hello`, which shows how it is done,
-and what Clock and the Installer tell in a notification.
+The translations of the programs here are kept in `languages/<language>/<id
+of the program>.txt`; what several of them say is in `common.txt` beside those.
+On the volume they are in `/System/Languages`. **A program that is installed
+from a package brings its own**, as `languages/<language>.txt` in its folder:
+`cargo xtask pack` takes the file with its id along, and Clock is the example.
+Its name is in `common.txt` of the system all the same, for the Menu shows it
+and does not look into the packages.
+
+The user chooses the language in Settings, on the page *Language* (in the
+registry, `system/language = it`), and every window that is open follows.
+Italian is the only other language so far. These programs speak it: the File
+Explorer, Notepad, the Registry Editor, Settings, the Desktop, the Installer,
+Message, Clock, and `curl` in what it says about an address or a server. **The
+Command Prompt and the Task Manager still speak English**, but for the menu of
+a program in the Task Manager, and the errors that come from the system. Hello
+greets in Italian, which shows how it is done; Peek, Curves, Knock and Faults
+stay English, for they are there to be read and to be tested with.
+
+Italian is mostly longer than English. A text that is painted into a place of a
+fixed width wants a second look at 640x480: what does not fit is cut, and
+mostly nothing but an eye notices.
 
 ```
 cargo xtask words
@@ -423,8 +452,8 @@ cargo xtask words
 
 says which marked texts of the programs and of the system have no
 translation, and what is wrong in the files of a language; `cargo test`
-fails for the same reasons. (It does not look at files that a package
-brings.) `../DuffOS/languages/README.md` explains the files.
+fails for the same reasons. (It does not look at files that lie in the folder
+`files/` of a package.) `../DuffOS/languages/README.md` explains the files.
 
 ### Notifications
 
@@ -534,13 +563,60 @@ fn knock(machine: &str, port: u16, words: &str) -> Result<(), duffos_sdk::Error>
   is closed when it ends, however it ends: by returning, by a panic, or
   ended by the system. A `Tcp` or a `Udp` that goes out of scope is
   closed at once.
-* The system speaks IPv4, and no TLS: a server that only speaks HTTPS
-  cannot be read. Without an adapter, a cable or an address every call
-  fails at once with the error that says which of them is missing.
+* The system speaks IPv4. What a `Tcp` carries is not encrypted; for the web
+  there is the module of the next section. Without an adapter, a cable or an
+  address every call fails at once with the error that says which of them is
+  missing.
 * `net::words` has amounts of bytes and spans of time in the words the
   system uses ("2.4 MB", "1 h 59 min"), and `net::Manual` checks an
   address that a user typed against its mask and its gateway, with a
   sentence for what is wrong. Settings uses both.
+
+### From the web
+
+With the feature `web` a program fetches what an address on the web names,
+into memory or into a file:
+
+```toml
+duffos-sdk = { workspace = true, features = ["web"] }    # beside "gui" and "float", if it has them
+```
+
+```rust
+use duffos_sdk::lang::shown;
+use duffos_sdk::web::{self, Options};
+
+let options = Options::up_to(64 * 1024);
+match web::to_memory("https://example.org/news.txt", &options, &mut |_| true) {
+    Ok((_, news)) => show(&news),
+    Err(error) => println!("{}", shown(&error)),
+}
+```
+
+* The program says how long the thing may be. It follows a server that points
+  elsewhere, five times at most, and never from an encrypted address to one
+  that is not.
+* `web::to_file` writes to `<file>.part` and gives the file its name when all
+  of it is there. What was cut off is gone on with the next time, if the server
+  can do that and still has the same.
+* The function that is handed over is asked at least ten times a second whether
+  to go on, but for the time in which the server is looked for and connected
+  to, twenty seconds at most. A program with a window handles there what waits
+  for it, and stands still for about a tenth of a second when an encrypted
+  connection begins.
+* **An `https://` address is read from a server that shows who it is, or not at
+  all.** Trusted is whom Mozilla trusts, and whoever has a certificate in
+  `/System/Certificates`, where only the user and the programs of the system can
+  put one. The error is a sentence that says what is wrong, and there is no
+  option to go on anyway. A certificate that was taken back by whoever signed it
+  is not noticed. The clock of the computer has to be right to the day.
+* **Most of the cryptography was never audited.** It is that of the project
+  RustCrypto, under `rustls`, and right in its tests and in ours; the README of
+  the system says of each crate what is known about it.
+* A program with the feature is 1.1 MB larger, whether it asks for such an
+  address or not. `curl` and `knock.app` have it.
+* A program outside this folder needs the lines that end in `_backend` in
+  `.cargo/config.toml` as well: the compiler gives up on some of the ciphers
+  otherwise, because a program has no vector registers.
 
 To add a program by hand instead of with `cargo xtask new`: a new folder
 with a `Cargo.toml` like the one of `hello` (note the `[[bin]]` section)
@@ -562,7 +638,10 @@ second argument names another file to write. What goes in:
 * the program, as `<id>.app`;
 * every file in the folder `files/` of the package, if there is one, with
   its folders (three deep at most). `clock/files/readme.txt` ends up as
-  `/Apps/Clock/readme.txt`.
+  `/Apps/Clock/readme.txt`;
+* the texts of the program in other languages, if it has any:
+  `languages/it/clock.txt` of this folder ends up as
+  `/Apps/Clock/languages/it.txt`.
 
 Nothing about the package is written down twice: its id, name, version
 and the sentence about it are read from the note of the program, which is
@@ -611,29 +690,29 @@ and its keys.
 ### How a package reaches a machine
 
 DuffOS reads one volume, that of the disk it was started from. A package
-gets to a machine as a file on that volume. Since 0.6 the system has a
-network, but no HTTPS, and the page of a release speaks nothing else: DuffOS
-cannot fetch a package from GitHub.
+gets to a machine as a file on that volume.
 
 * **With the image.** A line in `programs.txt` (above) puts the package
   into the image that `cargo xtask` builds in `../DuffOS`; a package that
   was built elsewhere is a file like any other, and a file put under
-  `../DuffOS/rootfs/` is on the volume of the next image, in the same
-  place. This is the way that was tried, and the only one: every
-  installation in the scenarios and in VMware began with a package that
-  the image carried.
+  `../DuffOS/rootfs/` is on the volume of the next image, in the same place.
+  This is the only way that was tried: every installation in the scenarios and
+  in VMware began with a package that the image carried, or that Faults wrote
+  on the machine.
 * **Onto the disk, from another system.** The volume is a FAT32
   partition of the kind other systems show as a drive, so a package can
   be copied onto a stick or a disk that DuffOS was written to, while
   DuffOS is not running from it. That has not been tried.
-* **Over the network, from a server that speaks plain HTTP.** `curl -o
-  /Home/clock.duff http://<server>/clock-1.1.0.duff` at the Command
-  Prompt writes what such a server has to a file, for instance from
-  another computer on the same network that serves a folder. The
-  scenarios of the system fetch files of 300 KB and of 2.5 MB this way
-  and compare them byte for byte; a package was not fetched this way
-  yet. The Installer checks the sums of a package wherever it came
-  from.
+* **Over the network.** `curl -o /Home/clock.duff <address>` at the Command
+  Prompt writes what a server has to a file: another computer on the same
+  network that serves a folder, or, since the system can do HTTPS, the page
+  of a release here, with the address of its `.duff` file. DuffOS 0.6.0 had
+  no HTTPS and cannot do the second. A fetching that was cut off is gone on
+  with by the same line and `-C`. The scenarios of the system fetch files
+  this way, encrypted and not, and compare them byte for byte, from a server
+  of the build tool; **a package was not fetched this way yet, and nothing
+  was ever fetched from GitHub**. The Installer checks the sums of a package
+  wherever it came from.
 
 On a live system (the ISO image) the volume is kept in memory: what is
 installed there is gone when the machine is switched off.
@@ -648,13 +727,15 @@ and the version of the program, as the program says them of itself:
 
 There is a release of every program that has a window and is not part of the
 system: Clock, in both versions, and Peek. (Curves is newer than those
-releases and has none yet.) There is none of the nine programs of the
+releases and has none yet.) There is none of the ten programs of the
 system: they come with the system, in every image of it, and the Installer
 refuses a package whose program has the id of one of them. Hello, Faults and
 Knock have no window, and a program without one cannot be packed. The
 releases `clock-1.0.0` and `clock-1.1.0` are the clock before it had alarms,
 a timer and a stopwatch; `clock-2.0.0` and `clock-2.1.0` are the one of
-DuffOS 0.6.0.
+DuffOS 0.6.0. **The Clock of today has the same two numbers and more in it**
+(Italian, a notification for an alarm, the dark theme), so it needs new ones
+before it is released.
 
 A package from that page has not been installed on a machine yet. The
 installations that were tried began with a package the image carried,
@@ -701,8 +782,9 @@ has the trait `Page`: what it is called, its picture, what it paints, what
 the keyboard can be on (`type Part`) and what happens there, and the line
 the scenarios read. What all pages have in common, such as the list at the
 left, Tab and a button that acts when it is let go, is in `page.rs` and
-`frame.rs`. A new page is such a file and one line in the list `pages!` of
-`pages/mod.rs`, at the place where it is to stand.
+`frame.rs`; a row that is on or off is in `switch.rs`, and a list to choose
+from in `list.rs`. A new page is such a file and one line in the list `pages!`
+of `pages/mod.rs`, at the place where it is to stand.
 
 ## How a program is linked
 
