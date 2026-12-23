@@ -41,6 +41,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "duffos-boot"
+version = "0.6.0"
+dependencies = [
+ "duffos-fs",
+ "duffos-pack",
+]
+
+[[package]]
 name = "duffos-desk"
 version = "0.6.0"
 dependencies = [
@@ -123,6 +131,7 @@ name = "duffos-sdk"
 version = "0.6.0"
 dependencies = [
  "duffos-abi",
+ "duffos-boot",
  "duffos-exe",
  "duffos-fs",
  "duffos-gfx",

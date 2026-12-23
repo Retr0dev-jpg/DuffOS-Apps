@@ -19,6 +19,8 @@
 //! * `crash report damaged`, `crash report misplaced`: spoils what the kernel has
 //!   noted about the place on the disk where the report of a panic goes, for the
 //!   panic that comes next,
+//! * `crash firmware`, and more words behind it: uses the variables of the firmware,
+//!   and makes it do what it must not (`firmware.rs`),
 //! * `crash hang`: asks for a shutdown and never reacts again,
 //! * `crash stall`: never reacts again, and that is all,
 //! * `crash program`: this program writes to memory that is not there,
@@ -61,7 +63,7 @@ use duffos_sdk::system::{self, test};
 use duffos_sdk::{Error, env, mem, time};
 use duffos_shell::Env;
 
-use crate::{PROGRAM_WAIT_MS, Session};
+use crate::{PROGRAM_WAIT_MS, Session, firmware};
 
 /// How long one run of `crash programs` may take, in milliseconds.
 const RUN_MS: u64 = 30_000;
@@ -99,6 +101,10 @@ pub fn command(line: &str, session: &mut Session) -> bool {
             },
             Err(_) => session.print("crash skip: a number is needed\n"),
         }
+        return true;
+    }
+    if let Some(words) = line.strip_prefix("crash firmware") {
+        firmware::command(words, session);
         return true;
     }
     if let Some(rest) = line.strip_prefix("crash programs ") {

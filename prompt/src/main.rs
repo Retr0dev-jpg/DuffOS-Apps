@@ -12,6 +12,7 @@
 extern crate alloc;
 
 mod crash;
+mod firmware;
 mod terminal;
 
 use alloc::format;
