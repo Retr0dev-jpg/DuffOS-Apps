@@ -655,9 +655,13 @@ fn packages(folder: &str) -> i32 {
         ..head.description.clone()
     };
     let renamed = duffos_pack::build(&other, &[(program.name.as_str(), code)]).unwrap_or_default();
-    // A good package with a long file in it: installing it takes a while.
+    // A good package with a long file in it: installing it takes a while. It
+    // has everything the good one has, its texts in other languages too.
     let long: Vec<u8> = (0..LONG_BYTES).map(|index| (index % 251) as u8).collect();
-    let long = duffos_pack::build(&head.description, &[(program.name.as_str(), code), ("long.bin", &long)]).unwrap_or_default();
+    let bytes_of = |file: &duffos_pack::File| &good[file.offset as usize..][..file.size as usize];
+    let mut files: Vec<(&str, &[u8])> = head.files.iter().map(|file| (file.name.as_str(), bytes_of(file))).collect();
+    files.insert(1, ("long.bin", &long));
+    let long = duffos_pack::build(&head.description, &files).unwrap_or_default();
 
     let copies: [(&str, &str, &[u8]); 6] = [
         ("changed.duff", "a byte of its program is another one", &changed),
