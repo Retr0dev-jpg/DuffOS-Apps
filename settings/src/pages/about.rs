@@ -2,7 +2,8 @@
 //!
 //! There is one thing to set on it: how many of its processors the system
 //! uses. Only the start can do something with that, so it holds from the next
-//! one on.
+//! one on. And there is one thing that whoever trusts a system with secrets
+//! has a right to know: whose cryptography it is, and who has looked at it.
 
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -30,9 +31,17 @@ const ICON: &str = "tint ring 32 32 25 5, disc 32 20 4, line 32 30 32 46 6";
 const REFRESH_MS: u64 = 2000;
 /// The button that asks how many processors are to be used.
 const PROCESSORS: &str = t!("Processors...");
+/// Height of the name of the system with its picture.
+const HEAD: i32 = icons::HUGE as i32 + 20;
 /// Height of a fact where there is room, and where there is less.
 const FACT: i32 = 26;
 const LOW_FACT: i32 = 18;
+/// What encrypted connections rest on. Parts of it have been audited, some
+/// years ago; what DuffOS makes of them has not.
+const CRYPTOGRAPHY: &str = t!("HTTPS uses the cryptography of the RustCrypto project. Nobody has audited it as a whole.");
+/// Height of a line of these words, and the room above and below them.
+const LINE: i32 = 18;
+const GAP: i32 = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Part {
@@ -177,20 +186,34 @@ impl Page for About {
 
     fn paint(&self, painter: &mut Painter<'_, '_>, place: &Place<'_>) {
         let content = place.area();
-        painter.icon(Icon::Logo, icons::HUGE, content.x, content.y, theme::ACCENT);
-        painter.bold(content.x + icons::HUGE as i32 + 12, content.y + 8, "DuffOS", theme::TEXT);
-        let facts = self.facts(place.settings());
-        let mut y = content.y + icons::HUGE as i32 + 20;
-        let mut step = FACT;
+        let mut bottom = content.bottom();
         if self.present > 1 {
             let button = Self::button_rect(content);
             widgets::button(painter, button, tr(PROCESSORS), Look::Plain, place.touch(Part::Processors));
-            step = ((button.y - 8 - y) / facts.len() as i32).clamp(LOW_FACT, FACT);
+            bottom = button.y - GAP;
         }
+        let facts = self.facts(place.settings());
+        let words = widgets::wrap(tr(CRYPTOGRAPHY), content.w as usize / font::CELL_W);
+        let count = facts.len() as i32;
+        bottom -= GAP + words.len() as i32 * LINE;
+        let mut y = content.y;
+        // In a window that is too low for all of it the picture is left out: the
+        // first fact names the system as well.
+        if bottom - y >= HEAD + count * LOW_FACT {
+            painter.icon(Icon::Logo, icons::HUGE, content.x, y, theme::ACCENT);
+            painter.bold(content.x + icons::HUGE as i32 + 12, y + 8, "DuffOS", theme::TEXT);
+            y += HEAD;
+        }
+        let step = ((bottom - y) / count).clamp(LOW_FACT, FACT);
         for (name, value) in facts {
             painter.text(content.x, y, name, theme::TEXT_MUTED);
             painter.text_fitted(content.x + 120, y, &value, content.w - 120, theme::TEXT, font::Weight::Regular);
             y += step;
+        }
+        y += GAP;
+        for line in words {
+            painter.text(content.x, y, &line, theme::TEXT_MUTED);
+            y += LINE;
         }
     }
 

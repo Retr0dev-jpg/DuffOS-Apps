@@ -169,6 +169,8 @@
 "{count}, all in use" = "{count}, tutti in uso"
 "{count}, {used} in use" = "{count}, {used} in uso"
 "{now}; {next} after a restart" = "{now}; {next} dopo un riavvio"
+# Two lines of 52 letters.
+"HTTPS uses the cryptography of the RustCrypto project. Nobody has audited it as a whole." = "HTTPS usa la crittografia del progetto RustCrypto. Nessuno l'ha mai verificata nel suo insieme."
 "Processors..." = "Processori..."
 "All of them ({count})" = "Tutti ({count})"
 "How many processors is DuffOS to use? That holds from its next start on." = "Quanti processori deve usare DuffOS? Vale dal prossimo avvio."
