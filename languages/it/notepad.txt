@@ -1,0 +1,44 @@
+# Italian: Notepad.
+
+# The window of a text that has no file yet, and the file it is offered.
+"Untitled" = "Senza titolo"
+"Untitled.txt" = "Senza titolo.txt"
+
+# --- Menus, and the bar for finding text ------------------------------------------
+
+"File|menu" = "File"
+"Edit" = "Modifica"
+"Open..." = "Apri..."
+"Save as..." = "Salva con nome..."
+"Find..." = "Trova..."
+"Find next" = "Trova successivo"
+"Find previous" = "Trova precedente"
+"Find in the text" = "Trova nel testo"
+
+# --- The status bar ---------------------------------------------------------------
+
+"Line {line}, Column {column}" = "Riga {line}, colonna {column}"
+"1 line" = "1 riga"
+"{count} lines" = "{count} righe"
+"Saved as {name}." = "Salvato come {name}."
+"This file does not exist yet. It is made when you save." = "Questo file non esiste ancora: verrà creato quando salvi."
+"\"{words}\" is not in the text." = "\"{words}\" non c'è nel testo."
+
+# --- Questions and messages -------------------------------------------------------
+
+"Unsaved changes" = "Modifiche non salvate"
+"Do you want to save the changes to {name}?" = "Vuoi salvare le modifiche a {name}?"
+"Don't save" = "Non salvare"
+"Replace the file?" = "Sostituire il file?"
+"There is already a file called {name} here. Do you want to replace it?" = "Qui c'è già un file di nome {name}. Vuoi sostituirlo?"
+"The file was not saved" = "Il file non è stato salvato"
+"{name} could not be saved. {why}" = "{name} non si è potuto salvare. {why}"
+"Notepad cannot open this file" = "Blocco note non può aprire questo file"
+"{name} is a folder, not a file." = "{name} è una cartella, non un file."
+"{name} is too large for Notepad, which opens files of up to 1 MB. This one has {size} MB." = "{name} è troppo grande per Blocco note, che apre file fino a 1 MB. Questo ne ha {size}."
+"{name} is too large for Notepad." = "{name} è troppo grande per Blocco note."
+"There is not enough memory to open {name}." = "Non c'è abbastanza memoria per aprire {name}."
+"{name} does not hold text, so Notepad cannot show it. Notepad opens plain text files." = "{name} non contiene testo, e Blocco note non può mostrarlo. Blocco note apre solo file di testo semplice."
+
+# When it is started where there is no desktop.
+"Notepad shows itself in a window, and the system has given it none." = "Blocco note si mostra in una finestra, e il sistema non gliene ha data nessuna."

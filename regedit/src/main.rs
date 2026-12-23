@@ -18,6 +18,12 @@
 //! the system, so it may change every key; the registry checks each value
 //! as it does for everybody. What another program changes while the window
 //! is open shows half a second later.
+//!
+//! The window speaks the language of the user, and follows at once when
+//! another one is chosen. The names of the registry and what its values hold
+//! are the same in every language, and are shown as they are written: "yes" is
+//! what has to be typed for a new value, too. The tests are told in English
+//! what the window shows, and what it has said as it said it.
 
 #![no_std]
 #![no_main]
@@ -31,6 +37,7 @@ use alloc::vec::Vec;
 
 use duffos_registry::{key, programs};
 use duffos_sdk::Error;
+use duffos_sdk::appearance::{self, Language};
 use duffos_sdk::gui::canvas::{Canvas, Corners, Rect};
 use duffos_sdk::gui::font::{self, Weight};
 use duffos_sdk::gui::icons::{self, Icon};
@@ -39,7 +46,7 @@ use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Dialog, Edited, Look, Scrollbar, TextField, Touch};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
-use duffos_sdk::lang;
+use duffos_sdk::lang::{self, t, tf, tr};
 use duffos_sdk::registry::{self, Value, Watch};
 use duffos_sdk::{env, println, test_line, time};
 
@@ -75,12 +82,18 @@ const EDITOR: i32 = 112;
 const STATUS: i32 = theme::STATUS_HEIGHT;
 /// Width of the field that looks for words.
 const SEARCH_WIDTH: i32 = 236;
-/// Width of the column of the kinds.
+/// Width of the two buttons beside it, with the words they have in English.
+/// What longer ones need more is taken from the field, so that the way to the
+/// folder keeps its room.
+const BUTTONS_WIDTH: i32 = 184;
+/// Width of the column of the kinds, at least: see [`kind_width`].
 const KIND_WIDTH: i32 = 100;
 /// Rows a notch of the mouse wheel moves by.
 const WHEEL_ROWS: isize = 3;
 /// How often the registry is looked at for what others changed.
 const LOOK_MS: u64 = 500;
+/// What the field that looks for words says while it is empty.
+const SEARCH: &str = t!("Search keys and values");
 /// The branches, in the order the list of folders shows them.
 const ROOTS: [&str; 3] = [key::SYSTEM, key::TYPES, key::APPS];
 /// The folder of the volume the registry is kept in, a file for each
@@ -203,19 +216,28 @@ fn shown(value: &Value) -> String {
     }
 }
 
-/// A number of values, in words: `1 value`, `3 values`.
+/// A number of values, as the tests are told it: `1 value`, `3 values`.
 fn values_words(count: usize) -> String {
     format!("{count} {}", if count == 1 { "value" } else { "values" })
 }
 
-/// The kind of a value, in words.
+/// The kind of a value, in words; English, for whoever shows them to hand to
+/// `tr`.
 fn kind_words(value: &Value) -> &'static str {
     match value {
-        Value::Text(_) => "Text",
-        Value::Number(_) => "Number",
-        Value::YesNo(_) => "Yes or no",
-        Value::List(_) => "List",
+        Value::Text(_) => t!("Text"),
+        Value::Number(_) => t!("Number"),
+        Value::YesNo(_) => t!("Yes or no"),
+        Value::List(_) => t!("List"),
     }
+}
+
+/// The width of the column of the kinds: as wide as the constant says, or as
+/// the words of the language need.
+fn kind_width() -> i32 {
+    let kinds = [Value::Text(String::new()), Value::Number(0), Value::YesNo(false), Value::List(Vec::new())];
+    let widest = kinds.iter().map(|value| font::text_width(tr(kind_words(value)))).max().unwrap_or(0);
+    KIND_WIDTH.max(widest + 12)
 }
 
 /// The file of the volume a key is kept in, if it is a key that can be
@@ -243,15 +265,16 @@ fn hint(key: &str) -> String {
     let mut names = lower.split(key::SEPARATOR);
     match (names.next(), names.next()) {
         (Some(key::SYSTEM), _) => {
-            String::from("A setting of the system: its log has a line when it changes.")
+            String::from(tr("A setting of the system: its log has a line when it changes."))
         }
         (Some(key::TYPES), Some(ending)) => {
-            format!(
-                "About the files that end in .{ending}: the program that opens them, their kind or their picture."
+            tf!(
+                "About the files that end in .{ending}: the program that opens them, their kind or their picture.",
+                ending = ending
             )
         }
         (Some(key::APPS), Some(program)) => {
-            format!("A setting of the program {program}: it may read it only when it starts.")
+            tf!("A setting of the program {program}: it may read it only when it starts.", program = program)
         }
         _ => String::new(),
     }
@@ -313,6 +336,8 @@ struct Editor {
     /// Tells when the registry changed, by this program or any other.
     watch: Option<Watch>,
     stale: bool,
+    /// The language everything was last said in.
+    language: Language,
     /// What the tests were last told.
     told: String,
 }
@@ -336,13 +361,14 @@ impl Editor {
             row: 0,
             top: 0,
             row_scroll: Scrollbar::new(true),
-            search: TextField::new("Search keys and values").with_icon(Icon::Search),
+            search: TextField::new(tr(SEARCH)).with_icon(Icon::Search),
             field: TextField::new(""),
             flag: false,
             said: String::new(),
             wrong: false,
             watch: Watch::new("").ok(),
             stale: true,
+            language: appearance::look().language,
             told: String::new(),
         };
         editor.load();
@@ -491,15 +517,15 @@ impl Editor {
                 value
                     .check()
                     .map(|()| value)
-                    .map_err(|_| "A text of the registry is 2048 bytes at most.")
+                    .map_err(|_| tr("A text of the registry is 2048 bytes at most."))
             }
             Value::Number(_) => match Value::parse(&text) {
                 Ok(number @ Value::Number(_)) => Ok(number),
-                _ => Err("A number is digits only, such as 24."),
+                _ => Err(tr("A number is digits only, such as 24.")),
             },
             Value::List(_) => match Value::parse(&text) {
                 Ok(list @ Value::List(_)) => Ok(list),
-                _ => Err("A list is written in brackets: [one, two, three]."),
+                _ => Err(tr("A list is written in brackets: [one, two, three].")),
             },
         })
     }
@@ -557,21 +583,21 @@ impl Editor {
         };
         // A default that is saved as it is becomes a stored value.
         if value == stored && is_stored {
-            self.say("Nothing to save: the value is as it was.");
+            self.say(tr("Nothing to save: the value is as it was."));
             return;
         }
         match registry::write(&key, &value) {
             Ok(_) => {
                 self.load();
                 self.fill();
-                self.say(format!("Saved to {}.", file_of(&key).unwrap_or_default()));
+                self.say(tf!("Saved to {file}.", file = file_of(&key).unwrap_or_default()));
             }
             Err(Error::NotAllowed) => {
-                self.say_wrong("The registry does not let this program change this value.")
+                self.say_wrong(tr("The registry does not let this program change this value."))
             }
             Err(error) => {
                 self.load();
-                self.say_wrong(format!("Not saved: {}.", lang::shown(&error)));
+                self.say_wrong(tf!("Not saved: {why}.", why = lang::shown(&error)));
             }
         }
     }
@@ -599,11 +625,11 @@ impl Editor {
             return;
         };
         let text = if has_default(&key) {
-            format!("Delete {key}? The system goes back to what holds while it is not set.")
+            tf!("Delete {key}? The system goes back to what holds while it is not set.", key = key)
         } else {
-            format!("Delete {key}? A program that reads it goes on as if it had never been set.")
+            tf!("Delete {key}? A program that reads it goes on as if it had never been set.", key = key)
         };
-        let mut dialog = Dialog::confirm("Delete value", &text, &["Delete", "Cancel"]).warning();
+        let mut dialog = Dialog::confirm(tr("Delete value"), &text, &[tr("Delete"), tr("Cancel")]).warning();
         if self.ask(&mut dialog) != 0 {
             return;
         }
@@ -612,12 +638,12 @@ impl Editor {
                 self.load();
                 self.fill();
                 if has_default(&key) {
-                    self.say(format!("Deleted {key}: its default holds again."));
+                    self.say(tf!("Deleted {key}: its default holds again.", key = key));
                 } else {
-                    self.say(format!("Deleted {key}."));
+                    self.say(tf!("Deleted {key}.", key = key));
                 }
             }
-            Err(error) => self.say_wrong(format!("Not deleted: {}.", lang::shown(&error))),
+            Err(error) => self.say_wrong(tf!("Not deleted: {why}.", why = lang::shown(&error))),
         }
     }
 
@@ -625,39 +651,40 @@ impl Editor {
     /// way `reg set` takes one, and stores it.
     fn new_value(&mut self) {
         let folder = self.current_folder();
-        let text = format!(
-            "A new value in {folder}, written as name = value. The value is a text, a number, yes or no, or a list in [ ]."
+        let text = tf!(
+            "A new value in {folder}, written as name = value. The value is a text, a number, yes or no, or a list in [ ].",
+            folder = folder
         );
-        let mut dialog = Dialog::prompt("New value", &text, "", "Create");
+        let mut dialog = Dialog::prompt(tr("New value"), &text, "", tr("Create"));
         if self.ask(&mut dialog) != 0 {
             return;
         }
         let typed = dialog.value();
         let Some((name, value)) = typed.split_once('=') else {
-            self.say_wrong("A new value is written as name = value.");
+            self.say_wrong(tr("A new value is written as name = value."));
             return;
         };
         let name = name.trim();
         let key = match key::normalize(&format!("{folder}/{name}")) {
             Ok(key) => key,
             Err(error) => {
-                self.say_wrong(format!("\"{name}\" cannot be a name: {}.", lang::shown(&error)));
+                self.say_wrong(tf!("\"{name}\" cannot be a name: {why}.", name = name, why = lang::shown(&error)));
                 return;
             }
         };
         if let Err(error) = key::place(&key) {
-            self.say_wrong(format!("{key} cannot be a key: {}.", lang::shown(&error)));
+            self.say_wrong(tf!("{key} cannot be a key: {why}.", key = key, why = lang::shown(&error)));
             return;
         }
         let value = match Value::parse(value) {
             Ok(value) => value,
             Err(error) => {
-                self.say_wrong(format!("The value cannot be kept: {}.", lang::shown(&error)));
+                self.say_wrong(tf!("The value cannot be kept: {why}.", why = lang::shown(&error)));
                 return;
             }
         };
         if self.entries.iter().any(|entry| key::same(&entry.key, &key)) {
-            self.say_wrong(format!("{key} is there already: choose it to change it."));
+            self.say_wrong(tf!("{key} is there already: choose it to change it.", key = key));
             return;
         }
         match registry::write(&key, &value) {
@@ -678,9 +705,9 @@ impl Editor {
                 {
                     self.choose_row(row);
                 }
-                self.say(format!("Made {key}."));
+                self.say(tf!("Made {name}.", name = key));
             }
-            Err(error) => self.say_wrong(format!("Not made: {}.", lang::shown(&error))),
+            Err(error) => self.say_wrong(tf!("Not made: {why}.", why = lang::shown(&error))),
         }
     }
 
@@ -700,7 +727,7 @@ impl Editor {
     // --- Layout -------------------------------------------------------------------
 
     fn delete_rect(&self) -> Rect {
-        let width = widgets::button_width("Delete");
+        let width = widgets::button_width(tr("Delete"));
         let height = theme::CONTROL_HEIGHT;
         Rect::new(
             self.size.0 - MARGIN - width,
@@ -712,13 +739,14 @@ impl Editor {
 
     fn new_rect(&self) -> Rect {
         let delete = self.delete_rect();
-        let width = widgets::button_width("New value");
+        let width = widgets::button_width(tr("New value"));
         Rect::new(delete.x - 8 - width, delete.y, width, delete.h)
     }
 
     fn search_rect(&self) -> Rect {
         let new = self.new_rect();
-        let width = SEARCH_WIDTH.min(new.x - 12 - MARGIN - 120).max(80);
+        let longer = (new.w + self.delete_rect().w - BUTTONS_WIDTH).max(0);
+        let width = (SEARCH_WIDTH - longer).min(new.x - 12 - MARGIN - 120).max(80);
         Rect::new(new.x - 12 - width, new.y, width, new.h)
     }
 
@@ -800,7 +828,7 @@ impl Editor {
     fn columns(&self) -> (i32, i32, i32) {
         let body = self.body_rect();
         let kind = body.x + (body.w * 2 / 5).max(120);
-        (body.x + 10, kind, kind + KIND_WIDTH)
+        (body.x + 10, kind, kind + kind_width())
     }
 
     /// The part below the lists, with the chosen value.
@@ -816,7 +844,7 @@ impl Editor {
 
     fn save_rect(&self) -> Rect {
         let editor = self.editor_rect();
-        let width = widgets::button_width("Save");
+        let width = widgets::button_width(tr("Save"));
         Rect::new(
             editor.right() - 12 - width,
             editor.y + 32,
@@ -827,7 +855,7 @@ impl Editor {
 
     fn cancel_rect(&self) -> Rect {
         let save = self.save_rect();
-        let width = widgets::button_width("Cancel");
+        let width = widgets::button_width(tr("Cancel"));
         Rect::new(save.x - 8 - width, save.y, width, save.h)
     }
 
@@ -973,9 +1001,9 @@ impl Editor {
     /// The way to the chosen folder, at the left of the bar at the top:
     /// "Registry", then the names of the folders.
     fn paint_way(&self, painter: &mut Painter<'_, '_>) {
-        let mut names: Vec<String> = Vec::from([String::from("Registry")]);
+        let mut names: Vec<String> = Vec::from([String::from(tr("Registry"))]);
         if self.searching() {
-            names.push(String::from("Search"));
+            names.push(String::from(tr("Search")));
         } else if let Some(folder) = self.folders.get(self.folder) {
             names.extend(folder.split(key::SEPARATOR).map(String::from));
         }
@@ -1094,17 +1122,17 @@ impl Editor {
         painter.text(
             name_x,
             text_y(heading),
-            if self.searching() { "Key" } else { "Name" },
+            if self.searching() { tr("Key") } else { tr("Name") },
             theme::TEXT_MUTED,
         );
-        painter.text(kind_x, text_y(heading), "Kind", theme::TEXT_MUTED);
-        painter.text(value_x, text_y(heading), "Value", theme::TEXT_MUTED);
+        painter.text(kind_x, text_y(heading), tr("Kind"), theme::TEXT_MUTED);
+        painter.text(value_x, text_y(heading), tr("Value"), theme::TEXT_MUTED);
         if self.rows.is_empty() {
             let body = self.body_rect();
             let words = if self.searching() {
-                "No key or value has these words."
+                tr("No key or value has these words.")
             } else {
-                "No values in this folder."
+                tr("No values in this folder.")
             };
             painter.text_fitted(
                 name_x,
@@ -1146,12 +1174,12 @@ impl Editor {
                     Weight::Regular,
                 );
             }
-            painter.text(kind_x, text_y(area), kind_words(value), theme::TEXT_MUTED);
+            painter.text(kind_x, text_y(area), tr(kind_words(value)), theme::TEXT_MUTED);
             // A default is what the system uses while nothing is stored.
             let (words, color) = if entry.stored {
                 (shown(value), theme::TEXT)
             } else {
-                (format!("{} (default)", shown(value)), theme::TEXT_MUTED)
+                (tf!("{value} (default)", value = shown(value)), theme::TEXT_MUTED)
             };
             painter.text_fitted(
                 value_x,
@@ -1177,7 +1205,7 @@ impl Editor {
         };
         let Some(entry) = self.chosen() else {
             let words = if self.said.is_empty() {
-                "No value is chosen."
+                tr("No value is chosen.")
             } else {
                 self.said.as_str()
             };
@@ -1197,7 +1225,7 @@ impl Editor {
             return;
         };
         let (key, value) = (&entry.key, &entry.value);
-        let kind = kind_words(value);
+        let kind = tr(kind_words(value));
         let kind_x = editor.right() - 12 - font::text_width(kind);
         painter.text_fitted(
             editor.x + 12,
@@ -1211,8 +1239,8 @@ impl Editor {
         if self.is_yes_no() {
             let switch = self.switch_rect();
             widgets::switch(painter, switch, self.flag, touch(Part::Value, Focus::Value));
-            let word = if self.flag { "yes" } else { "no" };
-            painter.text(switch.right() + 10, text_y(switch), word, theme::TEXT);
+            let word = shown(&Value::YesNo(self.flag));
+            painter.text(switch.right() + 10, text_y(switch), &word, theme::TEXT);
         } else {
             self.field.paint(painter);
         }
@@ -1220,22 +1248,20 @@ impl Editor {
         widgets::button(
             painter,
             self.cancel_rect(),
-            "Cancel",
+            tr("Cancel"),
             Look::Plain,
             touch(Part::Cancel, Focus::Cancel).disabled(!changed),
         );
         widgets::button(
             painter,
             self.save_rect(),
-            "Save",
+            tr("Save"),
             Look::Primary,
             touch(Part::Save, Focus::Save),
         );
         let (words, color) = if self.said.is_empty() && !entry.stored {
             (
-                String::from(
-                    "Nothing is stored here: the system uses this default. Save stores it.",
-                ),
+                String::from(tr("Nothing is stored here: the system uses this default. Save stores it.")),
                 theme::TEXT_MUTED,
             )
         } else if self.said.is_empty() {
@@ -1276,14 +1302,14 @@ impl Editor {
         widgets::button(
             &mut painter,
             self.new_rect(),
-            "New value",
+            tr("New value"),
             Look::Plain,
             touch(Part::NewValue, Focus::NewValue),
         );
         widgets::button(
             &mut painter,
             self.delete_rect(),
-            "Delete",
+            tr("Delete"),
             Look::Plain,
             touch(Part::Delete, Focus::Delete).disabled(!self.can_delete()),
         );
@@ -1297,19 +1323,19 @@ impl Editor {
         let status = Rect::new(0, height - STATUS, width, STATUS);
         painter.fill(status, theme::CHROME);
         painter.fill(Rect::new(0, status.y, width, 1), theme::DIVIDER);
-        let values = values_words(self.rows.len());
-        let left = if self.searching() {
-            format!("{values} found for \"{}\"", self.search.text().trim())
-        } else {
-            format!(
-                "{values} in {}",
-                self.folders.get(self.folder).map_or("", String::as_str)
-            )
+        let count = self.rows.len();
+        let folder = self.folders.get(self.folder).map_or("", String::as_str);
+        let words = self.search.text();
+        let left = match (self.searching(), count) {
+            (true, 1) => tf!("1 value found for \"{words}\"", words = words.trim()),
+            (true, count) => tf!("{count} values found for \"{words}\"", count = count, words = words.trim()),
+            (false, 1) => tf!("1 value in {folder}", folder = folder),
+            (false, count) => tf!("{count} values in {folder}", count = count, folder = folder),
         };
         let file = match (self.searching(), self.chosen()) {
             (true, Some(entry)) => file_of(&entry.key).unwrap_or_default(),
             (true, None) => String::new(),
-            (false, _) => file_of_folder(self.folders.get(self.folder).map_or("", String::as_str)),
+            (false, _) => file_of_folder(folder),
         };
         let file_x = width - MARGIN - font::text_width(&file);
         painter.text_fitted(
@@ -1324,11 +1350,24 @@ impl Editor {
     }
 
     /// Draws the window again if something changed.
+    /// Looks whether the user has chosen another language, and says in it what
+    /// the window keeps. Everything else is said anew whenever it is drawn.
+    fn follow_language(&mut self) {
+        let language = appearance::look().language;
+        if language != self.language {
+            self.language = language;
+            self.search.set_hint(tr(SEARCH));
+            // It was said in the other language, about something that is done.
+            self.said.clear();
+        }
+    }
+
     fn refresh(&mut self) {
         if !self.stale {
             return;
         }
         self.stale = false;
+        self.follow_language();
         if !self.stops().contains(&self.focus) {
             self.focus = Focus::Folders;
         }
@@ -1736,7 +1775,10 @@ fn run(window: Rc<Window>) {
 fn main() -> i32 {
     let Some(window) = Window::open() else {
         println!(
-            "The Registry Editor shows itself in a window, and the system has given it none. \"reg\" at the prompt does the same."
+            "{}",
+            tr(
+                "The Registry Editor shows itself in a window, and the system has given it none. \"reg\" at the prompt does the same."
+            )
         );
         return 1;
     };

@@ -5,6 +5,10 @@
 //! changes, is a [`duffos_text::Document`]; this file is what the user sees
 //! of it: the menu bar, the line numbers, the scroll bars, the bar for
 //! finding text, and the questions about files.
+//!
+//! All of it is said in the language of the user, and follows at once when
+//! another one is chosen. The tests are told in English what happens, and what
+//! the title, the status bar and the questions say as they say it.
 
 #![no_std]
 #![no_main]
@@ -16,6 +20,7 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use duffos_sdk::appearance::{self, Language};
 use duffos_sdk::drag::{self, Carried, Effect};
 use duffos_sdk::files::{self as fs, FsError, WriteMode, path};
 use duffos_sdk::gui::canvas::{Canvas, Rect};
@@ -28,6 +33,7 @@ use duffos_sdk::gui::text::{Document, Position};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Dialog, Edited, Scrollbar, TextField, Touch};
 use duffos_sdk::gui::window::{Cursor, MouseButton, Window, WindowEvent};
+use duffos_sdk::lang::{locale, t, tf, tr};
 use duffos_sdk::{env, println, test_line};
 
 duffos_sdk::program! {
@@ -46,14 +52,16 @@ duffos_sdk::program! {
 }
 
 /// Title of the window, behind the name of the file.
-const TITLE: &str = "Notepad";
+const TITLE: &str = t!("Notepad");
 
 /// Files that are larger than this are not opened.
 const MAX_FILE_BYTES: u64 = 1 << 20;
 /// What a text is called that has no file yet.
-const UNTITLED: &str = "Untitled";
+const UNTITLED: &str = t!("Untitled");
 /// The name that is offered for it when it is saved.
-const UNTITLED_FILE: &str = "Untitled.txt";
+const UNTITLED_FILE: &str = t!("Untitled.txt");
+/// What the bar for finding text says while it is empty.
+const FIND: &str = t!("Find in the text");
 /// Where files are looked for and saved first.
 const DOCUMENTS: &str = "/Home/Documents";
 
@@ -79,7 +87,7 @@ const EDIT_FIND_NEXT: u16 = 11;
 const EDIT_FIND_PREVIOUS: u16 = 12;
 
 /// The headings of the menu bar.
-const HEADINGS: [&str; 2] = ["File", "Edit"];
+const HEADINGS: [&str; 2] = [t!("File|menu"), t!("Edit")];
 
 /// The buttons of the bar for finding text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,6 +172,8 @@ struct Notepad {
     closed_heading: Option<usize>,
     /// Something changed that shows.
     stale: bool,
+    /// The language everything was last said in.
+    language: Language,
     title: String,
     /// What the test scenarios were last told.
     told: String,
@@ -194,20 +204,23 @@ fn name_of(path: &str) -> &str {
 fn load(path: &str) -> Loaded {
     let name = name_of(path);
     let size = match fs::metadata(path) {
-        Ok(found) if found.is_dir => return Loaded::Refused(format!("{name} is a folder, not a file.")),
+        Ok(found) if found.is_dir => return Loaded::Refused(tf!("{name} is a folder, not a file.", name = name)),
         Ok(found) => found.size,
         Err(FsError::NotFound) => return Loaded::Missing,
-        Err(error) => return Loaded::Refused(format!("{name} could not be read. {}", widgets::explain(error))),
+        Err(error) => return Loaded::Refused(not_read(name, error)),
     };
     if size > MAX_FILE_BYTES {
-        return Loaded::Refused(format!(
-            "{name} is too large for Notepad, which opens files of up to 1 MB. This one has {}.",
-            readable_size(size)
+        // The size without what is behind its last digit: one that has 1.99 MB
+        // is not said to have two.
+        return Loaded::Refused(tf!(
+            "{name} is too large for Notepad, which opens files of up to 1 MB. This one has {size} MB.",
+            name = name,
+            size = locale().decimal(size * 10 / (1 << 20))
         ));
     }
     let mut bytes = Vec::new();
     if bytes.try_reserve_exact(size as usize).is_err() {
-        return Loaded::Refused(format!("There is not enough memory to open {name}."));
+        return Loaded::Refused(tf!("There is not enough memory to open {name}.", name = name));
     }
     bytes.resize(size as usize, 0);
     let mut read = 0;
@@ -215,9 +228,7 @@ fn load(path: &str) -> Loaded {
         match fs::read_at(path, read as u64, &mut bytes[read..]) {
             Ok(0) => break,
             Ok(count) => read += count,
-            Err(error) => {
-                return Loaded::Refused(format!("{name} could not be read. {}", widgets::explain(error)));
-            }
+            Err(error) => return Loaded::Refused(not_read(name, error)),
         }
     }
     bytes.truncate(read);
@@ -227,27 +238,21 @@ fn load(path: &str) -> Loaded {
     let text = match core::str::from_utf8(text) {
         Ok(text) if !text.contains('\0') => text,
         _ => {
-            return Loaded::Refused(format!(
-                "{name} does not hold text, so Notepad cannot show it. Notepad opens plain text files."
+            return Loaded::Refused(tf!(
+                "{name} does not hold text, so Notepad cannot show it. Notepad opens plain text files.",
+                name = name
             ));
         }
     };
     match Document::from_text(text) {
         Some(document) => Loaded::Text(document),
-        None => Loaded::Refused(format!("{name} is too large for Notepad.")),
+        None => Loaded::Refused(tf!("{name} is too large for Notepad.", name = name)),
     }
 }
 
-/// A size in bytes the way one says it.
-fn readable_size(bytes: u64) -> String {
-    if bytes < 1024 {
-        format!("{bytes} bytes")
-    } else if bytes < 1024 * 1024 {
-        format!("{} KB", bytes.div_ceil(1024))
-    } else {
-        let tenths = bytes * 10 / (1024 * 1024);
-        format!("{}.{} MB", tenths / 10, tenths % 10)
-    }
+/// Why a file could not be read, in words.
+fn not_read(name: &str, error: FsError) -> String {
+    tf!("{name} could not be read. {why}", name = name, why = widgets::explain(error))
 }
 
 impl Notepad {
@@ -272,6 +277,7 @@ impl Notepad {
             open_heading: None,
             closed_heading: None,
             stale: true,
+            language: appearance::look().language,
             title: String::new(),
             told: String::new(),
         }
@@ -281,12 +287,13 @@ impl Notepad {
 
     /// The name of the file, or what stands for it.
     fn name(&self) -> &str {
-        self.path.as_deref().map_or(UNTITLED, name_of)
+        self.path.as_deref().map_or_else(|| tr(UNTITLED), name_of)
     }
 
     fn heading_rect(&self, index: usize) -> Rect {
-        let before: i32 = HEADINGS[..index].iter().map(|heading| font::text_width(heading) + 20).sum();
-        Rect::new(6 + before, 3, font::text_width(HEADINGS[index]) + 20, MENU_BAR - 6)
+        let width = |heading: &'static str| font::text_width(tr(heading)) + 20;
+        let before: i32 = HEADINGS[..index].iter().map(|heading| width(heading)).sum();
+        Rect::new(6 + before, 3, width(HEADINGS[index]), MENU_BAR - 6)
     }
 
     fn heading_at(&self, x: i32, y: i32) -> Option<usize> {
@@ -468,7 +475,7 @@ impl Notepad {
             } else if self.hover == Hover::Heading(index) {
                 painter.round(area, theme::RADIUS_CONTROL, theme::HOVER);
             }
-            painter.text(area.x + 10, text_y(area), heading, theme::TEXT);
+            painter.text(area.x + 10, text_y(area), tr(heading), theme::TEXT);
         }
 
         // The bar for finding text.
@@ -490,13 +497,13 @@ impl Notepad {
         painter.fill(layout.status, theme::CHROME_INACTIVE);
         painter.fill(Rect::new(0, layout.status.y, bounds.w, 1), theme::DIVIDER);
         let lines = match self.document.line_count() {
-            1 => String::from("1 line"),
-            count => format!("{count} lines"),
+            1 => String::from(tr("1 line")),
+            count => tf!("{count} lines", count = count),
         };
         let lines_x = bounds.w - theme::PADDING - font::text_width(&lines);
         let place;
         let words = if self.message.is_empty() {
-            place = format!("Line {}, Column {}", caret.line + 1, caret.column + 1);
+            place = tf!("Line {line}, Column {column}", line = caret.line + 1, column = caret.column + 1);
             &place
         } else {
             &self.message
@@ -512,17 +519,33 @@ impl Notepad {
         painter.text(lines_x, text_y(layout.status) + 1, &lines, theme::TEXT_MUTED);
     }
 
+    /// Looks whether the user has chosen another language, and says in it what
+    /// the window keeps. Everything else is said anew whenever it is drawn.
+    fn follow_language(&mut self) {
+        let language = appearance::look().language;
+        if language != self.language {
+            self.language = language;
+            // It was said in the other language, about something that is done.
+            self.message.clear();
+            if let Some(find) = &mut self.find {
+                find.set_hint(tr(FIND));
+            }
+        }
+    }
+
     /// Brings the window up to date with the text.
     fn refresh(&mut self) {
         if !self.stale {
             return;
         }
         self.stale = false;
+        self.follow_language();
         self.arrange();
         let title = format!(
-            "{}{} - {TITLE}",
+            "{}{} - {}",
             if self.document.is_modified() { "*" } else { "" },
-            self.name()
+            self.name(),
+            tr(TITLE)
         );
         if title != self.title {
             self.window.set_title(&title);
@@ -586,8 +609,8 @@ impl Notepad {
         if closing {
             self.window.close_prompting();
         }
-        let text = format!("Do you want to save the changes to {}?", self.name());
-        let mut dialog = Dialog::confirm("Unsaved changes", &text, &["Save", "Don't save", "Cancel"]);
+        let text = tf!("Do you want to save the changes to {name}?", name = self.name());
+        let mut dialog = Dialog::confirm(tr("Unsaved changes"), &text, &[tr("Save"), tr("Don't save"), tr("Cancel")]);
         if closing {
             dialog = dialog.for_closing();
         }
@@ -628,11 +651,11 @@ impl Notepad {
             Loaded::Missing => {
                 test_line!("notepad", "new file {path}");
                 self.show(Document::new(), Some(path));
-                self.message = String::from("This file does not exist yet. It is made when you save.");
+                self.message = String::from(tr("This file does not exist yet. It is made when you save."));
             }
             Loaded::Refused(why) => {
                 test_line!("notepad", "refused {path}");
-                self.tell("Notepad cannot open this file", &why);
+                self.tell(tr("Notepad cannot open this file"), &why);
             }
         }
     }
@@ -708,7 +731,7 @@ impl Notepad {
     /// Asks where to save the text, and saves it there.
     fn save_as(&mut self) -> bool {
         let mut folder = self.start_folder();
-        let mut name = String::from(self.path.as_deref().map_or(UNTITLED_FILE, name_of));
+        let mut name = String::from(self.path.as_deref().map_or_else(|| tr(UNTITLED_FILE), name_of));
         loop {
             self.arrange();
             let window = self.window.clone();
@@ -723,8 +746,11 @@ impl Notepad {
             }
             let taken = fs::metadata(&target).is_ok();
             if taken && self.path.as_deref() != Some(target.as_str()) {
-                let text = format!("There is already a file called {} here. Do you want to replace it?", name_of(&target));
-                let dialog = Dialog::confirm("Replace the file?", &text, &["Replace", "Cancel"]).warning();
+                let text = tf!(
+                    "There is already a file called {name} here. Do you want to replace it?",
+                    name = name_of(&target)
+                );
+                let dialog = Dialog::confirm(tr("Replace the file?"), &text, &[tr("Replace"), tr("Cancel")]).warning();
                 if self.ask(dialog) != 0 {
                     // Back to choosing, where the user left off.
                     folder = String::from(path::parent(&target));
@@ -744,15 +770,15 @@ impl Notepad {
             Ok(()) => {
                 test_line!("notepad", "saved {path} ({} bytes)", text.len());
                 self.document.mark_saved();
-                self.message = format!("Saved as {}.", name_of(&path));
+                self.message = tf!("Saved as {name}.", name = name_of(&path));
                 self.path = Some(path);
                 self.stale = true;
                 true
             }
             Err(error) => {
                 test_line!("notepad", "not saved {path}: {error}");
-                let text = format!("{} could not be saved. {}", name_of(&path), widgets::explain(error));
-                self.tell("The file was not saved", &text);
+                let text = tf!("{name} could not be saved. {why}", name = name_of(&path), why = widgets::explain(error));
+                self.tell(tr("The file was not saved"), &text);
                 false
             }
         }
@@ -780,7 +806,7 @@ impl Notepad {
 
     fn show_find(&mut self) {
         let selected = self.document.selected_text().filter(|text| !text.contains('\n'));
-        let find = self.find.get_or_insert_with(|| TextField::new("Find in the text").with_icon(Icon::Search));
+        let find = self.find.get_or_insert_with(|| TextField::new(tr(FIND)).with_icon(Icon::Search));
         // What is selected is most likely what is looked for.
         if let Some(selected) = selected {
             find.set_text(&selected);
@@ -815,7 +841,7 @@ impl Notepad {
             self.message.clear();
             self.follow_caret();
         } else {
-            self.message = format!("\"{needle}\" is not in the text.");
+            self.message = tf!("\"{words}\" is not in the text.", words = needle);
             self.stale = true;
         }
     }
@@ -842,20 +868,20 @@ impl Notepad {
     fn open_menu(&mut self, index: usize) {
         let items = match index {
             0 => alloc::vec![
-                MenuItem::new(FILE_NEW, "New").shortcut("Ctrl+N"),
-                MenuItem::new(FILE_OPEN, "Open...").shortcut("Ctrl+O"),
+                MenuItem::new(FILE_NEW, tr("New")).shortcut("Ctrl+N"),
+                MenuItem::new(FILE_OPEN, tr("Open...")).shortcut("Ctrl+O"),
                 MenuItem::separator(),
-                MenuItem::new(FILE_SAVE, "Save").shortcut("Ctrl+S"),
-                MenuItem::new(FILE_SAVE_AS, "Save as...").shortcut("Ctrl+Shift+S"),
+                MenuItem::new(FILE_SAVE, tr("Save")).shortcut("Ctrl+S"),
+                MenuItem::new(FILE_SAVE_AS, tr("Save as...")).shortcut("Ctrl+Shift+S"),
                 MenuItem::separator(),
-                MenuItem::new(FILE_CLOSE, "Close").shortcut("Alt+F4"),
+                MenuItem::new(FILE_CLOSE, tr("Close")).shortcut("Alt+F4"),
             ],
             _ => {
                 let mut items = widgets::edit_menu_items(&self.document, true);
                 items.push(MenuItem::separator());
-                items.push(MenuItem::new(EDIT_FIND, "Find...").shortcut("Ctrl+F"));
-                items.push(MenuItem::new(EDIT_FIND_NEXT, "Find next").shortcut("F3"));
-                items.push(MenuItem::new(EDIT_FIND_PREVIOUS, "Find previous").shortcut("Shift+F3"));
+                items.push(MenuItem::new(EDIT_FIND, tr("Find...")).shortcut("Ctrl+F"));
+                items.push(MenuItem::new(EDIT_FIND_NEXT, tr("Find next")).shortcut("F3"));
+                items.push(MenuItem::new(EDIT_FIND_PREVIOUS, tr("Find previous")).shortcut("Shift+F3"));
                 items
             }
         };
@@ -1236,7 +1262,7 @@ pub fn run(window: Rc<Window>, open: Option<String>) {
 /// started for, if it was started for one.
 fn main() -> i32 {
     let Some(window) = Window::open() else {
-        println!("Notepad shows itself in a window, and the system has given it none.");
+        println!("{}", tr("Notepad shows itself in a window, and the system has given it none."));
         return 1;
     };
     run(window, env::arguments().next().filter(|file| !file.is_empty()).map(String::from));

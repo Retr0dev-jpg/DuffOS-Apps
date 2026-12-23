@@ -14,7 +14,6 @@
 # The buttons that say yes to it.
 "Install" = "Installa"
 "Install again" = "Installa di nuovo"
-"Replace" = "Sostituisci"
 
 # --- What is known of the package -------------------------------------------------
 # Each in front of what is known.

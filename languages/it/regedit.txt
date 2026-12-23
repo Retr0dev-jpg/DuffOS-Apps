@@ -1,0 +1,62 @@
+# Italian: Registry Editor. The names of the registry and what its values hold
+# are the same in every language: "yes" and "no" too, which are typed so.
+
+# The way to a folder begins with it.
+"Registry" = "Registro"
+"Search" = "Ricerca"
+"Search keys and values" = "Cerca chiavi e valori"
+"New value" = "Nuovo valore"
+
+# --- The values of a folder -------------------------------------------------------
+
+"Key" = "Chiave"
+"Value" = "Valore"
+"Text" = "Testo"
+"Number" = "Numero"
+"Yes or no" = "Sì o no"
+"List" = "Elenco"
+# As short as the English one, for the same reason as the lines further down.
+"{value} (default)" = "{value} (predef.)"
+"No values in this folder." = "Nessun valore in questa cartella."
+"No key or value has these words." = "Nessuna chiave e nessun valore contiene queste parole."
+"1 value in {folder}" = "1 valore in {folder}"
+"{count} values in {folder}" = "{count} valori in {folder}"
+"1 value found for \"{words}\"" = "1 valore trovato per \"{words}\""
+"{count} values found for \"{words}\"" = "{count} valori trovati per \"{words}\""
+
+# --- The value that is chosen -----------------------------------------------------
+# One line each, which is cut off where the window ends: there is room for 84
+# characters, and for 71 on a screen of 640x480. What was typed and why it cannot
+# be are in the same line, so the words around them are few.
+
+"No value is chosen." = "Nessun valore selezionato."
+"A setting of the system: its log has a line when it changes." = "Impostazione del sistema: ogni modifica lascia una riga nel log."
+"About the files that end in .{ending}: the program that opens them, their kind or their picture." = "File .{ending}: il programma che li apre, il loro tipo o la loro icona."
+"A setting of the program {program}: it may read it only when it starts." = "Impostazione del programma {program}, che forse la legge solo all'avvio."
+"Nothing is stored here: the system uses this default. Save stores it." = "Nulla di salvato: vale questo valore predefinito. Salva lo registra."
+"Nothing to save: the value is as it was." = "Nulla da salvare: il valore è quello di prima."
+"Saved to {file}." = "Salvato in {file}."
+"Not saved: {why}." = "Non salvato: {why}."
+"The registry does not let this program change this value." = "Il Registro non permette a questo programma di cambiare questo valore."
+"A text of the registry is 2048 bytes at most." = "Un testo del Registro è lungo al massimo 2048 byte."
+"A number is digits only, such as 24." = "Un numero è fatto di sole cifre, come 24."
+"A list is written in brackets: [one, two, three]." = "Un elenco si scrive tra parentesi quadre: [uno, due, tre]."
+
+# --- Deleting and making a value --------------------------------------------------
+
+"Delete value" = "Eliminare il valore?"
+"Delete {key}? The system goes back to what holds while it is not set." = "Vuoi eliminare {key}? Il sistema tornerà a usare il valore predefinito."
+"Delete {key}? A program that reads it goes on as if it had never been set." = "Vuoi eliminare {key}? Per i programmi che lo leggono sarà come se non fosse mai stato impostato."
+"Deleted {key}." = "Eliminato {key}."
+"Deleted {key}: its default holds again." = "Eliminato {key}: torna il valore predefinito."
+"Not deleted: {why}." = "Non eliminato: {why}."
+"A new value in {folder}, written as name = value. The value is a text, a number, yes or no, or a list in [ ]." = "Un nuovo valore in {folder}, scritto come nome = valore. Il valore è un testo, un numero, yes o no, oppure un elenco tra [ ]."
+"A new value is written as name = value." = "Un nuovo valore si scrive come nome = valore."
+"\"{name}\" cannot be a name: {why}." = "\"{name}\": {why}."
+"{key} cannot be a key: {why}." = "{key}: {why}."
+"The value cannot be kept: {why}." = "Valore non valido: {why}."
+"{key} is there already: choose it to change it." = "{key} c'è già: selezionalo per modificarlo."
+"Not made: {why}." = "Non creato: {why}."
+
+# When it is started where there is no desktop.
+"The Registry Editor shows itself in a window, and the system has given it none. \"reg\" at the prompt does the same." = "L'Editor del Registro si mostra in una finestra, e il sistema non gliene ha data nessuna. \"reg\" al prompt dei comandi fa lo stesso."

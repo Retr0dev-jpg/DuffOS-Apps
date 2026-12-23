@@ -71,8 +71,6 @@
 "New text file" = "Nuovo file di testo"
 "Name of the new folder:" = "Nome della nuova cartella:"
 "Name of the new text file:" = "Nome del nuovo file di testo:"
-"Create" = "Crea"
-"Made {name}." = "Creato {name}."
 "New name for {name}:" = "Nuovo nome per {name}:"
 "{name} is called {now} now." = "{name} ora si chiama {now}."
 
