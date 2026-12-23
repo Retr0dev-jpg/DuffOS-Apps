@@ -1204,15 +1204,12 @@ impl Editor {
                 .focused(self.focused && self.focus == focus)
         };
         let Some(entry) = self.chosen() else {
-            let words = if self.said.is_empty() {
-                tr("No value is chosen.")
-            } else {
-                self.said.as_str()
-            };
-            let color = if self.wrong {
-                theme::DANGER
-            } else {
-                theme::TEXT_MUTED
+            // Red is only what is said to be wrong, and no longer what stands
+            // here after it is gone.
+            let (words, color) = match (self.said.as_str(), self.wrong) {
+                ("", _) => (tr("No value is chosen."), theme::TEXT_MUTED),
+                (said, true) => (said, theme::DANGER),
+                (said, false) => (said, theme::TEXT_MUTED),
             };
             painter.text_fitted(
                 editor.x + 12,
