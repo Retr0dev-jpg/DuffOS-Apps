@@ -27,6 +27,17 @@ rustflags = [
     "-C", "link-arg=-zmax-page-size=4096",
     # Where the kernel starts the program: the SDK has it.
     "-C", "link-arg=--entry=_start",
+    # The crates behind encrypted connections (the SDK's `web`) have forms of
+    # their ciphers, sums and curves for the registers this target does not
+    # have. They would leave them out when they run, but the compiler gives up
+    # on some of them, so none is even compiled. A program that uses `web` and
+    # is built somewhere else needs these lines there: the SDK says so.
+    "--cfg", "aes_backend=\"soft\"",
+    "--cfg", "chacha20_backend=\"soft\"",
+    "--cfg", "curve25519_dalek_backend=\"serial\"",
+    "--cfg", "poly1305_backend=\"soft\"",
+    "--cfg", "polyval_backend=\"soft\"",
+    "--cfg", "sha2_backend=\"soft\"",
 ]
 
 # Programs with the word `float` in programs.txt. On the target above, a sum of

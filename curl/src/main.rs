@@ -2,7 +2,7 @@
 //! a file. The command `curl` of the Command Prompt starts it.
 //!
 //! ```text
-//! curl.app [-C] [-o <file>] <address>
+//! curl.app [-I] [-C] [-o <file>] <address>
 //! ```
 //!
 //! It is a program of its own and not a part of the prompt because it reads
