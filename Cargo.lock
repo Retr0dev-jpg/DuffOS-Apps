@@ -51,6 +51,7 @@ name = "duffos-exe"
 version = "0.6.0"
 dependencies = [
  "duffos-abi",
+ "duffos-kcore",
 ]
 
 [[package]]
@@ -63,6 +64,9 @@ dependencies = [
 [[package]]
 name = "duffos-fs"
 version = "0.6.0"
+dependencies = [
+ "duffos-kcore",
+]
 
 [[package]]
 name = "duffos-gfx"

@@ -54,7 +54,7 @@ const KERNEL_LOW: usize = 0x10_0000;
 /// and returns the code to end with if it was a call that is refused.
 type Mode = fn() -> i32;
 
-const MODES: [(&str, &str, Mode); 21] = [
+const MODES: [(&str, &str, Mode); 22] = [
     ("read-kernel", "reads memory of the kernel", read_kernel),
     ("write-kernel", "writes to memory of the kernel", write_kernel),
     ("jump-kernel", "jumps to an address of the kernel", jump_kernel),
@@ -62,6 +62,7 @@ const MODES: [(&str, &str, Mode); 21] = [
     ("divide", "divides by zero", divide),
     ("privileged", "halts the processor, which only the kernel may", privileged),
     ("port", "reads a port of the machine, which only the kernel may", port),
+    ("tables", "asks the processor where the kernel has its table of interrupts", tables),
     ("stack", "calls itself until its stack is full", stack),
     ("vector", "keeps numbers in the vector registers while another one does the same", registers::keep),
     ("sse", "divides by zero in SSE, after asking to be stopped for that", registers::sse_division),
@@ -134,6 +135,17 @@ fn port() -> i32 {
     // SAFETY: none; the instruction is expected to end the program.
     unsafe { core::arch::asm!("in al, 0x60", out("al") found, options(nomem, nostack)) };
     println!("faults: I READ {found:#x} FROM THE KEYBOARD'S PORT.");
+    3
+}
+
+/// A processor that can keep it a secret ends the program at the instruction. An
+/// older one answers, and no system can do anything about that.
+fn tables() -> i32 {
+    // The length of the table, then its address.
+    let mut found = [0u8; 10];
+    // SAFETY: the instruction writes ten bytes, for which there is room.
+    unsafe { core::arch::asm!("sidt [{0}]", in(reg) &raw mut found, options(nostack, preserves_flags)) };
+    println!("faults: this processor tells every program: the table is at {:#x}.", u64_at(&found, 2));
     3
 }
 
@@ -323,8 +335,11 @@ fn bad_pointer() -> i32 {
 }
 
 fn bad_call() -> i32 {
+    use duffos_sdk::abi::call;
     let mut all = true;
-    for number in [9, 15, 47, 4096, u64::MAX] {
+    // One of them is a call that there is, to let others run, with something in
+    // the upper half of the register.
+    for number in [9, 15, 47, 4096, u64::from(u32::MAX), 1 << 32 | call::YIELD, u64::MAX] {
         all &= refused(&format!("system call {number}"), number, [0; 6], Error::BadCall);
     }
     println!("faults: {}", if all { "every one was refused, and I am still here." } else { "NOT EVERY ONE WAS REFUSED AS EXPECTED." });
