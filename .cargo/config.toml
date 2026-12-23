@@ -2,10 +2,11 @@
 #
 # A program is built for the target Rust has for code that runs without an
 # operating system underneath: no standard library, no floating-point
-# registers, no vector registers. `cargo xtask build` names that target; it
-# has to be installed once:
+# registers, no vector registers. One that calculates with floating-point
+# numbers is built for another target, further down. `cargo xtask build`
+# names them; both have to be installed once:
 #
-#     rustup target add x86_64-unknown-none
+#     rustup target add x86_64-unknown-none x86_64-unknown-linux-musl
 
 [alias]
 xtask = "run --quiet --package xtask --"
@@ -25,5 +26,38 @@ rustflags = [
     # Parts with different rights begin on pages of their own, of 4 KiB.
     "-C", "link-arg=-zmax-page-size=4096",
     # Where the kernel starts the program: the SDK has it.
+    "-C", "link-arg=--entry=_start",
+]
+
+# Programs with the word `float` in programs.txt. On the target above, a sum of
+# two `f64` is a call of a function that puts it together out of whole numbers.
+# This one uses the registers for floating-point numbers, which the system
+# keeps apart for each program.
+#
+# Why it has "linux" in its name: the targets that come ready-made with these
+# registers all belong to some operating system. Rust offers none for "no
+# operating system, with floating point" on this processor, and a target of our
+# own needs a compiler that is not a release. Nothing of Linux gets into a
+# program. Of what comes with the target only `core` and `alloc` are used, which
+# know of no operating system; its C library and its start files are left out by
+# the lines below, and the SDK (feature `float`) brings the few functions that
+# `core` expects from them.
+#
+# So such a program has no standard library either, and neither may the crates
+# it uses. One that calls Linux after all runs the instruction `syscall`,
+# which DuffOS does not have, and is ended for it.
+[target.x86_64-unknown-linux-musl]
+rustflags = [
+    # The linker of the other target, without a C compiler in front of it, and
+    # nothing from the target's own folder of libraries and start files.
+    "-C", "linker=rust-lld",
+    "-C", "linker-flavor=ld.lld",
+    "-C", "link-self-contained=no",
+    "-C", "link-arg=-nostdlib",
+    # The rest is as above.
+    "-C", "relocation-model=pic",
+    "-C", "link-arg=--no-pie",
+    "-C", "link-arg=--image-base=0x400000400000",
+    "-C", "link-arg=-zmax-page-size=4096",
     "-C", "link-arg=--entry=_start",
 ]

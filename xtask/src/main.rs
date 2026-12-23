@@ -16,6 +16,9 @@
 //! on, so a plain `cargo build` in this folder does not build them: it
 //! builds what runs here, which is this tool.
 //!
+//! Those that calculate with floating-point numbers are built for another Rust
+//! target than the rest: `programs.txt` says which, with the word `float`.
+//!
 //! A package is one file, ending `.duff`, that holds a program and the
 //! files that go with it; the Installer of DuffOS installs a program from
 //! it. What is in a package and how it is read is in the crate
@@ -29,7 +32,12 @@ use std::process::{Command, ExitCode};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 /// The Rust target the programs are built for.
-const TARGET: &str = "x86_64-unknown-none";
+const TARGET_PLAIN: &str = "x86_64-unknown-none";
+/// The one for programs that calculate with floating-point numbers;
+/// `.cargo/config.toml` says why it is this one.
+const TARGET_FLOAT: &str = "x86_64-unknown-linux-musl";
+/// The word in the list that makes the difference.
+const FLOAT: &str = "float";
 /// The file that lists the programs.
 const LIST_FILE: &str = "programs.txt";
 /// The folder beside the sources of a program whose files go into its
@@ -49,7 +57,9 @@ USAGE:
 
 COMMANDS:
     build      Build every program listed in programs.txt, for DuffOS
-               (target/x86_64-unknown-none/release/<package>), and make
+               (target/x86_64-unknown-none/release/<package>; the ones
+               with the word \"float\" for the target that calculates with
+               floating-point numbers, x86_64-unknown-linux-musl), and make
                the package of each program whose path in the list ends
                with .duff (target/packages/<name of the package>)
     pack <package> [<file>]
@@ -90,10 +100,17 @@ fn folder() -> PathBuf {
 #[derive(Debug, PartialEq, Eq)]
 struct Listed {
     package: String,
+    /// Whether it calculates with floating-point numbers.
+    float: bool,
     volume_path: Option<String>,
 }
 
 impl Listed {
+    /// The Rust target the program is built for.
+    fn target(&self) -> &'static str {
+        if self.float { TARGET_FLOAT } else { TARGET_PLAIN }
+    }
+
     /// The name of the package the program goes on the volume as, if it
     /// goes there as one.
     fn packed_as(&self) -> Option<&str> {
@@ -113,11 +130,12 @@ fn parse_list(text: &str) -> Result<Vec<Listed>> {
             continue;
         }
         let wrong = |what: &str| format!("{LIST_FILE}, line {}: {what}", index + 1);
-        let mut words = line.split_whitespace();
+        let mut words = line.split_whitespace().peekable();
         let package = words.next().unwrap_or_default();
+        let float = words.next_if_eq(&FLOAT).is_some();
         let volume_path = words.next().map(String::from);
         if words.next().is_some() {
-            return Err(wrong("a line names a package and at most one path").into());
+            return Err(wrong("a line names a package, may say \"float\", and names at most one path").into());
         }
         if volume_path.as_deref().is_some_and(|path| !path.starts_with('/') || path.ends_with('/')) {
             return Err(wrong("the path on the volume begins with \"/\" and ends with the name of a file").into());
@@ -127,24 +145,25 @@ fn parse_list(text: &str) -> Result<Vec<Listed>> {
         }
         listed.push(Listed {
             package: package.to_string(),
+            float,
             volume_path,
         });
     }
     Ok(listed)
 }
 
-/// Fails with words that say what to do if the Rust target of the programs
-/// is not installed.
-fn check_target(folder: &Path) -> Result<()> {
+/// Fails with words that say what to do if this Rust target is not installed.
+fn check_target(folder: &Path, target: &str) -> Result<()> {
     let Ok(output) = Command::new("rustc").current_dir(folder).args(["--print", "sysroot"]).output() else {
         // Without `rustc` to ask, the build itself says what is wrong.
         return Ok(());
     };
     let sysroot = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
-    if output.status.success() && !sysroot.join("lib").join("rustlib").join(TARGET).join("lib").is_dir() {
+    if output.status.success() && !sysroot.join("lib").join("rustlib").join(target).join("lib").is_dir() {
+        let which = if target == TARGET_FLOAT { " that calculate with floating-point numbers" } else { "" };
         return Err(format!(
-            "the Rust target {TARGET}, which the programs of DuffOS are built for, is not installed.\n\
-             Install it once with: rustup target add {TARGET}"
+            "the Rust target {target}, which the programs of DuffOS{which} are built for, is not installed.\n\
+             Install it once with: rustup target add {target}"
         )
         .into());
     }
@@ -156,23 +175,41 @@ fn target_folder(folder: &Path) -> PathBuf {
     env::var_os("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|| folder.join("target"))
 }
 
-/// Builds the programs of these packages for DuffOS and returns the
-/// folder their files are in.
-fn build_programs(folder: &Path, packages: &[&str]) -> Result<PathBuf> {
-    check_target(folder)?;
+/// Where the file of a program that was built is.
+fn built_file(folder: &Path, program: &Listed) -> PathBuf {
+    target_folder(folder).join(program.target()).join("release").join(&program.package)
+}
+
+/// Builds these programs for DuffOS: Cargo is called once for each target
+/// that one of them needs.
+fn build_programs(folder: &Path, programs: &[&Listed]) -> Result<()> {
+    let of = |target: &str| programs.iter().filter(|program| program.target() == target).collect::<Vec<_>>();
+    let wanted = [TARGET_PLAIN, TARGET_FLOAT].map(|target| (target, of(target)));
+    let wanted = || wanted.iter().filter(|(_, programs)| !programs.is_empty());
+    for (target, _) in wanted() {
+        check_target(folder, target)?;
+    }
+    for (target, programs) in wanted() {
+        compile(folder, target, programs)?;
+    }
+    Ok(())
+}
+
+/// Has Cargo build these programs for this target.
+fn compile(folder: &Path, target: &str, programs: &[&&Listed]) -> Result<()> {
     let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut command = Command::new(cargo);
     command.current_dir(folder);
-    command.args(["build", "--release", "--target", TARGET]);
+    command.args(["build", "--release", "--target", target]);
     // The compiler would write the place of the system's sources on this
     // machine into every program. It writes one name for it instead, so
     // that the same sources make the same programs wherever they lie: the
     // build tool of the system builds them with the same argument.
-    if let Some(hidden) = duffos_pack::host::hide_the_place(folder, TARGET) {
+    if let Some(hidden) = duffos_pack::host::hide_the_place(folder, target) {
         command.args(["--config", &hidden]);
     }
-    for package in packages {
-        command.args(["--package", package]);
+    for program in programs {
+        command.args(["--package", &program.package]);
     }
     // The options that link a program to its address are in
     // `.cargo/config.toml`; flags from the environment would take their
@@ -181,20 +218,19 @@ fn build_programs(folder: &Path, packages: &[&str]) -> Result<PathBuf> {
     if !command.status()?.success() {
         return Err("the build of the programs failed".into());
     }
-    let built = target_folder(folder).join(TARGET).join("release");
-    for package in packages {
-        let file = built.join(package);
+    for program in programs {
+        let file = built_file(folder, program);
         if let Some(place) = fs::read(&file).ok().and_then(|bytes| duffos_pack::host::carries_the_place(&bytes, folder)) {
             println!("Note: {} names the folder the system was built in ({place}); its size depends on that name.", file.display());
         }
     }
-    Ok(built)
+    Ok(())
 }
 
 /// Makes the package of a program that was built, writes it to `file` and
 /// says what it holds.
-fn write_package(folder: &Path, built: &Path, package: &str, file: &Path) -> Result<duffos_pack::host::Made> {
-    let made = duffos_pack::host::pack(&built.join(package), Some(&folder.join(package).join(PACKED_FOLDER)))?;
+fn write_package(folder: &Path, program: &Listed, file: &Path) -> Result<duffos_pack::host::Made> {
+    let made = duffos_pack::host::pack(&built_file(folder, program), Some(&folder.join(&program.package).join(PACKED_FOLDER)))?;
     if let Some(parent) = file.parent() {
         fs::create_dir_all(parent).map_err(|error| format!("cannot make {}: {error}", parent.display()))?;
     }
@@ -219,15 +255,14 @@ fn build() -> Result<()> {
         println!("{LIST_FILE} lists no program.");
         return Ok(());
     }
-    let packages: Vec<&str> = listed.iter().map(|program| program.package.as_str()).collect();
-    let built = build_programs(&folder, &packages)?;
+    build_programs(&folder, &listed.iter().collect::<Vec<_>>())?;
     for program in &listed {
-        let file = built.join(&program.package);
+        let file = built_file(&folder, program);
         let size = fs::metadata(&file).map_err(|error| format!("cannot read {}: {error}", file.display()))?.len();
         match (&program.volume_path, program.packed_as()) {
             (Some(path), Some(name)) => {
                 let packed = target_folder(&folder).join(PACKAGES_FOLDER).join(name);
-                write_package(&folder, &built, &program.package, &packed)?;
+                write_package(&folder, program, &packed)?;
                 println!("    on the volume of DuffOS as {path}");
             }
             (Some(path), None) => {
@@ -245,17 +280,25 @@ fn pack(package: &str, file: Option<&str>) -> Result<()> {
     if !folder.join(package).join("Cargo.toml").is_file() {
         return Err(format!("there is no program {package:?} in {}", folder.display()).into());
     }
-    let built = build_programs(&folder, &[package])?;
+    // A program that is not in the list can be packed as well. Nothing says of
+    // it that it calculates with floating-point numbers.
+    let listed = parse_list(&fs::read_to_string(folder.join(LIST_FILE))?)?;
+    let program = listed.into_iter().find(|program| program.package == package).unwrap_or_else(|| Listed {
+        package: package.to_string(),
+        float: false,
+        volume_path: None,
+    });
+    build_programs(&folder, &[&program])?;
     let file = match file {
         Some(file) => PathBuf::from(file),
         None => {
-            let code = fs::read(built.join(package))?;
+            let code = fs::read(built_file(&folder, &program))?;
             let description = duffos_pack::host::describe(&code).map_err(|error| format!("{package}: {error}"))?;
             let name = format!("{}-{}.{}", description.id, description.version, duffos_pack::ENDING);
             target_folder(&folder).join(PACKAGES_FOLDER).join(name)
         }
     };
-    write_package(&folder, &built, package, &file)?;
+    write_package(&folder, &program, &file)?;
     Ok(())
 }
 
@@ -329,12 +372,11 @@ fn notes(made: &duffos_pack::host::Made, file: &str, system: &str) -> String {
 fn release(name: &str) -> Result<()> {
     let folder = folder();
     let listed = parse_list(&fs::read_to_string(folder.join(LIST_FILE))?)?;
-    let packages: Vec<&str> = listed.iter().map(|program| program.package.as_str()).collect();
     let system = system_version(&folder)?;
-    let built = build_programs(&folder, &packages)?;
+    build_programs(&folder, &listed.iter().collect::<Vec<_>>())?;
     let mut others: Vec<String> = Vec::new();
-    for package in packages {
-        let code = fs::read(built.join(package))?;
+    for program in &listed {
+        let code = fs::read(built_file(&folder, program))?;
         // A program without a window has no package.
         let Ok(description) = duffos_pack::host::describe(&code) else {
             continue;
@@ -345,7 +387,7 @@ fn release(name: &str) -> Result<()> {
         }
         let packed = target_folder(&folder).join(PACKAGES_FOLDER);
         let file = format!("{name}.{}", duffos_pack::ENDING);
-        let made = write_package(&folder, &built, package, &packed.join(&file))?;
+        let made = write_package(&folder, program, &packed.join(&file))?;
         let words = packed.join(format!("{name}.md"));
         fs::write(&words, notes(&made, &file, &system)).map_err(|error| format!("cannot write {}: {error}", words.display()))?;
         println!("{}: what the page of the release says, its title first", words.display());
@@ -563,27 +605,48 @@ mod tests {
 
     #[test]
     fn the_list_names_packages_and_where_they_go() {
-        let listed = parse_list("# a remark\n\nhello   /samples/hello.app\nclock\nwatch /samples/Watch-2.0.DUFF\n").unwrap();
+        let listed = parse_list(
+            "# a remark\n\nhello   /samples/hello.app\nclock\nwatch /samples/Watch-2.0.DUFF\ncurves float /samples/curves.app\nplotter float\n",
+        )
+        .unwrap();
         assert_eq!(
             listed,
             [
                 Listed {
                     package: "hello".into(),
+                    float: false,
                     volume_path: Some("/samples/hello.app".into()),
                 },
                 Listed {
                     package: "clock".into(),
+                    float: false,
                     volume_path: None,
                 },
                 Listed {
                     package: "watch".into(),
+                    float: false,
                     volume_path: Some("/samples/Watch-2.0.DUFF".into()),
+                },
+                Listed {
+                    package: "curves".into(),
+                    float: true,
+                    volume_path: Some("/samples/curves.app".into()),
+                },
+                Listed {
+                    package: "plotter".into(),
+                    float: true,
+                    volume_path: None,
                 },
             ]
         );
         // The one that goes on the volume as a package.
         let packed: Vec<Option<&str>> = listed.iter().map(Listed::packed_as).collect();
-        assert_eq!(packed, [None, None, Some("Watch-2.0.DUFF")]);
+        assert_eq!(packed, [None, None, Some("Watch-2.0.DUFF"), None, None]);
+        // Those that calculate with floating-point numbers are built for
+        // another target, and land in another folder.
+        let folder = folder();
+        assert!(built_file(&folder, &listed[0]).ends_with("x86_64-unknown-none/release/hello"));
+        assert!(built_file(&folder, &listed[3]).ends_with("x86_64-unknown-linux-musl/release/curves"));
         assert!(parse_list("").unwrap().is_empty());
     }
 
@@ -593,6 +656,9 @@ mod tests {
             ("hello samples/hello.app", 1),
             ("hello /samples/", 1),
             ("hello /a.app more", 1),
+            ("hello /a.app float", 1),
+            ("hello float /a.app more", 1),
+            ("hello Float /a.app", 1),
             ("hello /a.app\nhello /b.app", 2),
             ("# fine\nhello\nhello", 3),
         ] {

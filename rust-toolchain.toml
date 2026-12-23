@@ -1,4 +1,5 @@
 [toolchain]
 channel = "stable"
-# The programs are built for this target; see README.md.
-targets = ["x86_64-unknown-none"]
+# The programs are built for the first, those that calculate with
+# floating-point numbers for the second; see README.md and .cargo/config.toml.
+targets = ["x86_64-unknown-none", "x86_64-unknown-linux-musl"]
