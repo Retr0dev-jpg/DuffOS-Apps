@@ -22,6 +22,7 @@ use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Dialog, Look};
+use duffos_sdk::lang::shown;
 use duffos_sdk::packages::{self, Installed};
 use duffos_sdk::registry::system::Settings;
 use duffos_sdk::system::{self, LogLevel};
@@ -180,7 +181,7 @@ impl Apps {
             Err(error) => {
                 let _ = system::write_log(LogLevel::Warn, &format!("Settings — {name} was not uninstalled: {error}"));
                 test_line!("settings", "could not uninstall {}: {error}", program.id);
-                let text = format!("{name} could not be taken off the system: {error}.");
+                let text = format!("{name} could not be taken off the system: {}.", shown(&error));
                 place.tell(self, Dialog::message("Uninstall", &text).warning());
             }
         }

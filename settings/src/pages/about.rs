@@ -12,6 +12,7 @@ use duffos_sdk::gui::font;
 use duffos_sdk::gui::icons::{self, Icon};
 use duffos_sdk::gui::painter::Painter;
 use duffos_sdk::gui::theme;
+use duffos_sdk::lang::shown;
 use duffos_sdk::registry::system::Settings;
 use duffos_sdk::system;
 use duffos_sdk::{files as fs, time};
@@ -60,7 +61,7 @@ impl About {
         let memory = format!("{}, {} free", Mib(info.memory_bytes), Mib(info.memory_free_bytes));
         let disk = match fs::info() {
             Ok(info) => format!("\"{}\": {}, {} free", info.label, Mib(info.total_bytes), Mib(info.free_bytes)),
-            Err(error) => format!("not available ({error})"),
+            Err(error) => format!("not available ({})", shown(&error)),
         };
         let screen = match (info.screen, info.native_screen) {
             (Some(size), Some(native)) if native != size => format!("{size} (the screen's own size is {native})"),

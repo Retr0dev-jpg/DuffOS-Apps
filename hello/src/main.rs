@@ -24,6 +24,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use duffos_sdk::lang::tr;
 use duffos_sdk::process::Exit;
 use duffos_sdk::registry::{self, Value, Watch};
 use duffos_sdk::{appearance, env, fs, mem, print, println, process, time};
@@ -64,7 +65,7 @@ fn size(bytes: u64) -> String {
 }
 
 fn say_hello() {
-    println!("Hello from outside the kernel!");
+    println!("{}", tr("Hello from outside the kernel!"));
     println!(
         "I am program {}, started from {}, and I run in ring {}.",
         env::program(),

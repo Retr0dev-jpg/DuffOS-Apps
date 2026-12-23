@@ -34,6 +34,7 @@ use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::Scrollbar;
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
+use duffos_sdk::lang::shown;
 use duffos_sdk::{env, fs, println, test_line};
 
 duffos_sdk::program! {
@@ -126,7 +127,7 @@ fn look_at(path: &str) -> Shown {
         Ok(found) => found.size,
         Err(error) => {
             return Shown {
-                lines: alloc::vec![format!("{name} cannot be read: {}.", fs::describe(error))],
+                lines: alloc::vec![format!("{name} cannot be read: {}.", shown(&fs::describe(error)))],
                 about: String::from("Nothing to show"),
             };
         }
@@ -139,7 +140,7 @@ fn look_at(path: &str) -> Shown {
             Ok(count) => read += count,
             Err(error) => {
                 return Shown {
-                    lines: alloc::vec![format!("{name} cannot be read: {}.", fs::describe(error))],
+                    lines: alloc::vec![format!("{name} cannot be read: {}.", shown(&fs::describe(error)))],
                     about: String::from("Nothing to show"),
                 };
             }

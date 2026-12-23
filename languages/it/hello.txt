@@ -1,0 +1,4 @@
+# Italian: Hello, which greets in the language of the user and says the rest,
+# which is for whoever tests the system, in English.
+
+"Hello from outside the kernel!" = "Ciao da fuori dal kernel!"

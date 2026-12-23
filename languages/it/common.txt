@@ -1,0 +1,5 @@
+# Italian: the names of the programs that are not part of the system. On the
+# volume these lines stand behind those of the same file in the repository of
+# the system.
+
+"Clock" = "Orologio"

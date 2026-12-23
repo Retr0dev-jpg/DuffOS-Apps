@@ -24,6 +24,7 @@ use duffos_sdk::gui::grid;
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::menu::MenuItem;
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
+use duffos_sdk::lang::{Say, shown};
 use duffos_sdk::process::{self, Child, Exit};
 use duffos_sdk::registry::{self, Value, key};
 use duffos_sdk::net::{self, Ipv4, Neighbour, Pong, SocketInfo, Status, Tcp};
@@ -161,7 +162,7 @@ fn net_error(error: Error) -> NetError {
         Error::ConnectionClosed | Error::NotConnected | Error::NoSuchSocket => NetError::Closed,
         Error::Interrupted => NetError::Interrupted,
         Error::NotAllowed => NetError::NotAllowed,
-        other => NetError::Other(String::from(other.message())),
+        other => NetError::Other(words(&other)),
     }
 }
 
@@ -176,12 +177,17 @@ fn written(paths: &[String]) -> String {
     words.join(" ")
 }
 
+/// What an error says, in the language of the user.
+fn words(error: &dyn Say) -> String {
+    format!("{}", shown(error))
+}
+
 /// The words of the registry for a call that the system refused.
 fn registry_words(error: Error) -> String {
     match error {
-        Error::BranchFull => format!("{}", duffos_registry::Error::BranchFull),
-        Error::NotAllowed => format!("{}", duffos_registry::Error::NotAllowed),
-        other => String::from(other.message()),
+        Error::BranchFull => words(&duffos_registry::Error::BranchFull),
+        Error::NotAllowed => words(&duffos_registry::Error::NotAllowed),
+        other => words(&other),
     }
 }
 
@@ -214,7 +220,7 @@ impl Env for Session {
     }
 
     fn kernel_log(&mut self) -> String {
-        system::log().unwrap_or_else(|error| format!("The log of the kernel cannot be read: {}\n", error.message()))
+        system::log().unwrap_or_else(|error| format!("The log of the kernel cannot be read: {}\n", words(&error)))
     }
 
     fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
@@ -294,7 +300,7 @@ impl Env for Session {
     }
 
     fn registry_list(&mut self, key: &str) -> Result<Vec<(String, String)>, String> {
-        key::normalize_prefix(key).map_err(|error| format!("{error}"))?;
+        key::normalize_prefix(key).map_err(|error| words(&error))?;
         let entries = registry::list(key).map_err(registry_words)?;
         Ok(entries.into_iter().map(|(key, value)| (key, format!("{value}"))).collect())
     }
@@ -302,30 +308,30 @@ impl Env for Session {
     fn registry_set(&mut self, key: &str, value: &str) -> Result<(), String> {
         // What is wrong with the key or the value is said in the words of
         // the registry, which a code from the system does not carry.
-        let value = Value::parse(value).map_err(|error| format!("{error}"))?;
-        let whole = key::normalize(key).map_err(|error| format!("{error}"))?;
-        key::place(&whole).map_err(|error| format!("{error}"))?;
-        value.check().map_err(|error| format!("{error}"))?;
+        let value = Value::parse(value).map_err(|error| words(&error))?;
+        let whole = key::normalize(key).map_err(|error| words(&error))?;
+        key::place(&whole).map_err(|error| words(&error))?;
+        value.check().map_err(|error| words(&error))?;
         // The prompt is the system's own: it may change every key.
         match registry::write(key, &value) {
             Ok(_) => Ok(()),
             Err(error) if registry_refused(error) => Err(registry_words(error)),
             Err(error) => Err(format!(
                 "it is in use, but could not be written to the disk ({})",
-                fs::error(error)
+                words(&fs::error(error))
             )),
         }
     }
 
     fn registry_remove(&mut self, key: &str) -> Result<bool, String> {
-        let whole = key::normalize(key).map_err(|error| format!("{error}"))?;
-        key::place(&whole).map_err(|error| format!("{error}"))?;
+        let whole = key::normalize(key).map_err(|error| words(&error))?;
+        key::place(&whole).map_err(|error| words(&error))?;
         match registry::remove(key) {
             Ok(removed) => Ok(removed),
             Err(error) if registry_refused(error) => Err(registry_words(error)),
             Err(error) => Err(format!(
                 "it is gone, but that could not be written to the disk ({})",
-                fs::error(error)
+                words(&fs::error(error))
             )),
         }
     }
@@ -611,7 +617,7 @@ fn main() -> i32 {
             Outcome::Shutdown => system::power_off(),
         };
         if let Err(error) = asked {
-            session.print(&format!("The system did not take the request: {}.\n", error.message()));
+            session.print(&format!("The system did not take the request: {}.\n", words(&error)));
             continue;
         }
         // The rest is up to the shutdown sequence, which ends this program

@@ -39,6 +39,7 @@ use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Look, TextField, Touch};
+use duffos_sdk::lang::shown;
 use duffos_sdk::net::{self, Clock, Ipv4, MAX_COMPUTER_NAME, Manual, Source, State, Status, Zone, mask_of, words};
 use duffos_sdk::registry::network::{self as stored, Address, Network};
 use duffos_sdk::registry::system::Settings;
@@ -559,7 +560,7 @@ impl NetworkPage {
                 self.automatic = true;
                 self.say("A DHCP server is asked for the address.");
             }
-            Err(error) => self.say_wrong(format!("The setting could not be changed: {}.", error.message())),
+            Err(error) => self.say_wrong(format!("The setting could not be changed: {}.", shown(&error))),
         }
     }
 
@@ -608,7 +609,7 @@ impl NetworkPage {
             }
             Err(error) => {
                 self.look();
-                self.say_wrong(format!("The setting could not be changed: {}.", error.message()));
+                self.say_wrong(format!("The setting could not be changed: {}.", shown(&error)));
             }
         }
     }
@@ -636,7 +637,7 @@ impl NetworkPage {
                 self.look();
                 self.say_computer(format!("The computer is called {name} now."));
             }
-            Err(error) => self.say_computer_wrong(format!("Not changed: {}.", error.message())),
+            Err(error) => self.say_computer_wrong(format!("Not changed: {}.", shown(&error))),
         }
     }
 
@@ -648,7 +649,7 @@ impl NetworkPage {
                 self.look();
                 self.say_computer("");
             }
-            Err(error) => self.say_computer_wrong(format!("Not changed: {}.", error.message())),
+            Err(error) => self.say_computer_wrong(format!("Not changed: {}.", shown(&error))),
         }
     }
 

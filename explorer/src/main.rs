@@ -47,6 +47,7 @@ use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Choice, Chooser, Dialog, Edited, Look, Scrollbar, TextField, Touch};
 use duffos_sdk::gui::window::{Cursor, MouseButton, Window, WindowEvent};
+use duffos_sdk::lang::shown;
 use duffos_sdk::programs::{self, Content, Kind, types};
 use duffos_sdk::registry::{self, Value};
 use duffos_sdk::{clipboard, env, println, process, test_line, time};
@@ -1690,7 +1691,7 @@ impl View {
                     &format!(
                         "{name} is opened in {} this once. That .{ending} files are always opened with it could not be written down: {}.",
                         choice.label,
-                        error.message()
+                        shown(&error)
                     ),
                 ),
             }

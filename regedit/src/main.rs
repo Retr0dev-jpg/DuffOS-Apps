@@ -39,6 +39,7 @@ use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Dialog, Edited, Look, Scrollbar, TextField, Touch};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
+use duffos_sdk::lang;
 use duffos_sdk::registry::{self, Value, Watch};
 use duffos_sdk::{env, println, test_line, time};
 
@@ -570,7 +571,7 @@ impl Editor {
             }
             Err(error) => {
                 self.load();
-                self.say_wrong(format!("Not saved: {}.", error.message()));
+                self.say_wrong(format!("Not saved: {}.", lang::shown(&error)));
             }
         }
     }
@@ -616,7 +617,7 @@ impl Editor {
                     self.say(format!("Deleted {key}."));
                 }
             }
-            Err(error) => self.say_wrong(format!("Not deleted: {}.", error.message())),
+            Err(error) => self.say_wrong(format!("Not deleted: {}.", lang::shown(&error))),
         }
     }
 
@@ -640,18 +641,18 @@ impl Editor {
         let key = match key::normalize(&format!("{folder}/{name}")) {
             Ok(key) => key,
             Err(error) => {
-                self.say_wrong(format!("\"{name}\" cannot be a name: {error}."));
+                self.say_wrong(format!("\"{name}\" cannot be a name: {}.", lang::shown(&error)));
                 return;
             }
         };
         if let Err(error) = key::place(&key) {
-            self.say_wrong(format!("{key} cannot be a key: {error}."));
+            self.say_wrong(format!("{key} cannot be a key: {}.", lang::shown(&error)));
             return;
         }
         let value = match Value::parse(value) {
             Ok(value) => value,
             Err(error) => {
-                self.say_wrong(format!("The value cannot be kept: {error}."));
+                self.say_wrong(format!("The value cannot be kept: {}.", lang::shown(&error)));
                 return;
             }
         };
@@ -679,7 +680,7 @@ impl Editor {
                 }
                 self.say(format!("Made {key}."));
             }
-            Err(error) => self.say_wrong(format!("Not made: {}.", error.message())),
+            Err(error) => self.say_wrong(format!("Not made: {}.", lang::shown(&error))),
         }
     }
 

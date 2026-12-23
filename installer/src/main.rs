@@ -48,6 +48,7 @@ use duffos_sdk::gui::painter::Painter;
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Look, Touch, pick_file};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
+use duffos_sdk::lang::shown;
 use duffos_sdk::packages::{self, Head, Here, Plan, Recovered};
 use duffos_sdk::system::{self, LogLevel};
 use duffos_sdk::{env, println, test_line};
@@ -523,8 +524,9 @@ fn main() -> i32 {
             test_line!("installer", "refused {file}: {refusal}");
             view.heading = String::from("This package cannot be installed");
             view.about = name.clone();
-            let said = format!("{name} cannot be installed: {refusal}. Nothing was changed.");
-            view.end(&format!("{} Nothing was changed.", sentence(&format!("{refusal}"))), &said, true);
+            let why = format!("{}", shown(&refusal));
+            let said = format!("{name} cannot be installed: {why}. Nothing was changed.");
+            view.end(&format!("{} Nothing was changed.", sentence(&why)), &said, true);
             return 1;
         }
     };
@@ -606,8 +608,9 @@ fn main() -> i32 {
             log(LogLevel::Warn, &format!("Installer — {file} was not installed: {error}"));
             test_line!("installer", "failed {file}: {error}");
             view.heading = format!("{} {} was not installed", description.name, description.version);
-            let said = format!("{} could not be installed: {error}.", description.name);
-            view.end(&sentence(&format!("{error}")), &said, true);
+            let why = format!("{}", shown(&error));
+            let said = format!("{} could not be installed: {why}.", description.name);
+            view.end(&sentence(&why), &said, true);
             1
         }
     }

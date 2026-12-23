@@ -14,6 +14,7 @@ use duffos_sdk::gui::icons::{self, Icon};
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::window::Window;
+use duffos_sdk::lang::shown;
 use duffos_sdk::registry;
 use duffos_sdk::registry::system::{self as stored, Settings};
 use duffos_sdk::test_line;
@@ -174,10 +175,10 @@ impl Frame {
         Err(if self.settings == *after {
             format!(
                 "The setting is in use, but it could not be written to the disk ({}). It will be gone after a restart.",
-                fs::error(error)
+                shown(&fs::error(error))
             )
         } else {
-            format!("The setting could not be changed: {}.", error.message())
+            format!("The setting could not be changed: {}.", shown(&error))
         })
     }
 
