@@ -25,6 +25,10 @@ const NEAR_ENOUGH: f64 = 0.02;
 /// A curve that needs more lines than this is halved first, and what is then outside
 /// of the area needs only one.
 const MOST_LINES: f64 = 64.0;
+/// An outline of more lines than this, or that cross more rows, is too much for a page:
+/// it would take two hundred megabytes, or minutes.
+const MOST_LINES_AT_ALL: usize = 1 << 21;
+const MOST_CROSSINGS: i64 = 1 << 29;
 /// How often a curve is halved. Then its parts are smaller than anything a number can
 /// tell apart, however large it was.
 const MOST_HALVES: u32 = 80;
@@ -33,13 +37,14 @@ const PARTS: f64 = 256.0;
 
 /// How much of each pixel is inside of an outline, for an area that begins at zero and
 /// is `width` across; `parts` has its rows. If the outline leads to where no number is,
-/// nothing is.
-pub fn fill(elements: impl Iterator<Item = PathEl>, rule: FillRule, width: usize, parts: &mut [u8]) {
+/// nothing is. The answer is whether it was done: an outline can be too much for a page.
+#[must_use]
+pub fn fill(elements: impl Iterator<Item = PathEl>, rule: FillRule, width: usize, parts: &mut [u8]) -> bool {
     if width == 0 || parts.is_empty() {
-        return;
+        return true;
     }
     let rows = if parts.len() <= SMALL { ROWS_OF_SMALL } else { ROWS };
-    let Some(mut lines) = Outline::lines(elements, width, parts.len() / width, rows) else { return };
+    let Some(mut lines) = Outline::lines(elements, width, parts.len() / width, rows) else { return false };
     lines.sort_unstable_by_key(|line| line.first);
 
     let mut waiting = lines.into_iter().peekable();
@@ -60,6 +65,9 @@ pub fn fill(elements: impl Iterator<Item = PathEl>, rule: FillRule, width: usize
                 line.end > row
             });
             while let Some(line) = waiting.next_if(|line| line.first == row) {
+                if crossed.try_reserve(1).is_err() {
+                    return false;
+                }
                 crossed.push(line);
             }
             crossed.sort_unstable_by(|a, b| a.x.total_cmp(&b.x));
@@ -93,6 +101,7 @@ pub fn fill(elements: impl Iterator<Item = PathEl>, rule: FillRule, width: usize
             break;
         }
     }
+    true
 }
 
 /// A line of the outline, from the first thin row whose middle it crosses.
@@ -110,6 +119,9 @@ struct Line {
 
 struct Outline {
     lines: Vec<Line>,
+    /// How many more rows may be crossed by lines, and whether that was enough so far.
+    crossings: i64,
+    is_too_much: bool,
     size: Point,
     rows: f64,
     /// Where the part of the outline began that is being followed, and where it is now.
@@ -121,6 +133,8 @@ impl Outline {
     fn lines(elements: impl Iterator<Item = PathEl>, width: usize, height: usize, rows: i64) -> Option<Vec<Line>> {
         let mut outline = Self {
             lines: Vec::new(),
+            crossings: MOST_CROSSINGS,
+            is_too_much: false,
             size: Point::new(width as f64, height as f64),
             rows: rows as f64,
             first: Point::ZERO,
@@ -128,6 +142,9 @@ impl Outline {
         };
         for element in elements {
             if !element.is_finite() {
+                return Some(Vec::new());
+            }
+            if outline.is_too_much {
                 return None;
             }
             match element {
@@ -143,7 +160,7 @@ impl Outline {
             }
         }
         outline.line(outline.first);
-        Some(outline.lines)
+        (!outline.is_too_much).then_some(outline.lines)
     }
 
     fn line(&mut self, end: Point) {
@@ -157,6 +174,15 @@ impl Outline {
         if first < end {
             let slope = (lower.x - upper.x) / (lower.y - upper.y);
             let x = upper.x + ((first + 0.5) / self.rows - upper.y) * slope;
+            self.crossings -= end as i64 - first as i64;
+            let is_full = self.lines.len() == self.lines.capacity();
+            let more = self.lines.len().max(64);
+            if self.crossings < 0
+                || is_full && (self.lines.len() + more > MOST_LINES_AT_ALL || self.lines.try_reserve_exact(more).is_err())
+            {
+                self.is_too_much = true;
+                return;
+            }
             self.lines.push(Line { first: first as i64, end: end as i64, x, step: slope / self.rows, way });
         }
     }
@@ -200,7 +226,7 @@ mod tests {
 
     fn filled(path: &BezPath, rule: FillRule, width: usize, height: usize) -> Vec<u8> {
         let mut parts = alloc::vec![0; width * height];
-        fill(path.elements().iter().copied(), rule, width, &mut parts);
+        assert!(fill(path.elements().iter().copied(), rule, width, &mut parts));
         parts
     }
 
@@ -260,11 +286,22 @@ mod tests {
     }
 
     #[test]
+    fn more_lines_than_there_may_be() {
+        let start = core::iter::once(PathEl::MoveTo(Point::ZERO));
+        // Many that are short, and fewer that go from the top to the bottom.
+        for (lines, height) in [(MOST_LINES_AT_ALL + 2, 1), (200_000, 4000)] {
+            let ends = (0..lines).map(|line| PathEl::LineTo(Point::new(1.0, if line % 2 == 0 { height as f64 } else { 0.0 })));
+            let mut parts = alloc::vec![0; 4 * height];
+            assert!(!fill(start.clone().chain(ends), FillRule::NonZero, 4, &mut parts));
+        }
+    }
+
+    #[test]
     fn numbers_that_are_none() {
         for number in [f64::NAN, f64::INFINITY] {
             let path = [PathEl::MoveTo(Point::ZERO), PathEl::LineTo(Point::new(5.0, number)), PathEl::LineTo(Point::new(5.0, 5.0))];
             let mut parts = [0; 16];
-            fill(path.into_iter(), FillRule::NonZero, 4, &mut parts);
+            assert!(fill(path.into_iter(), FillRule::NonZero, 4, &mut parts));
             assert_eq!(parts, [0; 16]);
         }
     }

@@ -267,6 +267,26 @@ fn numbers_as_large_as_they_get() {
     }
 }
 
+#[test]
+fn outlines_of_very_many_lines() {
+    // Packed, a file has to say very little for it. What is too much is left out, and
+    // counted; the rest of the page is there.
+    let few = [("0 0 l 500 500 l ", 2_000), ("9 10 -4 10 5 10 c ", 10_000)];
+    let many = [("0 0 l 500 500 l ", 300_000), ("900 1000 -400 1000 500 10 c ", 60_000)];
+    for (outlines, not_shown) in [(few, 0), (many, 1)] {
+        for (lines, count) in outlines {
+            for operator in ["f", "S", "W n 0 0 500 500 re f", "[5 3] 0 d 0.1 w S"] {
+                let content = format!("q 0 0 m {}{operator} Q 1 0 0 rg 0 0 1 1 re f", lines.repeat(count));
+                let (sheet, most) = drawn(Paper::new(500.0, 500.0, "").finish(content), 2.0);
+                let sheet = sheet.unwrap();
+                assert_eq!(sheet.not_shown, not_shown, "{count} times {lines}{operator}");
+                assert_eq!(sheet.pixels[999 * 1000], 0xFFFF0000, "{count} times {lines}{operator}");
+                assert!(most < 300 * MIB, "{count} times {lines}{operator}: {} MiB", most / MIB);
+            }
+        }
+    }
+}
+
 fn content_round(round: usize, put: &mut impl FnMut(usize, &str)) {
     put(0, "q");
     if round.is_multiple_of(3) {

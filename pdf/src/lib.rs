@@ -72,10 +72,10 @@ pub struct Sheet {
     pub height: u32,
     /// Row after row, as `0xFFRRGGBB`.
     pub pixels: Vec<u32>,
-    /// How many things on the page could not be shown: pictures that are damaged or
-    /// need too much memory, and notes without a picture of themselves. All text
-    /// whose font could not be read is one more; it is there, with letters of another
-    /// font.
+    /// How many things on the page could not be shown: pictures that are damaged,
+    /// whatever needs too much memory or time, and notes without a picture of
+    /// themselves. All text whose font could not be read is one more; it is there, with
+    /// letters of another font.
     pub not_shown: u32,
 }
 
@@ -181,6 +181,9 @@ pub fn draw<'a>(
         let [red, green, blue, _] = pixel.to_le_bytes();
         *pixel = u32::from_be_bytes([0xFF, red, green, blue]);
     }
-    let not_shown = pictures.load(Ordering::Relaxed) + u32::from(text.load(Ordering::Relaxed)) + shared.left_out.get();
+    let not_shown = pictures
+        .load(Ordering::Relaxed)
+        .saturating_add(u32::from(text.load(Ordering::Relaxed)))
+        .saturating_add(shared.space.left_out());
     Ok(Sheet { width, height, pixels, not_shown })
 }

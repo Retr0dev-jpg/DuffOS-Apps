@@ -19,26 +19,43 @@ use crate::PageError;
 const LARGE: usize = 1 << 16;
 const RESERVE: u64 = 2 << 20;
 
-/// So many bytes may be in use at a time.
+/// What a page may use.
 #[derive(Clone)]
-pub struct Space(Rc<Cell<usize>>);
+pub struct Space(Rc<Limits>);
+
+struct Limits {
+    /// So many bytes more may be in use.
+    bytes: Cell<usize>,
+    left_out: Cell<u32>,
+}
 
 impl Space {
     pub fn new(bytes: usize) -> Self {
-        Self(Rc::new(Cell::new(bytes)))
+        Self(Rc::new(Limits { bytes: Cell::new(bytes), left_out: Cell::new(0) }))
+    }
+
+    /// Something on the page would need too much, memory or time. The page is better
+    /// without it than not there, but whoever looks at it is to know.
+    pub fn leave_out(&self) {
+        self.0.left_out.set(self.0.left_out.get().saturating_add(1));
+    }
+
+    /// How many things that were.
+    pub fn left_out(&self) -> u32 {
+        self.0.left_out.get()
     }
 
     /// `count` items that are all `value`.
     pub fn block<T: Copy>(&self, count: usize, value: T) -> Result<Block<T>, PageError> {
         let bytes = count.checked_mul(size_of::<T>()).ok_or(PageError::NoMemory)?;
-        let left = self.0.get().checked_sub(bytes).ok_or(PageError::NoMemory)?;
+        let left = self.0.bytes.get().checked_sub(bytes).ok_or(PageError::NoMemory)?;
         let mut items = Vec::new();
         items.try_reserve_exact(count).map_err(|_| PageError::NoMemory)?;
         if bytes >= LARGE {
             room(RESERVE)?;
         }
         items.resize(count, value);
-        self.0.set(left);
+        self.0.bytes.set(left);
         Ok(Block { items, bytes, space: self.clone() })
     }
 }
@@ -73,7 +90,8 @@ impl<T> DerefMut for Block<T> {
 
 impl<T> Drop for Block<T> {
     fn drop(&mut self) {
-        self.space.0.set(self.space.0.get() + self.bytes);
+        let left = &self.space.0.bytes;
+        left.set(left.get() + self.bytes);
     }
 }
 
@@ -103,7 +121,7 @@ mod tests {
         assert_eq!(second[59], 7);
         drop(first);
         assert_eq!(space.block(10, 1_u32).unwrap().take(), [1; 10]);
-        assert_eq!(space.0.get(), 40);
+        assert_eq!(space.0.bytes.get(), 40);
         assert!(matches!(space.block(usize::MAX, 0_u32), Err(PageError::NoMemory)));
     }
 

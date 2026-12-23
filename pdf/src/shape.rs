@@ -20,6 +20,10 @@ const SHORTEST_DASHES: f64 = 0.1;
 /// of 4096 pixels, but a file can ask for them, and each takes memory.
 const MOST_DASHES: f64 = 50_000.0;
 
+/// A line along an outline of more parts than this is too much for a page: it takes about
+/// a kilobyte for each of them.
+const MOST_STROKED: usize = 200_000;
+
 /// A rectangle of whole pixels. It is empty when there is nothing between its
 /// sides.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -226,6 +230,10 @@ impl Cover {
                 None => return Ok(Self::whole(Area::NOTHING)),
             }
         }
+        if path.len() > MOST_STROKED {
+            space.leave_out();
+            return Ok(Self::whole(Area::NOTHING));
+        }
         let line = skia::Stroke {
             width: width as f32,
             miter_limit: line.miter_limit,
@@ -269,8 +277,11 @@ impl Cover {
     ) -> Result<Self, PageError> {
         let to_area = Affine::translate((-f64::from(area.left), -f64::from(area.top)));
         let mut cover = Self::new(area, space)?;
-        fill(elements.map(|element| to_area * element), rule, area.width(), cover.parts_mut());
-        Ok(cover)
+        if fill(elements.map(|element| to_area * element), rule, area.width(), cover.parts_mut()) {
+            return Ok(cover);
+        }
+        space.leave_out();
+        Ok(Self::whole(Area::NOTHING))
     }
 }
 

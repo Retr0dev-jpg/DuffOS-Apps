@@ -45,8 +45,6 @@ pub struct Shared<'s> {
     /// Asked before every step whether to go on.
     stop: &'s dyn Fn() -> bool,
     end: Cell<Option<PageError>>,
-    /// Pictures that were left out because they need too much memory.
-    pub left_out: Cell<u32>,
 }
 
 impl<'s> Shared<'s> {
@@ -58,7 +56,6 @@ impl<'s> Shared<'s> {
             tiles: RefCell::default(),
             stop,
             end: Cell::new(None),
-            left_out: Cell::new(0),
         }
     }
 
@@ -378,7 +375,7 @@ impl<'s> Drawing<'s> {
             Image::Raster(raster) => raster.stream(),
         };
         if room_for(stream).is_err() {
-            self.shared.left_out.set(self.shared.left_out.get() + 1);
+            self.shared.space.leave_out();
             return Ok(());
         }
         // Some kinds can be unpacked in a smaller size, which is faster.
