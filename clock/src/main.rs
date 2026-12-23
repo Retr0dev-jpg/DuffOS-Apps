@@ -23,6 +23,10 @@
 //! Started with the name of a page (`clock.app Timer`), Clock opens on it. That
 //! is what a click on such a notification does.
 //!
+//! What Clock says is in the language of the user, and its package brings those
+//! texts along. The name of a page as an argument is English in every language,
+//! and so are the lines for the tests.
+//!
 //! What Clock keeps is in its own branch of the registry, `apps/clock/`:
 //! `hours` (12 or 24), `seconds` and `dial` (yes or no), and `alarms`, a
 //! list with one alarm in each item. It goes when the program is taken off
@@ -52,7 +56,7 @@ use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Edited, Look, TextField, Touch};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
-use duffos_sdk::lang::{tf, tr};
+use duffos_sdk::lang::{ENGLISH, Locale, Moment, english, locale, t, tf, tr};
 use duffos_sdk::notify::{self, Notification};
 use duffos_sdk::registry::{self, Value};
 use duffos_sdk::time::{self, DateTime};
@@ -72,7 +76,7 @@ duffos_sdk::program! {
     // One Clock at a time, or every alarm would ring twice.
     single: "yes",
     icon: "#2C6CB0 disc 32 32 30; #FFFFFF disc 32 32 24; #1B2733 line 32 32 32 15 4, line 32 32 43 38 4, disc 32 32 4",
-    about: "The time, alarms, a timer, and a stopwatch with laps.",
+    about: t!("The time, alarms, a timer, and a stopwatch with laps."),
 }
 
 /// What the program keeps in its branch of the registry.
@@ -89,7 +93,7 @@ const FAST_MS: u64 = 40;
 const BLINK_MS: u64 = 500;
 const MAX_ALARMS: usize = 6;
 /// What an alarm is called that was given no name.
-const NO_NAME: &str = "Alarm";
+const NO_NAME: &str = t!("Alarm");
 /// The most laps the stopwatch keeps.
 const MAX_LAPS: usize = 999;
 /// The longest name of an alarm, in characters.
@@ -112,49 +116,20 @@ const ALARM_ROW: i32 = 44;
 /// The side of a small square button: a day of the week.
 const CHIP: i32 = 28;
 
-const DAYS: [&str; 7] = [
-    "Sunday",
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-];
-/// The days as an alarm counts them, from Monday.
-const SHORT_DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const LETTERS: [&str; 7] = ["M", "T", "W", "T", "F", "S", "S"];
-const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
-
-/// The day of the week of a date, 0 for Sunday.
-fn day_of_week(year: u16, month: u8, day: u8) -> usize {
-    const OFFSETS: [i32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
-    let month = month.clamp(1, 12);
-    let year = i32::from(year) - i32::from(month < 3);
-    let sum = year + year / 4 - year / 100
-        + year / 400
-        + OFFSETS[usize::from(month) - 1]
-        + i32::from(day);
-    sum.rem_euclid(7) as usize
+/// A date and a time as the languages write them.
+fn moment(now: &DateTime) -> Moment {
+    Moment {
+        year: now.year,
+        month: now.month,
+        day: now.day,
+        hour: now.hour,
+        minute: now.minute,
+    }
 }
 
-/// The day of the week of a date, 0 for Monday, as an alarm counts them.
-fn weekday(now: &DateTime) -> usize {
-    (day_of_week(now.year, now.month, now.day) + 6) % 7
-}
+/// What says a text in a language: [`tr`] for the window, [`english`] for the
+/// lines the tests read.
+type Say = fn(&'static str) -> &'static str;
 
 /// The hour as it is shown: 0 to 23, or 1 to 12.
 fn shown_hour(hour: u8, twelve: bool) -> u8 {
@@ -177,15 +152,13 @@ fn hours_and_minutes(now: &DateTime, twelve: bool) -> String {
 
 /// The line below the time: the day, and before or after noon where the
 /// hours are counted to 12.
-fn date_of(now: &DateTime, twelve: bool) -> String {
-    let month = MONTHS[usize::from(now.month.clamp(1, 12)) - 1];
-    let day = DAYS[day_of_week(now.year, now.month, now.day)];
-    let half = match (twelve, now.hour < 12) {
-        (false, _) => "",
-        (true, true) => "  (before noon)",
-        (true, false) => "  (after noon)",
-    };
-    format!("{day}, {} {month} {}{half}", now.day, now.year)
+fn date_of(now: &DateTime, twelve: bool, tr: Say, locale: &Locale) -> String {
+    let date = locale.date_with_weekday(&moment(now));
+    match (twelve, now.hour < 12) {
+        (false, _) => date,
+        (true, true) => format!("{date}  {}", tr("(before noon)")),
+        (true, false) => format!("{date}  {}", tr("(after noon)")),
+    }
 }
 
 /// The time a timer has left, to the second above: "4:59:59", "04:59".
@@ -219,7 +192,8 @@ fn watch_text(ms: u64) -> String {
     }
 }
 
-/// A length in words, for the line at the bottom: "9 h 12 min", "5 min".
+/// A length in words, for the line at the bottom: "9 h 12 min", "5 min". The
+/// signs of the hour and the minute are the same in all languages.
 fn minutes_words(minutes: i32) -> String {
     if minutes >= 60 {
         format!("{} h {} min", minutes / 60, minutes % 60)
@@ -442,13 +416,6 @@ impl Alarm {
         format!("{:02}:{:02}", self.hour, self.minute)
     }
 
-    fn label(&self) -> &str {
-        if self.name.is_empty() {
-            NO_NAME
-        } else {
-            &self.name
-        }
-    }
 
     /// The alarm as an item of the list in the registry:
     /// `07:00 1111100 5 on Work`.
@@ -529,24 +496,40 @@ impl Alarm {
     }
 }
 
+/// What an alarm is called that has this name, or none.
+fn called(name: &str, tr: Say) -> &str {
+    if name.is_empty() { tr(NO_NAME) } else { name }
+}
+
 /// The days of an alarm in words.
-fn days_words(days: &[bool; 7]) -> String {
+fn days_words(days: &[bool; 7], tr: Say, locale: &Locale) -> String {
     let count = days.iter().filter(|day| **day).count();
     match count {
-        0 => String::from("Once"),
-        7 => String::from("Every day"),
-        5 if !days[5] && !days[6] => String::from("Monday to Friday"),
-        2 if days[5] && days[6] => String::from("Saturday and Sunday"),
+        0 => String::from(tr("Once")),
+        7 => String::from(tr("Every day")),
+        5 if !days[5] && !days[6] => String::from(tr("Monday to Friday")),
+        2 if days[5] && days[6] => String::from(tr("Saturday and Sunday")),
         _ => {
-            let names: Vec<&str> = SHORT_DAYS
-                .iter()
-                .zip(days)
-                .filter(|(_, on)| **on)
-                .map(|(name, _)| *name)
+            let names: Vec<&str> = (0..7)
+                .filter(|day| days[*day])
+                .map(|day| locale.short_day_name(day))
                 .collect();
             names.join(", ")
         }
     }
+}
+
+/// The letter on the button of a day, from Monday: the first of its name.
+fn day_letter(day: usize) -> String {
+    let first = locale().short_day_name(day).chars().next();
+    first.map(|letter| letter.to_uppercase().collect()).unwrap_or_default()
+}
+
+/// The field for the name of an alarm, with this name in it.
+fn name_field(name: &str) -> TextField {
+    let mut field = TextField::new(tr(NO_NAME));
+    field.set_text(name);
+    field
 }
 
 fn read_alarms() -> Vec<Alarm> {
@@ -576,6 +559,7 @@ struct Draft {
 enum Ring {
     Alarm {
         time: String,
+        /// The name the user gave it, or nothing.
         name: String,
         snooze: u8,
     },
@@ -583,9 +567,10 @@ enum Ring {
 }
 
 impl Ring {
+    /// What rings, for the tests.
     fn words(&self) -> String {
         match self {
-            Ring::Alarm { time, name, .. } => format!("alarm {time} {name}"),
+            Ring::Alarm { time, name, .. } => format!("alarm {time} {}", called(name, english)),
             Ring::Timer => String::from("the timer is over"),
         }
     }
@@ -594,10 +579,6 @@ impl Ring {
     /// timer was set to.
     fn told(&self, set: u64) -> (String, String) {
         match self {
-            // An alarm nobody has given a name is called that in the title.
-            Ring::Alarm { time, name, .. } if name == NO_NAME => {
-                (tf!("Alarm {time}", time = time), String::new())
-            }
             Ring::Alarm { time, name, .. } => (tf!("Alarm {time}", time = time), name.clone()),
             Ring::Timer => (
                 String::from(tr("The timer is over")),
@@ -631,21 +612,23 @@ impl Page {
         PAGES.into_iter().find(|page| page.title().eq_ignore_ascii_case(name))
     }
 
+    /// What it is called as an argument, and by the tests. The window shows
+    /// the name in the language of the user.
     fn title(self) -> &'static str {
         match self {
-            Page::Clock => "Clock",
-            Page::Alarms => "Alarms",
-            Page::Timer => "Timer",
-            Page::Stopwatch => "Stopwatch",
+            Page::Clock => t!("Clock"),
+            Page::Alarms => t!("Alarms"),
+            Page::Timer => t!("Timer"),
+            Page::Stopwatch => t!("Stopwatch"),
         }
     }
 
     fn about(self) -> &'static str {
         match self {
-            Page::Clock => "The time of the computer, and the date.",
-            Page::Alarms => "They ring while Clock is open, also when put away.",
-            Page::Timer => "Counts down, and says so when the time is over.",
-            Page::Stopwatch => "Counts up to the hundredth of a second, with laps.",
+            Page::Clock => tr("The time of the computer, and the date."),
+            Page::Alarms => tr("They ring while Clock is open, also when put away."),
+            Page::Timer => tr("Counts down, and says so when the time is over."),
+            Page::Stopwatch => tr("Counts up to the hundredth of a second, with laps."),
         }
     }
 
@@ -698,7 +681,7 @@ enum Ctl {
 
 /// The seconds in an hour, a minute and a second: the units of the timer.
 const UNITS: [u64; 3] = [3600, 60, 1];
-const UNIT_NAMES: [&str; 3] = ["hours", "min", "sec"];
+const UNIT_NAMES: [&str; 3] = [t!("hours"), t!("min"), t!("sec")];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Focus {
@@ -755,8 +738,9 @@ struct App {
     alarms: Vec<Alarm>,
     draft: Option<Draft>,
     name: TextField,
-    /// Why the alarm that is changed cannot be saved.
-    refusal: String,
+    /// Why the alarm that is changed cannot be saved, in English; empty if
+    /// nothing is against it.
+    refusal: &'static str,
     timer: Timer,
     watch: Stopwatch,
     /// What rings, the first one shown.
@@ -780,7 +764,6 @@ impl App {
         let (width, height) = window.size();
         let pictures =
             PAGES.map(|page| Icon::from_description(page.drawing()).unwrap_or(Icon::Program));
-        let name = TextField::new(NO_NAME);
         Self {
             window,
             size: (width as i32, height as i32),
@@ -795,8 +778,8 @@ impl App {
             dial: registry::read_yes_no(DIAL_KEY) == Some(true),
             alarms: read_alarms(),
             draft: None,
-            name,
-            refusal: String::new(),
+            name: name_field(""),
+            refusal: "",
             timer: Timer {
                 set: 5 * 60_000,
                 left: 5 * 60_000,
@@ -836,7 +819,7 @@ impl App {
             let shown = format!(
                 "{} on {}",
                 hours_and_minutes(now, self.twelve),
-                date_of(now, self.twelve)
+                date_of(now, self.twelve, english, &ENGLISH)
             );
             if shown != self.shown {
                 test_line!("clock", "shows {shown}");
@@ -888,7 +871,7 @@ impl App {
     }
 
     fn ring_alarms(&mut self, now: &DateTime) {
-        let day = weekday(now);
+        let day = moment(now).weekday();
         let mut changed = false;
         let mut rung = Vec::new();
         for alarm in &mut self.alarms {
@@ -900,7 +883,7 @@ impl App {
             {
                 rung.push(Ring::Alarm {
                     time: alarm.time(),
-                    name: String::from(alarm.label()),
+                    name: alarm.name.clone(),
                     snooze: alarm.snooze,
                 });
                 if once {
@@ -984,7 +967,7 @@ impl App {
         if page != self.page {
             self.page = page;
             self.draft = None;
-            self.refusal.clear();
+            self.refusal = "";
             self.stale = true;
         }
     }
@@ -993,7 +976,7 @@ impl App {
         let draft = match index.and_then(|index| self.alarms.get(index).map(|alarm| (index, alarm)))
         {
             Some((index, alarm)) => {
-                self.name.set_text(&alarm.name);
+                self.name = name_field(&alarm.name);
                 Draft {
                     index: Some(index),
                     hour: alarm.hour,
@@ -1008,7 +991,7 @@ impl App {
                     let next = (u16::from(now.hour) * 60 + u16::from(now.minute) + 1) % 1440;
                     ((next / 60) as u8, (next % 60) as u8)
                 });
-                self.name.set_text("");
+                self.name = name_field("");
                 Draft {
                     index: None,
                     hour,
@@ -1019,7 +1002,7 @@ impl App {
             }
         };
         self.draft = Some(draft);
-        self.refusal.clear();
+        self.refusal = "";
         self.focus = Focus::On(Ctl::HourUp);
         self.stale = true;
     }
@@ -1036,7 +1019,7 @@ impl App {
                 && alarm.name == name
         });
         if same {
-            self.refusal = String::from("An alarm at that time with that name is there already.");
+            self.refusal = t!("An alarm at that time with that name is there already.");
             self.stale = true;
             return;
         }
@@ -1059,7 +1042,7 @@ impl App {
 
     fn close_draft(&mut self) {
         self.draft = None;
-        self.refusal.clear();
+        self.refusal = "";
         self.focus = Focus::On(Ctl::NewAlarm);
         self.stale = true;
     }
@@ -1306,8 +1289,10 @@ impl App {
 
     fn ring_labels(&self) -> (String, &'static str) {
         match self.rings.first() {
-            Some(Ring::Alarm { snooze, .. }) => (format!("Snooze {snooze} min"), "Dismiss"),
-            _ => (String::from("Again"), "OK"),
+            Some(Ring::Alarm { snooze, .. }) => {
+                (tf!("Snooze {minutes} min", minutes = snooze), tr("Dismiss"))
+            }
+            _ => (String::from(tr("Again")), tr("OK")),
         }
     }
 
@@ -1331,11 +1316,11 @@ impl App {
 
     /// The labels beside the switches of the page Clock.
     fn clock_switches(&self) -> Vec<(Ctl, &'static str)> {
-        let mut switches = Vec::from([(Ctl::Hours24, "24 hours")]);
+        let mut switches = Vec::from([(Ctl::Hours24, tr("24 hours"))]);
         if SECONDS {
-            switches.push((Ctl::Seconds, "Seconds"));
+            switches.push((Ctl::Seconds, tr("Seconds")));
         }
-        switches.push((Ctl::Dial, "Dial"));
+        switches.push((Ctl::Dial, tr("Dial")));
         switches
     }
 
@@ -1406,10 +1391,11 @@ impl App {
                         ));
                     }
                     if draft.index.is_some() {
-                        controls.push((Ctl::Delete, self.left_button("Delete", content.x)));
+                        controls.push((Ctl::Delete, self.left_button(tr("Delete"), content.x)));
                     }
-                    controls.push((Ctl::Cancel, self.right_button(&["Save", "Cancel"], 1)));
-                    controls.push((Ctl::Save, self.right_button(&["Save", "Cancel"], 0)));
+                    let labels = [tr("Save"), tr("Cancel")];
+                    controls.push((Ctl::Cancel, self.right_button(&labels, 1)));
+                    controls.push((Ctl::Save, self.right_button(&labels, 0)));
                 }
                 None => {
                     for index in 0..self.alarms.len() {
@@ -1431,7 +1417,7 @@ impl App {
                             ),
                         ));
                     }
-                    controls.push((Ctl::NewAlarm, self.right_button(&["New alarm"], 0)));
+                    controls.push((Ctl::NewAlarm, self.right_button(&[tr("New alarm")], 0)));
                 }
             },
             Page::Timer => {
@@ -1454,9 +1440,9 @@ impl App {
                         controls.push((Ctl::Preset(minutes), rect));
                     }
                 }
-                controls.push((Ctl::TimerReset, self.left_button("Reset", content.x)));
+                let reset = self.left_button(tr("Reset"), content.x);
+                controls.push((Ctl::TimerReset, reset));
                 if self.timer.end.is_some() {
-                    let reset = self.left_button("Reset", content.x);
                     controls.push((
                         Ctl::TimerMore,
                         self.left_button("+1 min", reset.right() + 8),
@@ -1475,25 +1461,25 @@ impl App {
 
     fn timer_go_label(&self) -> &'static str {
         match (self.timer.end, self.timer_setting()) {
-            (Some(_), _) => "Pause",
-            (None, true) => "Start",
-            (None, false) => "Resume",
+            (Some(_), _) => tr("Pause"),
+            (None, true) => tr("Start"),
+            (None, false) => tr("Resume"),
         }
     }
 
     fn lap_label(&self) -> &'static str {
         if self.watch.since.is_some() || self.watch.total == 0 {
-            "Lap"
+            tr("Lap")
         } else {
-            "Reset"
+            tr("Reset")
         }
     }
 
     fn watch_go_label(&self) -> &'static str {
         match (self.watch.since, self.watch.total) {
-            (Some(_), _) => "Stop",
-            (None, 0) => "Start",
-            (None, _) => "Go on",
+            (Some(_), _) => tr("Stop"),
+            (None, 0) => tr("Start"),
+            (None, _) => tr("Go on"),
         }
     }
 
@@ -1610,7 +1596,7 @@ impl App {
                 Ctl::Name => self.name.paint(painter),
                 Ctl::Day(day) => {
                     let on = self.draft.as_ref().is_some_and(|draft| draft.days[day]);
-                    self.paint_chip(painter, rect, LETTERS[day], on, ctl);
+                    self.paint_chip(painter, rect, &day_letter(day), on, ctl);
                 }
                 Ctl::Snooze(minutes) => {
                     let on = self
@@ -1625,11 +1611,11 @@ impl App {
                 }
                 _ => {
                     let (label, look) = match ctl {
-                        Ctl::NewAlarm => (String::from("New alarm"), Look::Primary),
-                        Ctl::Delete => (String::from("Delete"), Look::Plain),
-                        Ctl::Cancel => (String::from("Cancel"), Look::Plain),
-                        Ctl::Save => (String::from("Save"), Look::Primary),
-                        Ctl::TimerReset => (String::from("Reset"), Look::Plain),
+                        Ctl::NewAlarm => (String::from(tr("New alarm")), Look::Primary),
+                        Ctl::Delete => (String::from(tr("Delete")), Look::Plain),
+                        Ctl::Cancel => (String::from(tr("Cancel")), Look::Plain),
+                        Ctl::Save => (String::from(tr("Save")), Look::Primary),
+                        Ctl::TimerReset => (String::from(tr("Reset")), Look::Plain),
                         Ctl::TimerMore => (String::from("+1 min"), Look::Plain),
                         Ctl::TimerGo => (String::from(self.timer_go_label()), Look::Primary),
                         Ctl::Lap => (String::from(self.lap_label()), Look::Plain),
@@ -1670,11 +1656,11 @@ impl App {
         );
         let x = row.x + 10 + digits_width("00:00", 26) + 20;
         let room = row.right() - widgets::SWITCH_SIZE.0 - 20 - x;
-        painter.text_fitted(x, row.y + 4, alarm.label(), room, main, Weight::Regular);
+        painter.text_fitted(x, row.y + 4, called(&alarm.name, tr), room, main, Weight::Regular);
         painter.text_fitted(
             x,
             row.y + 21,
-            &days_words(&alarm.days),
+            &days_words(&alarm.days, tr, locale()),
             room,
             faint,
             Weight::Regular,
@@ -1705,12 +1691,12 @@ impl App {
             painter.text(
                 area.x,
                 area.y + 120,
-                "The clock of the computer cannot be read.",
+                tr("The clock of the computer cannot be read."),
                 theme::TEXT_MUTED,
             );
             return;
         };
-        let date = date_of(&now, self.twelve);
+        let date = date_of(&now, self.twelve, tr, locale());
         let date_y = area.bottom() - font::CELL_H as i32;
         painter.text(
             area.x + (area.w - font::text_width(&date)) / 2,
@@ -1793,7 +1779,7 @@ impl App {
                 painter.text(
                     content.x,
                     content.y + 4,
-                    "No alarm yet. \"New alarm\" makes one.",
+                    tr("No alarm yet. \"New alarm\" makes one."),
                     theme::TEXT_MUTED,
                 );
             }
@@ -1801,7 +1787,7 @@ impl App {
                 painter.text(
                     content.x,
                     text_y(Rect::new(0, self.bottom(), 0, theme::CONTROL_HEIGHT)),
-                    "Six alarms at most.",
+                    tr("Six alarms at most."),
                     theme::TEXT_MUTED,
                 );
             }
@@ -1828,13 +1814,13 @@ impl App {
             height,
             theme::TEXT,
         );
-        painter.text(rest, content.y, "Name", theme::TEXT_MUTED);
-        painter.text(rest, content.y + 54, "Repeat on", theme::TEXT_MUTED);
-        painter.text(rest, content.y + 108, "Snooze for", theme::TEXT_MUTED);
+        painter.text(rest, content.y, tr("Name"), theme::TEXT_MUTED);
+        painter.text(rest, content.y + 54, tr("Repeat on"), theme::TEXT_MUTED);
+        painter.text(rest, content.y + 108, tr("Snooze for"), theme::TEXT_MUTED);
         painter.text(
             rest,
             content.y + 160,
-            &days_words(&draft.days),
+            &days_words(&draft.days, tr, locale()),
             theme::TEXT_MUTED,
         );
         if !self.refusal.is_empty() {
@@ -1842,7 +1828,7 @@ impl App {
             painter.text_fitted(
                 content.x,
                 y,
-                &self.refusal,
+                tr(self.refusal),
                 content.w,
                 theme::DANGER,
                 Weight::Regular,
@@ -1887,16 +1873,13 @@ impl App {
                         + u32::from(now.minute) * 60
                         + u32::from(now.second)
                         + left;
-                    format!(
-                        "ends at {:02}:{:02}",
-                        seconds / 3600 % 24,
-                        seconds / 60 % 60
-                    )
+                    let time = format!("{:02}:{:02}", seconds / 3600 % 24, seconds / 60 % 60);
+                    tf!("ends at {time}", time = time)
                 });
-                ends.unwrap_or_else(|| String::from("runs"))
+                ends.unwrap_or_else(|| String::from(tr("runs|timer")))
             }
-            None if self.timer_setting() => String::from("set"),
-            None => String::from("paused"),
+            None if self.timer_setting() => String::from(tr("set|timer")),
+            None => String::from(tr("paused|timer")),
         };
         painter.text(
             centre.0 - font::text_width(&words) / 2,
@@ -1919,7 +1902,7 @@ impl App {
                     28,
                     theme::TEXT,
                 );
-                let name = UNIT_NAMES[unit];
+                let name = tr(UNIT_NAMES[unit]);
                 painter.text(
                     column + (52 - font::text_width(name)) / 2,
                     content.y + 98,
@@ -1927,10 +1910,12 @@ impl App {
                     theme::TEXT_MUTED,
                 );
             }
-            painter.text(x, content.y + 122, "Quick", theme::TEXT_MUTED);
+            painter.text(x, content.y + 122, tr("Quick"), theme::TEXT_MUTED);
         } else {
             let room = ((content.right() - x) / font::CELL_W as i32).max(8) as usize;
-            let words = "A timer goes on while you work in other windows. When it is over, the window comes to the front and says so.";
+            let words = tr(
+                "A timer goes on while you work in other windows. When it is over, the window comes to the front and says so.",
+            );
             for (line, text) in widgets::wrap(words, room).iter().enumerate() {
                 painter.text(x, content.y + 8 + line as i32 * 18, text, theme::TEXT_MUTED);
             }
@@ -1977,8 +1962,14 @@ impl App {
         paint_digits(painter, &text, x, content.y + 4, height, theme::TEXT);
         let laps = &self.watch.laps;
         let line = match laps.last() {
-            Some(last) => format!("Lap {}: {}", laps.len() + 1, watch_text(elapsed - last)),
-            None => String::from("Lap splits the time: each lap keeps its own and the total."),
+            Some(last) => tf!(
+                "Lap {number}: {time}",
+                number = laps.len() + 1,
+                time = watch_text(elapsed - last)
+            ),
+            None => String::from(tr(
+                "Lap splits the time: each lap keeps its own and the total.",
+            )),
         };
         painter.text_fitted(
             x,
@@ -1994,11 +1985,12 @@ impl App {
         // The number of a lap has three digits at most (MAX_LAPS).
         let lap_x = x + 28;
         painter.text(x, table_y + 6, "#", theme::TEXT_MUTED);
-        painter.text(lap_x, table_y + 6, "Lap", theme::TEXT_MUTED);
+        painter.text(lap_x, table_y + 6, tr("Lap"), theme::TEXT_MUTED);
+        let total = tr("Total");
         painter.text(
-            total_right - font::text_width("Total"),
+            total_right - font::text_width(total),
             table_y + 6,
-            "Total",
+            total,
             theme::TEXT_MUTED,
         );
         let times: Vec<u64> = laps
@@ -2014,8 +2006,8 @@ impl App {
             let lap = times[index];
             let (mark, color) = match (times.len() > 2, Some(lap) == fastest, Some(lap) == slowest)
             {
-                (true, true, _) => ("fastest", theme::GOOD),
-                (true, _, true) => ("slowest", theme::DANGER),
+                (true, true, _) => (tr("fastest"), theme::GOOD),
+                (true, _, true) => (tr("slowest"), theme::DANGER),
                 _ => ("", theme::TEXT),
             };
             painter.text(x, y, &format!("{}", index + 1), theme::TEXT);
@@ -2055,13 +2047,13 @@ impl App {
             theme::ACCENT_MARK,
         );
         let (big, words) = match ring {
-            Ring::Alarm { time, name, .. } => (time.clone(), name.clone()),
-            Ring::Timer => (String::from("00:00"), String::from("The timer is over.")),
+            Ring::Alarm { time, name, .. } => (time.as_str(), called(name, tr)),
+            Ring::Timer => ("00:00", tr("The timer is over.")),
         };
         paint_digits(
             painter,
-            &big,
-            panel.x + (panel.w - digits_width(&big, 44)) / 2,
+            big,
+            panel.x + (panel.w - digits_width(big, 44)) / 2,
             panel.y + 46,
             44,
             theme::TEXT,
@@ -2079,26 +2071,29 @@ impl App {
     fn status_words(&self) -> String {
         let next = time::now().and_then(|now| {
             let minute = i32::from(now.hour) * 60 + i32::from(now.minute);
-            let day = weekday(&now);
+            let day = moment(&now).weekday();
             self.alarms
                 .iter()
                 .filter_map(|alarm| alarm.minutes_until(day, minute).map(|wait| (wait, alarm)))
                 .min_by_key(|(wait, _)| *wait)
                 .map(|(wait, alarm)| {
-                    let on = SHORT_DAYS[(day + ((minute + wait) / 1440) as usize) % 7];
-                    format!(
-                        "Next alarm: {on} {}, in {}",
-                        alarm.time(),
-                        minutes_words(wait)
+                    let on = (day + ((minute + wait) / 1440) as usize) % 7;
+                    tf!(
+                        "Next alarm: {day} {time}, in {wait}",
+                        day = locale().short_day_name(on),
+                        time = alarm.time(),
+                        wait = minutes_words(wait)
                     )
                 })
         });
-        let mut words = next.unwrap_or_else(|| String::from("No alarm is on"));
+        let mut words = next.unwrap_or_else(|| String::from(tr("No alarm is on")));
         if self.timer.end.is_some() {
-            words.push_str(&format!("   Timer: {}", timer_text(self.timer.left)));
+            words.push_str("   ");
+            words.push_str(&tf!("Timer: {time}", time = timer_text(self.timer.left)));
         }
         if self.watch.since.is_some() {
-            words.push_str("   The stopwatch runs");
+            words.push_str("   ");
+            words.push_str(tr("The stopwatch runs"));
         }
         words
     }
@@ -2131,14 +2126,14 @@ impl App {
             painter.text(
                 row.x + 10 + side + 10,
                 text_y(row),
-                page.title(),
+                tr(page.title()),
                 theme::TEXT,
             );
         }
         painter.text_fitted(
             8,
             height - STATUS - 26,
-            "Ctrl+1 to Ctrl+4",
+            tr("Ctrl+1 to Ctrl+4"),
             SIDEBAR - 16,
             theme::TEXT_MUTED,
             Weight::Regular,
@@ -2148,12 +2143,12 @@ impl App {
         let title = match (&self.draft, self.page) {
             (Some(draft), Page::Alarms) => {
                 if draft.index.is_some() {
-                    "Change alarm"
+                    tr("Change alarm")
                 } else {
-                    "New alarm"
+                    tr("New alarm")
                 }
             }
-            _ => self.page.title(),
+            _ => tr(self.page.title()),
         };
         painter.bold(left, 22, title, theme::TEXT);
         painter.text_fitted(
@@ -2222,7 +2217,7 @@ impl App {
                         draft.hour,
                         draft.minute,
                         self.name.text(),
-                        days_words(&draft.days),
+                        days_words(&draft.days, english, &ENGLISH),
                         draft.snooze
                     )
                 }
@@ -2235,8 +2230,8 @@ impl App {
                             format!(
                                 "{} {} ({}, {})",
                                 alarm.time(),
-                                alarm.label(),
-                                days_words(&alarm.days),
+                                called(&alarm.name, english),
+                                days_words(&alarm.days, english, &ENGLISH),
                                 if alarm.on { "on" } else { "off" }
                             )
                         })
@@ -2357,7 +2352,7 @@ impl App {
                 Key::Enter => self.save_draft(),
                 _ => {
                     if self.name.key(&key) == Edited::Text {
-                        self.refusal.clear();
+                        self.refusal = "";
                     }
                 }
             },
@@ -2455,7 +2450,14 @@ impl App {
             WindowEvent::Close | WindowEvent::CloseRequest => return Flow::End,
             WindowEvent::Resized => {
                 let (width, height) = self.window.size();
-                self.size = (width as i32, height as i32);
+                let size = (width as i32, height as i32);
+                if size == self.size {
+                    // Things are to look otherwise, or to say something in
+                    // another language: what the field says while it is empty
+                    // was given to it when it was made.
+                    self.name = name_field(&self.name.text());
+                }
+                self.size = size;
                 self.stale = true;
             }
             WindowEvent::Focus(focused) => {
@@ -2505,7 +2507,13 @@ impl App {
 /// Where the program begins.
 fn main() -> i32 {
     let Some(window) = Window::open() else {
-        println!("Clock {VERSION} shows the time in a window, and the system has given it none.");
+        println!(
+            "{}",
+            tf!(
+                "Clock {version} shows the time in a window, and the system has given it none.",
+                version = VERSION
+            )
+        );
         return 1;
     };
     let mut app = App::new(window);

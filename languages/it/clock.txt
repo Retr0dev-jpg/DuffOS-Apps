@@ -1,6 +1,99 @@
-# Italian: Clock. Its window is still in English; these are the texts of its
-# notifications.
+# Italian: Clock. It is installed from a package, and this file is in it.
+
+"The time, alarms, a timer, and a stopwatch with laps." = "L'ora, le sveglie, un timer e un cronometro con i giri."
+
+# --- The pages --------------------------------------------------------------------
+# The name of a page, and below it a line of 53 characters at most. The name of
+# the first page is that of the program.
+
+"The time of the computer, and the date." = "L'ora del computer e la data."
+"Alarms" = "Sveglie"
+"They ring while Clock is open, also when put away." = "Suonano se Orologio è aperto, anche ridotto a icona."
+"Timer" = "Timer"
+"Counts down, and says so when the time is over." = "Conta alla rovescia e avvisa quando il tempo scade."
+"Stopwatch" = "Cronometro"
+"Counts up to the hundredth of a second, with laps." = "Conta fino al centesimo di secondo, con i giri."
+# Below the list of the pages: 16 characters at most.
+"Ctrl+1 to Ctrl+4" = "Ctrl+1 - Ctrl+4"
+
+# --- The time ---------------------------------------------------------------------
+
+"24 hours" = "24 ore"
+"Seconds" = "Secondi"
+# The time with hands instead of digits.
+"Dial" = "Quadrante"
+# Behind the date, where the hours are counted to 12.
+"(before noon)" = "(prima di mezzogiorno)"
+"(after noon)" = "(dopo mezzogiorno)"
+"The clock of the computer cannot be read." = "L'orologio del computer non si può leggere."
+
+# --- Alarms -----------------------------------------------------------------------
+
+# What an alarm is called that has no name.
+"Alarm" = "Sveglia"
+"New alarm" = "Nuova sveglia"
+"Change alarm" = "Modifica sveglia"
+"No alarm yet. \"New alarm\" makes one." = "Nessuna sveglia. \"Nuova sveglia\" ne crea una."
+"Six alarms at most." = "Al massimo sei sveglie."
+"Repeat on" = "Ripeti"
+"Once" = "Una volta"
+"Every day" = "Ogni giorno"
+"Monday to Friday" = "Da lunedì a venerdì"
+"Saturday and Sunday" = "Sabato e domenica"
+"Snooze for" = "Rinvia di"
+"An alarm at that time with that name is there already." = "C'è già una sveglia a quell'ora con questo nome."
+
+# --- Something rings --------------------------------------------------------------
+# The panel in the window, and the notification.
 
 "Alarm {time}" = "Sveglia {time}"
+"Snooze {minutes} min" = "Rinvia di {minutes} min"
+"Dismiss" = "Ferma"
 "The timer is over" = "Il timer è scaduto"
+"The timer is over." = "Il timer è scaduto."
 "It was set to {time}." = "Era impostato su {time}."
+# The timer runs once more.
+"Again" = "Ripeti"
+
+# --- The timer --------------------------------------------------------------------
+
+# Below the digits, each 6 characters at most.
+"hours" = "ore"
+"min" = "min"
+"sec" = "sec"
+# Above the buttons with lengths to choose from.
+"Quick" = "Impostazione rapida"
+"Start" = "Avvia"
+"Pause" = "Pausa"
+"Resume" = "Riprendi"
+"Reset" = "Azzera"
+# Inside its ring: 15 characters at most.
+"set|timer" = "impostato"
+"runs|timer" = "in corso"
+"paused|timer" = "in pausa"
+"ends at {time}" = "fine alle {time}"
+"A timer goes on while you work in other windows. When it is over, the window comes to the front and says so." = "Un timer continua mentre lavori in altre finestre. Quando scade, la finestra viene in primo piano e te lo dice."
+
+# --- The stopwatch ----------------------------------------------------------------
+
+"Stop" = "Ferma"
+"Go on" = "Riprendi"
+# The button, and the head of the column with the times of the laps.
+"Lap" = "Giro"
+"Lap {number}: {time}" = "Giro {number}: {time}"
+# 29 characters at most.
+"Lap splits the time: each lap keeps its own and the total." = "Giro divide il tempo in giri."
+"Total" = "Totale"
+# Behind the time of a lap: 8 characters at most.
+"fastest" = "migliore"
+"slowest" = "peggiore"
+
+# --- The line at the bottom -------------------------------------------------------
+# All three can stand there at once, in 75 characters.
+
+"Next alarm: {day} {time}, in {wait}" = "Sveglia: {day} {time}, tra {wait}"
+"No alarm is on" = "Nessuna sveglia attiva"
+"Timer: {time}" = "Timer: {time}"
+"The stopwatch runs" = "Cronometro attivo"
+
+"Clock {version} shows the time in a window, and the system has given it none." = "Orologio {version} mostra l'ora in una finestra, e il sistema non gliene ha data nessuna."
