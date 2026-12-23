@@ -48,15 +48,15 @@ const CLOCK: i32 = FIELD_ROW + 16 + 14;
 const HEADING: i32 = 22;
 const REMARK: i32 = 8 + 16;
 /// Width of a field for two digits and of the one for the year.
-const TWO_DIGITS: i32 = 34;
-const YEAR: i32 = 50;
+const TWO_DIGITS: i32 = 40;
+const YEAR: i32 = 56;
 /// Room for the sign between two fields, and between the date and the time.
-const SIGN: i32 = 10;
-const BETWEEN: i32 = 12;
+const SIGN: i32 = 8;
+const BETWEEN: i32 = 10;
 /// The button that sets the clock.
-const SET: &str = t!("Set|a value");
+const SET: &str = t!("Set|value");
 /// What the first row of the zones is called.
-const AUTOMATIC: &str = t!("Automatic|time zone");
+const AUTOMATIC: &str = t!("Automatic|zone");
 /// The years the clock can be set to.
 const YEARS: (u16, u16) = (2000, 2099);
 
@@ -193,12 +193,16 @@ impl DateAndTime {
     }
 
     /// Tells the fields which of them has the keyboard. All that is in one the
-    /// keyboard comes to is selected, so that typing replaces it.
+    /// keyboard comes to is selected, so that typing replaces it, and nothing is
+    /// in one that it leaves.
     fn set_focus(&mut self, focus: Option<Part>, select: bool) {
         for (part, field) in FIELDS.into_iter().zip(&mut self.fields) {
             let focused = focus == Some(part);
             if focused && select && !field.is_focused() {
                 field.select_all();
+            } else if !focused && field.is_focused() {
+                let text = field.text();
+                field.set_text(&text);
             }
             field.set_focused(focused);
         }
@@ -561,9 +565,10 @@ impl page::Page for DateAndTime {
             }
             _ => {
                 place.focus_on(part);
-                self.set_focus(Some(part), false);
-                if let Some(field) = self.field_mut(part) {
-                    field.press(press.x, press.clicks, press.shift);
+                // The first click selects the number, for typing another one.
+                match self.field_mut(part) {
+                    Some(field) if field.is_focused() => field.press(press.x, press.clicks, press.shift),
+                    _ => self.set_focus(Some(part), true),
                 }
             }
         }

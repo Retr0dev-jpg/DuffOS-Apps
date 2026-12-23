@@ -59,7 +59,7 @@ const FACT_ROW: i32 = 19;
 /// What stands on the buttons.
 const RENEW: &str = t!("Renew");
 const APPLY: &str = t!("Apply");
-const SET: &str = t!("Set|a value");
+const SET: &str = t!("Set|value");
 /// How many such lines the group "Connection" has.
 const FACTS: i32 = 3;
 /// Where a value begins, from the left edge of the page. The text of a
@@ -135,7 +135,7 @@ fn state_words(status: &Status) -> &'static str {
 /// laptop without a socket for a cable is told why: it does have an adapter.
 /// In English.
 fn no_adapter(status: &Status) -> &'static str {
-    if status.wifi_unused { t!("none: DuffOS has no driver for Wi-Fi") } else { t!("none|adapter, mask") }
+    if status.wifi_unused { t!("none: DuffOS has no driver for Wi-Fi") } else { t!("none|adapter") }
 }
 
 /// Paints `words` in the middle of `row`, in one line or, if they need
@@ -244,16 +244,16 @@ pub fn time_words_of(stored: &Network, status: &Status) -> String {
             let zone = Zone(zone_minutes);
             let ago = if seconds_ago >= 120 { seconds_ago / 60 * 60 } else { 0 };
             if ago == 0 {
-                tf!("Set from {server} just now, zone {zone}.", server = server, zone = zone)
+                tf!("From {server} just now, zone {zone}.", server = server, zone = zone)
             } else {
                 let ago = words::span_shown(ago);
-                tf!("Set from {server} {ago} ago, zone {zone}.", server = server, ago = ago, zone = zone)
+                tf!("From {server} {ago} ago, zone {zone}.", server = server, ago = ago, zone = zone)
             }
         }
         Clock::Waiting if status.state == State::Connected => {
-            String::from(tr("No time server has answered yet; the clock of the computer is used."))
+            String::from(tr("No time server has answered yet."))
         }
-        _ => String::from(tr("Once the computer has an address; until then, the clock of the computer.")),
+        _ => String::from(tr("As soon as the computer has an address.")),
     }
 }
 
@@ -368,7 +368,7 @@ impl NetworkPage {
             },
             mac: if has_adapter { status.mac.to_string() } else { none() },
             address: text(status.address),
-            mask: if status.address.is_some() { status.mask().to_string() } else { String::from(tr("none|adapter, mask")) },
+            mask: if status.address.is_some() { status.mask().to_string() } else { String::from(tr("none|adapter")) },
             gateway: text(status.gateway),
             dns: if servers.is_empty() { none() } else { servers },
             lease,
@@ -894,7 +894,7 @@ impl Page for NetworkPage {
             touch(Control::Automatic),
         );
         let values = [
-            (Control::Address, tr("Address"), 0, &shown.address),
+            (Control::Address, tr("Address|field"), 0, &shown.address),
             (Control::Mask, tr("Mask"), COLUMNS.1, &shown.mask),
             (Control::Gateway, tr("Gateway"), 0, &shown.gateway),
             (Control::Dns, tr("DNS"), COLUMNS.1, &shown.dns),

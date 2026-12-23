@@ -78,7 +78,7 @@ impl About {
         };
         let screen = match (info.screen, info.native_screen) {
             (Some(size), Some(native)) if native != size => {
-                tf!("{size} (the screen's own size is {native})", size = size, native = native)
+                tf!("{size} (its own size is {native})", size = size, native = native)
             }
             (Some(size), _) => format!("{size}"),
             (None, _) => String::from(tr("none")),

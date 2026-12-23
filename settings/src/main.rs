@@ -53,7 +53,7 @@ duffos_sdk::program! {
     name: "Settings",
     version: env!("CARGO_PKG_VERSION"),
     window: "640x440",
-    window_min: "540x340",
+    window_min: "560x340",
     icon: "gear",
     // One window at most: asking for it again brings that one to the front.
     single: "yes",

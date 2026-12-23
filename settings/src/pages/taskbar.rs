@@ -29,7 +29,7 @@ const SWITCHES: [Switch; 2] = [
     Switch {
         name: "ShowDate",
         label: t!("Date beside the clock"),
-        hint: t!("Without it the taskbar shows the time alone."),
+        hint: t!("Without it the bar shows the time alone."),
         is_on: |settings| settings.show_date,
         set: |settings, on| settings.show_date = on,
     },
