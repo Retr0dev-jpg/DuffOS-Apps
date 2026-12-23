@@ -382,6 +382,47 @@ pub fn straight_rect(path: &BezPath, place: Affine) -> Option<Rect> {
     (upright || flat).then(|| Rect::from_points(a, c))
 }
 
+/// If the outline is one line straight across or down the page, without dashes and
+/// round ends: the rectangle it is.
+pub fn straight_line(path: &BezPath, place: Affine, line: &StrokeProps) -> Option<Rect> {
+    let [PathEl::MoveTo(from), PathEl::LineTo(to)] = path.elements() else { return None };
+    if !line.dash_array.is_empty() || line.line_cap == Cap::Round || from == to {
+        return None;
+    }
+    let half = f64::from(line.line_width).abs() / 2.0;
+    let beyond = if line.line_cap == Cap::Square { half } else { 0.0 };
+    let between = Rect::from_points(*from, *to);
+    let rect = if from.y == to.y {
+        between.inflate(beyond, half)
+    } else if from.x == to.x {
+        between.inflate(half, beyond)
+    } else {
+        return None;
+    };
+    // A line of no width is a line as well, but an outline would not be a rectangle.
+    let corners = [(rect.x0, rect.y0), (rect.x1, rect.y1)].map(|corner| place * Point::from(corner));
+    let [a, b, c, d, _, _] = place.as_coeffs();
+    let straight = (b == 0.0 && c == 0.0) || (a == 0.0 && d == 0.0);
+    straight.then(|| Rect::from_points(corners[0], corners[1]))
+}
+
+/// A long rectangle that is thinner than a pixel is a line to whoever sees it: a row
+/// of a table, or what stands under a word. It has the pixels its middle is in, all of
+/// them. Otherwise some lines of a table would be pale and others broad.
+pub fn as_line(rect: Rect) -> Rect {
+    let whole = |from: f64, to: f64| {
+        let first = Float::floor((from + to) / 2.0);
+        (first, first + 1.0)
+    };
+    let (mut x, mut y) = ((rect.x0, rect.x1), (rect.y0, rect.y1));
+    if rect.height() < 1.0 && rect.width() >= 1.0 {
+        y = whole(y.0, y.1);
+    } else if rect.width() < 1.0 && rect.height() >= 1.0 {
+        x = whole(x.0, x.1);
+    }
+    Rect::new(x.0, y.0, x.1, y.1)
+}
+
 /// The numbers of a place as `tiny-skia` wants them.
 pub fn transform(place: Affine) -> skia::Transform {
     let [a, b, c, d, e, f] = place.as_coeffs().map(|number| number as f32);
@@ -396,11 +437,16 @@ fn outline(path: &BezPath, place: Affine) -> Option<skia::Path> {
         let point = place * point;
         (point.x as f32, point.y as f32)
     };
+    // A point that is closed at once is a dot when the ends of the line are round,
+    // which `tiny-skia` only knows of a line that ends where it begins.
+    let mut only_a_point = None;
     for element in path.elements() {
+        let point = only_a_point.take();
         match *element {
             PathEl::MoveTo(end) => {
                 let (x, y) = at(end);
                 to.move_to(x, y);
+                only_a_point = Some((x, y));
             }
             PathEl::LineTo(end) => {
                 let (x, y) = at(end);
@@ -414,7 +460,10 @@ fn outline(path: &BezPath, place: Affine) -> Option<skia::Path> {
                 let ((x1, y1), (x2, y2), (x, y)) = (at(by), at(and), at(end));
                 to.cubic_to(x1, y1, x2, y2, x, y);
             }
-            PathEl::ClosePath => to.close(),
+            PathEl::ClosePath => match point {
+                Some((x, y)) => to.line_to(x, y),
+                None => to.close(),
+            },
         }
     }
     to.finish()

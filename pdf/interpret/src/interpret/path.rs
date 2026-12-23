@@ -41,7 +41,8 @@ pub(crate) fn end_path<'a>(context: &mut Context<'a>, device: &mut impl Device<'
 
 pub(crate) fn close_path(context: &mut Context<'_>) {
     // Avoids artifacts (issue 157), though it causes odd lines in pdftc_900k_0907.
-    if context.path().elements().last() != Some(&PathEl::ClosePath) && !context.path().is_empty() {
+    // A path of one point is closed as well: with round caps it is a dot.
+    if !matches!(context.path().elements().last(), None | Some(PathEl::ClosePath)) {
         context.path_mut().close_path();
 
         *(context.last_point_mut()) = *context.sub_path_start();

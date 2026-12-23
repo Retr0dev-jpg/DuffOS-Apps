@@ -9,9 +9,9 @@ use hayro_interpret::BlendMode;
 use hayro_interpret::kurbo::Affine;
 use tiny_skia as skia;
 
-use crate::PageError;
 use crate::memory::{Block, Space};
 use crate::shape::{Area, Cover, multiply, transform};
+use crate::{PageError, blend};
 
 /// At most so many pixels are blended at a time in one of the ways other than the
 /// usual one, since that takes a copy of them.
@@ -124,8 +124,9 @@ pub fn lay<'a>(
     }
     let mut parts = space.block(width, 0_u8)?;
     // In the usual way a row goes straight onto the layer. In the others some rows are
-    // made ready, and `tiny-skia` lays them on it.
+    // made ready, and `tiny-skia` lays them on it, or `blend.rs` does.
     let usual = way.blend == BlendMode::Normal;
+    let own = blend::of(way.blend);
     let at_a_time = if usual { 1 } else { (BLENDED / width).clamp(1, area.height()) };
     let mut ready = space.block(if usual { 0 } else { at_a_time * width }, CLEAR)?;
 
@@ -169,14 +170,21 @@ pub fn lay<'a>(
                 }
             }
         }
-        if !usual {
+        if let Some(blend) = own {
+            for y in first..end {
+                let from = (area.left - layer.area.left) as usize;
+                let ready = &ready[(y - first) as usize * width..][..width];
+                let row = &mut layer.row_mut(y)[from..][..width];
+                row.iter_mut().zip(ready).for_each(|(below, above)| blend::lay(*above, below, blend));
+            }
+        } else if !usual {
             let height = (end - first) as usize;
             let (left, top) = (area.left - layer.area.left, first - layer.area.top);
             let (whole_width, whole_height) = (layer.area.width() as u32, layer.area.height() as u32);
             let from = skia::PixmapRef::from_bytes(cast_slice(&ready[..height * width]), width as u32, height as u32);
             let to = skia::PixmapMut::from_bytes(cast_slice_mut(&mut layer.pixels), whole_width, whole_height);
             if let (Some(from), Some(mut to)) = (from, to) {
-                let paint = skia::PixmapPaint { blend_mode: blend(way.blend), ..Default::default() };
+                let paint = skia::PixmapPaint { blend_mode: of_skia(way.blend), ..Default::default() };
                 to.draw_pixmap(left, top, from, &paint, skia::Transform::identity(), None);
             }
             for y in first..end {
@@ -254,7 +262,7 @@ pub fn pixel([red, green, blue, alpha]: [f32; 4]) -> u32 {
     u32::from_le_bytes([red, green, blue, (alpha * 255.0 + 0.5) as u8])
 }
 
-fn blend(mode: BlendMode) -> skia::BlendMode {
+fn of_skia(mode: BlendMode) -> skia::BlendMode {
     match mode {
         BlendMode::Normal => skia::BlendMode::SourceOver,
         BlendMode::Multiply => skia::BlendMode::Multiply,

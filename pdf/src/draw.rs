@@ -21,7 +21,7 @@ use crate::letters::Letters;
 use crate::memory::Space;
 use crate::paint;
 use crate::picture::{Axis, Covering, Kind, Opaque, Together, room_for, scale};
-use crate::shape::{Area, Cover, Placed, scales, straight_rect};
+use crate::shape::{Area, Cover, Placed, as_line, scales, straight_line, straight_rect};
 
 /// Lines are at least so many pixels wide, or they would be hard to see. Those that
 /// letters are drawn with may be thinner: they would all look bold.
@@ -322,14 +322,18 @@ impl<'s> Drawing<'s> {
     fn fill(&mut self, path: &BezPath, props: &DrawProps<'_>, rule: FillRule) -> Done {
         let (limits, space) = (self.clip().area, &self.shared.space);
         let cover = match straight_rect(path, props.transform) {
-            Some(rect) => Cover::of_rect(rect, limits, space)?,
+            Some(rect) => Cover::of_rect(as_line(rect), limits, space)?,
             None => Cover::of_path(path, props.transform, rule, limits, space)?,
         };
         self.paint(&[cover.into()], &props.paint, props.blend_mode, props.soft_mask.as_ref())
     }
 
     fn line(&mut self, path: &BezPath, place: Affine, props: &DrawProps<'_>, line: &StrokeProps, thinnest: f64) -> Done {
-        let cover = Cover::of_line(path, place, line, thinnest, self.clip().area, &self.shared.space)?;
+        let (limits, space) = (self.clip().area, &self.shared.space);
+        let cover = match straight_line(path, place, line) {
+            Some(rect) => Cover::of_rect(as_line(rect), limits, space)?,
+            None => Cover::of_line(path, place, line, thinnest, limits, space)?,
+        };
         self.paint(&[cover.into()], &props.paint, props.blend_mode, props.soft_mask.as_ref())
     }
 

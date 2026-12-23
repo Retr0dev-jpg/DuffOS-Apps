@@ -13,6 +13,7 @@
 //! | `picture.rs` | pictures in the size they have on the page |
 //! | `paint.rs` | gradients, and tiles that repeat |
 //! | `layer.rs` | the colours of a page or a group, and how one thing is laid over another |
+//! | `blend.rs` | the ways to do that which `tiny-skia` does not do rightly |
 //! | `memory.rs` | the memory for it, which can be refused |
 //!
 //! A document comes from anywhere, and nothing in it is believed: a page that would
@@ -24,6 +25,7 @@
 
 extern crate alloc;
 
+mod blend;
 mod draw;
 mod layer;
 mod letters;

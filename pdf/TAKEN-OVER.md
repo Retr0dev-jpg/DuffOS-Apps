@@ -46,6 +46,8 @@ python3 pdf/taken-over/take_over.py hayro-font-0.6.0.crate pdf/font
 * `interpret/mod.rs` and the description in `lib.rs`: the tables that say which letter of a Chinese, Japanese or Korean font is meant are not there to be chosen (`embed-cmaps`): they are packed in a way that wants one more crate and the standard library. A document that names such a table instead of bringing its own does not show that text rightly, and the interpreter gives a warning. What programs write today brings its own.
 * `device.rs`, the loop in `interpret/mod.rs`, and the two drawers in `pattern.rs` and `font/type3.rs` that stand between the interpreter and the real one: before every instruction the drawer is asked whether the rest is still wanted (`Device::is_over`). A few lines of a document can say
   that ten things are to be drawn, each of ten others, and so on: nobody would see the end of it, and the program could not be stopped.
+* `font/type3.rs`: a letter that is drawn by the document itself and has no colours of its own is all in the colour of the text. The original draws the lines in it in the colour that lines have outside of letters; Poppler and PDFium do not.
+* `interpret/path.rs`: an outline that is one point and closed again stays closed. With round ends it is a dot, and the original left it out.
 * `types.rs`: clips have no key to be kept under. Nobody uses it, and it was made with `BezPath::to_svg`, which wants the standard library.
 
 ## Taking a new version

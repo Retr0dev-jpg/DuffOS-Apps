@@ -422,7 +422,18 @@
  /// A device that discards all drawing operations.
 --- a/src/font/type3.rs
 +++ b/src/font/type3.rs
-@@ -122,6 +122,10 @@
+@@ -75,7 +75,9 @@
+     let resources = resources.as_ref().unwrap_or(&glyph.parent_resources);
+ 
+     if is_shape_glyph {
+-        context.shape_paints = Some((paint.clone(), glyph.stroke_paint.clone()));
++        // Such a glyph is all in the color of the text, the lines in it as well. Other
++        // viewers do it like this too.
++        context.shape_paints = Some((paint.clone(), paint.clone()));
+         let mut device = Type3ShapeGlyphDevice(device);
+         interpret(iter, resources, &mut context, &mut device);
+     } else {
+@@ -122,6 +124,10 @@
  
      fn pop_transparency_group(&mut self) {}
  
@@ -456,6 +467,18 @@
          match op {
              TypedInstruction::SaveState(_) => context.save_state(),
              TypedInstruction::StrokeColorDeviceRgb(s) => {
+--- a/src/interpret/path.rs
++++ b/src/interpret/path.rs
+@@ -41,7 +41,8 @@
+ 
+ pub(crate) fn close_path(context: &mut Context<'_>) {
+     // Avoids artifacts (issue 157), though it causes odd lines in pdftc_900k_0907.
+-    if context.path().elements().last() != Some(&PathEl::ClosePath) && !context.path().is_empty() {
++    // A path of one point is closed as well: with round caps it is a dot.
++    if !matches!(context.path().elements().last(), None | Some(PathEl::ClosePath)) {
+         context.path_mut().close_path();
+ 
+         *(context.last_point_mut()) = *context.sub_path_start();
 --- a/src/lib.rs
 +++ b/src/lib.rs
 @@ -18,13 +18,11 @@

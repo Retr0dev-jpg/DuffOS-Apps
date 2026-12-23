@@ -75,7 +75,9 @@ pub(crate) fn render_glyph<'a>(
     let resources = resources.as_ref().unwrap_or(&glyph.parent_resources);
 
     if is_shape_glyph {
-        context.shape_paints = Some((paint.clone(), glyph.stroke_paint.clone()));
+        // Such a glyph is all in the color of the text, the lines in it as well. Other
+        // viewers do it like this too.
+        context.shape_paints = Some((paint.clone(), paint.clone()));
         let mut device = Type3ShapeGlyphDevice(device);
         interpret(iter, resources, &mut context, &mut device);
     } else {
