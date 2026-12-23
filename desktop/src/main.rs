@@ -22,6 +22,10 @@
 //! or with Shift, Ctrl and the arrow keys. A name is typed in place, under
 //! the icon.
 //!
+//! An icon of the system has its name in the language of the user, as the Menu
+//! has it (`shortcut::shown_label`); the file behind it is called the same in
+//! every language.
+//!
 //! The program keeps no picture of the whole desktop: it draws the
 //! rectangles that changed and hands each over. When it has something to
 //! ask or to tell, the program Message shows that in a window of its own.
@@ -52,6 +56,7 @@ use duffos_sdk::gui::painter::Painter;
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, TextField};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
+use duffos_sdk::lang::{t, tf, tr, tr_name};
 use duffos_sdk::programs::{self, Content};
 use duffos_sdk::registry::{self, Value, Watch, system};
 use duffos_sdk::system::{LogLevel, write_log};
@@ -74,7 +79,7 @@ duffos_sdk::program! {
 /// The folder whose files and folders are the icons.
 const FOLDER: &str = standard::FOLDER;
 /// What that folder is called in a sentence.
-const PLACE: &str = "on the desktop";
+const PLACE: &str = t!("on the desktop");
 /// Side of the picture of an icon.
 const SIDE: i32 = icons::HUGE as i32;
 /// Blank space above the picture, inside the cell.
@@ -136,8 +141,11 @@ const PASTE_SHORTCUT: u16 = 17;
 struct Item {
     entry: Metadata,
     /// What the icon is called: the name of the file, and for a shortcut
-    /// the name without its ending.
+    /// the name without its ending. The scenarios know it by this.
     label: String,
+    /// What the user reads as its name: the label, but the name the thing has
+    /// in the language in use if it is a shortcut that is called like it.
+    title: String,
     /// The name as it is written below the picture, line by line.
     lines: Vec<String>,
     icon: Icon,
@@ -168,6 +176,14 @@ fn lines_of(label: &str) -> Vec<String> {
         }
     }
     lines
+}
+
+/// What the user reads as the name of the icon of an entry with this label.
+fn title_of(kinds: &mut Kinds, entry: &Metadata, label: &str) -> String {
+    match kinds.thing_of(FOLDER, entry) {
+        Some(thing) => shortcut::shown_label(label, &thing),
+        None => String::from(label),
+    }
 }
 
 /// What the left button of the mouse is doing while it is held.
@@ -239,6 +255,9 @@ enum Landing {
 struct Naming {
     /// The name the file has.
     name: String,
+    /// The name that was in the field at first: with that one, nothing is
+    /// changed.
+    title: String,
     /// It is a shortcut: what is typed is its name without the ending.
     link: bool,
     field: TextField,
@@ -454,9 +473,11 @@ impl View {
                     files::opening_of(&mut self.kinds, &path::join(FOLDER, name), entry),
                     Ok(Opening::Folder(folder)) if folder.eq_ignore_ascii_case(bin::FOLDER)
                 );
+            let title = title_of(&mut self.kinds, entry, &label);
             items.push(Item {
-                lines: lines_of(&label),
+                lines: lines_of(&title),
                 label,
+                title,
                 icon: if to_bin && bin_full { Icon::BinFull } else { icon },
                 link,
                 bin: to_bin,
@@ -524,6 +545,14 @@ impl View {
             self.naming = None;
         }
         self.mark_leaving();
+    }
+
+    /// Gives the icons the names they have in the language in use now.
+    fn name_items(&mut self) {
+        for item in &mut self.items {
+            item.title = title_of(&mut self.kinds, &item.entry, &item.label);
+            item.lines = lines_of(&item.title);
+        }
     }
 
     /// Notes which icons were cut and wait to be pasted somewhere.
@@ -908,7 +937,7 @@ impl View {
     /// A letter or a digit: to the next icon whose name begins with it,
     /// from the mark on and round again.
     fn jump_to(&mut self, typed: char) {
-        let begins = |item: &Item| item.label.chars().next().is_some_and(|first| first.to_lowercase().eq(typed.to_lowercase()));
+        let begins = |item: &Item| item.title.chars().next().is_some_and(|first| first.to_lowercase().eq(typed.to_lowercase()));
         let count = self.items.len();
         let start = self.selection.mark().map_or(0, |mark| mark + 1);
         let found = (0..count).map(|step| (start + step) % count).find(|&index| self.items[index].cell.is_some() && begins(&self.items[index]));
@@ -944,16 +973,21 @@ impl View {
         self.show_words(title, text, true);
     }
 
-    /// Starts a program: for itself, or with a file to open.
-    fn start(&mut self, label: &str, program: &str, file: Option<&str>) {
+    /// Starts a program: for itself, or with a file to open. `name` is what
+    /// the user knows as the thing that is started or opened.
+    fn start(&mut self, name: &str, program: &str, file: Option<&str>) {
         match files::launch(program, file) {
             Ok(_) => match file {
                 Some(file) => test_line!("icons", "opened {file} with {program}"),
                 None => test_line!("icons", "started {program}"),
             },
             Err((title, error)) => {
-                let what = if file.is_some() { "opened" } else { "started" };
-                self.tell(&format!("{title} could not be started"), &format!("{label} was not {what}: {error}."));
+                let title = tf!("{name} could not be started", name = tr_name(&title));
+                let text = match file {
+                    Some(_) => tf!("{name} was not opened: {why}.", name = name, why = error),
+                    None => tf!("{name} was not started: {why}.", name = name, why = error),
+                };
+                self.tell(&title, &text);
             }
         }
     }
@@ -965,29 +999,29 @@ impl View {
         let Some(item) = self.items.get(index) else {
             return;
         };
-        let (label, entry) = (item.label.clone(), item.entry.clone());
+        let (title, entry) = (item.title.clone(), item.entry.clone());
         let target = path::join(FOLDER, &entry.name);
-        test_line!("desktop", "icon {label} opened");
+        test_line!("desktop", "icon {} opened", item.label);
         match files::opening_of(&mut self.kinds, &target, &entry) {
             // A folder is shown by the File Explorer.
             Ok(Opening::Folder(folder)) => match programs::file_of(programs::EXPLORER) {
-                Some(explorer) => self.start(&label, &explorer, Some(&folder)),
-                None => self.tell("The folder could not be opened", "The system has no File Explorer to show it."),
+                Some(explorer) => self.start(&title, &explorer, Some(&folder)),
+                None => self.tell(tr("The folder could not be opened"), tr("The system has no File Explorer to show it.")),
             },
-            Ok(Opening::Program(program)) => self.start(&label, &program, None),
+            Ok(Opening::Program(program)) => self.start(&title, &program, None),
             Ok(Opening::File {
                 path,
                 program: Some(program),
                 ..
-            }) => self.start(&label, &program, Some(&path)),
+            }) => self.start(&title, &program, Some(&path)),
             Ok(Opening::File { shown, .. }) => {
                 test_line!("icons", "no program is set for {}", entry.name);
                 self.tell(
-                    "No program is set for this file",
-                    &format!(
-                        "{} is a {}, and no program is set for such files. The File Explorer lets you choose one: open \
-                         the folder Desktop there and use \"Open with\".",
-                        entry.name, shown.kind.name
+                    tr("No program is set for this file"),
+                    &tf!(
+                        "{name} is a {kind}, and no program is set for such files. The File Explorer lets you choose one: open the folder Desktop there and use \"Open with\".",
+                        name = entry.name,
+                        kind = tr_name(&shown.kind.name)
                     ),
                 );
             }
@@ -1108,7 +1142,7 @@ impl View {
     fn ask_delete(&mut self, words: &several::Words, targets: Vec<String>) {
         test_line!("icons", "asks: {}: {}", words.title, words.text);
         self.withdraw();
-        match ask::ask(&words.title, &words.text, &["Delete", "Cancel"], true) {
+        match ask::ask(&words.title, &words.text, &[tr("Delete"), tr("Cancel")], true) {
             Ok(question) => {
                 self.question = Some(question);
                 self.pending = Pending::Delete(targets);
@@ -1122,7 +1156,7 @@ impl View {
     fn ask_bin(&mut self, words: &several::Words, targets: Vec<String>) {
         test_line!("icons", "asks: {}: {}", words.title, words.text);
         self.withdraw();
-        match ask::ask(&words.title, &words.text, &several::NOWHERE_ANSWERS, true) {
+        match ask::ask(&words.title, &words.text, &several::NOWHERE_ANSWERS.map(tr), true) {
             Ok(question) => {
                 self.question = Some(question);
                 self.pending = Pending::Bin(targets);
@@ -1160,7 +1194,7 @@ impl View {
         };
         test_line!("icons", "asks: {}: {}", words.title, words.text);
         self.withdraw();
-        match ask::ask(&words.title, &words.text, &["Empty", "Cancel"], true) {
+        match ask::ask(&words.title, &words.text, &[tr("Empty"), tr("Cancel")], true) {
             Ok(question) => {
                 self.question = Some(question);
                 self.pending = Pending::Empty;
@@ -1202,13 +1236,13 @@ impl View {
         }
         let facts = act::properties(&mut self.kinds, &mut Disk, FOLDER, &entries);
         let lines: Vec<String> = facts.iter().map(|(what, fact)| format!("{what}: {fact}")).collect();
-        self.show_words("Properties", &lines.join("\n"), false);
+        self.show_words(tr("Properties"), &lines.join("\n"), false);
     }
 
     /// Makes a folder or an empty text file on the desktop, with a name
     /// that is free and ready to be typed over.
     fn create(&mut self, folder: bool) {
-        let wanted = if folder { "New folder" } else { "New text file.txt" };
+        let wanted = if folder { tr("New folder") } else { tr("New text file.txt") };
         let name = names::free(wanted, &mut |name| ops::exists(&mut Disk, &path::join(FOLDER, name)));
         let target = path::join(FOLDER, &name);
         let made = if folder { fs::create_dir(&target) } else { fs::write(&target, &[], WriteMode::Replace) };
@@ -1225,7 +1259,10 @@ impl View {
             }
             Err(error) => {
                 self.stale = true;
-                self.tell("That did not work", &format!("{name} could not be made. {}", widgets::explain(error)));
+                self.tell(
+                    tr("That did not work"),
+                    &tf!("{name} could not be made. {why}", name = name, why = widgets::explain(error)),
+                );
             }
         }
     }
@@ -1251,17 +1288,18 @@ impl View {
         };
         let mut field = TextField::new("");
         field.place(self.name_rect(cell));
-        field.set_text(&item.label);
+        field.set_text(&item.title);
         if item.entry.is_dir || item.link {
             field.select_all();
         } else {
-            field.select_first(names::split(&item.label).0.chars().count());
+            field.select_first(names::split(&item.title).0.chars().count());
         }
         field.set_focused(true);
         test_line!("icons", "a name for {}", item.label);
         let rect = field.rect();
         self.naming = Some(Naming {
             name: item.entry.name.clone(),
+            title: item.title.clone(),
             link: item.link,
             field,
         });
@@ -1280,13 +1318,13 @@ impl View {
         self.change_item(index);
         let typed = String::from(naming.field.text().trim());
         let name = if naming.link { shortcut::file_name(&typed) } else { typed.clone() };
-        if !keep || name == naming.name {
+        if !keep || typed == naming.title || name == naming.name {
             test_line!("icons", "the name stays {}", naming.name);
             return;
         }
         if let Err(why) = names::check(&typed) {
             test_line!("icons", "the name stays {}", naming.name);
-            self.tell("This name cannot be used", why);
+            self.tell(tr("This name cannot be used"), why);
             return;
         }
         let (source, target) = (path::join(FOLDER, &naming.name), path::join(FOLDER, &name));
@@ -1314,8 +1352,8 @@ impl View {
             Err(error) => {
                 self.stale = true;
                 self.tell(
-                    "The name was not changed",
-                    &format!("{} could not be renamed. {}", naming.name, widgets::explain(error)),
+                    tr("The name was not changed"),
+                    &tf!("{name} could not be renamed. {why}", name = naming.name, why = widgets::explain(error)),
                 );
             }
         }
@@ -1491,7 +1529,7 @@ impl View {
             self.bin_now(sources);
             return;
         }
-        match act::drop_into(&mut Disk, sources, copy, folder, "in that folder", &mut || true) {
+        match act::drop_into(&mut Disk, sources, copy, folder, t!("in that folder"), &mut || true) {
             Pasted::Done { names, cut } => {
                 let done = if cut { "moved" } else { "copied" };
                 test_line!("icons", "{done} {} into {folder}", names.join(", "));
@@ -1537,12 +1575,12 @@ impl View {
         test_line!("icons", "dragging {}", self.selection.describe(label));
         let chosen: Vec<&Item> = self.selection.chosen().iter().filter_map(|&index| items.get(index)).collect();
         let paths: Vec<String> = chosen.iter().map(|item| path::join(FOLDER, &item.entry.name)).collect();
-        let labels: Vec<&str> = chosen.iter().map(|item| item.label.as_str()).collect();
+        let titles: Vec<&str> = chosen.iter().map(|item| item.title.as_str()).collect();
         let icon = match chosen.as_slice() {
             [one] => one.icon,
             _ => Icon::File,
         };
-        drag::begin(&Carried::Files(paths), icon, &several::called(&labels))
+        drag::begin(&Carried::Files(paths), icon, &several::called(&titles))
     }
 
     /// What letting go of the things at `paths` at a point would do; the
@@ -1761,7 +1799,7 @@ impl View {
         let mut order: Vec<(String, String, String)> = Vec::with_capacity(self.items.len());
         for item in &self.items {
             let kind = if by_kind { self.kinds.name_of(&item.entry).to_lowercase() } else { String::new() };
-            order.push((kind, item.label.to_lowercase(), item.entry.name.clone()));
+            order.push((kind, item.title.to_lowercase(), item.entry.name.clone()));
         }
         order.sort();
         for (cell, _) in Self::kept_places() {
@@ -1783,70 +1821,70 @@ impl View {
         // Whether the icons show: a mark beside the item says that they do,
         // and choosing the item turns it around.
         let view = |shown: bool| {
-            let icons = MenuItem::new(SHOW_ICONS, "Show the icons");
-            MenuItem::new(MORE, "View")
+            let icons = MenuItem::new(SHOW_ICONS, tr("Show the icons"));
+            MenuItem::new(MORE, tr("View"))
                 .icon(Icon::Grid)
                 .submenu(alloc::vec![if shown { icons.icon(Icon::Check) } else { icons }])
         };
         let items = match chosen.as_slice() {
             [] if !self.shown => alloc::vec![
                 view(false),
-                MenuItem::new(REFRESH, "Refresh").shortcut("F5").icon(Icon::Restart),
+                MenuItem::new(REFRESH, tr("Refresh")).shortcut("F5").icon(Icon::Restart),
                 MenuItem::separator(),
-                MenuItem::new(OPEN_FOLDER, "Open the folder Desktop").icon(Icon::FolderOutline),
-                MenuItem::new(SETTINGS, "Settings").icon(Icon::Settings),
+                MenuItem::new(OPEN_FOLDER, tr("Open the folder Desktop")).icon(Icon::FolderOutline),
+                MenuItem::new(SETTINGS, tr("Settings")).icon(Icon::Settings),
             ],
             [] => {
                 let folder = match self.hidden {
-                    0 => String::from("Open the folder Desktop"),
-                    hidden => format!("Open the folder Desktop ({hidden} more there)"),
+                    0 => String::from(tr("Open the folder Desktop")),
+                    hidden => tf!("Open the folder Desktop ({count} more there)", count = hidden),
                 };
                 alloc::vec![
                     view(true),
-                    MenuItem::new(MORE, "Sort by").icon(Icon::Sort).submenu(alloc::vec![
-                        MenuItem::new(ARRANGE_BY_NAME, "Name"),
-                        MenuItem::new(ARRANGE_BY_KIND, "Kind"),
+                    MenuItem::new(MORE, tr("Sort by")).icon(Icon::Sort).submenu(alloc::vec![
+                        MenuItem::new(ARRANGE_BY_NAME, tr("Name")),
+                        MenuItem::new(ARRANGE_BY_KIND, tr("Kind")),
                     ]),
-                    MenuItem::new(REFRESH, "Refresh").shortcut("F5").icon(Icon::Restart),
+                    MenuItem::new(REFRESH, tr("Refresh")).shortcut("F5").icon(Icon::Restart),
                     MenuItem::separator(),
-                    MenuItem::new(MORE, "New").icon(Icon::Plus).submenu(alloc::vec![
-                        MenuItem::new(NEW_FOLDER, "Folder").shortcut("Ctrl+Shift+N").icon(Icon::Folder),
-                        MenuItem::new(NEW_TEXT_FILE, "Text file").icon(Icon::TextFile),
+                    MenuItem::new(MORE, tr("New")).icon(Icon::Plus).submenu(alloc::vec![
+                        MenuItem::new(NEW_FOLDER, tr("Folder")).shortcut("Ctrl+Shift+N").icon(Icon::Folder),
+                        MenuItem::new(NEW_TEXT_FILE, tr("Text file")).icon(Icon::TextFile),
                     ]),
-                    MenuItem::new(PASTE, "Paste").shortcut("Ctrl+V").icon(Icon::Clipboard).enabled(act::can_paste()),
-                    MenuItem::new(PASTE_SHORTCUT, "Paste shortcut").icon(Icon::Link).enabled(act::can_paste()),
+                    MenuItem::new(PASTE, tr("Paste")).shortcut("Ctrl+V").icon(Icon::Clipboard).enabled(act::can_paste()),
+                    MenuItem::new(PASTE_SHORTCUT, tr("Paste shortcut")).icon(Icon::Link).enabled(act::can_paste()),
                     MenuItem::separator(),
                     MenuItem::new(OPEN_FOLDER, &folder).icon(Icon::FolderOutline),
-                    MenuItem::new(SETTINGS, "Settings").icon(Icon::Settings),
+                    MenuItem::new(SETTINGS, tr("Settings")).icon(Icon::Settings),
                 ]
             }
             [one] => {
-                let mut items = alloc::vec![MenuItem::new(OPEN, "Open").shortcut("Enter")];
+                let mut items = alloc::vec![MenuItem::new(OPEN, tr("Open")).shortcut("Enter")];
                 // The Recycle Bin can be emptied from its icon.
                 if self.items.get(*one).is_some_and(|item| item.bin) {
-                    items.push(MenuItem::new(EMPTY_BIN, "Empty the Recycle Bin...").enabled(self.bin_full));
+                    items.push(MenuItem::new(EMPTY_BIN, tr("Empty the Recycle Bin...")).enabled(self.bin_full));
                 }
                 items.extend([
                     MenuItem::separator(),
-                    MenuItem::new(CUT, "Cut").shortcut("Ctrl+X"),
-                    MenuItem::new(COPY, "Copy").shortcut("Ctrl+C"),
+                    MenuItem::new(CUT, tr("Cut")).shortcut("Ctrl+X"),
+                    MenuItem::new(COPY, tr("Copy")).shortcut("Ctrl+C"),
                     MenuItem::separator(),
-                    MenuItem::new(RENAME, "Rename").shortcut("F2"),
-                    MenuItem::new(DELETE, "Delete").shortcut("Del"),
+                    MenuItem::new(RENAME, tr("Rename")).shortcut("F2"),
+                    MenuItem::new(DELETE, tr("Delete")).shortcut("Del"),
                     MenuItem::separator(),
-                    MenuItem::new(PROPERTIES, "Properties").shortcut("Alt+Enter"),
+                    MenuItem::new(PROPERTIES, tr("Properties")).shortcut("Alt+Enter"),
                 ]);
                 items
             }
             _ => alloc::vec![
-                MenuItem::new(OPEN, "Open").shortcut("Enter"),
+                MenuItem::new(OPEN, tr("Open")).shortcut("Enter"),
                 MenuItem::separator(),
-                MenuItem::new(CUT, "Cut").shortcut("Ctrl+X"),
-                MenuItem::new(COPY, "Copy").shortcut("Ctrl+C"),
+                MenuItem::new(CUT, tr("Cut")).shortcut("Ctrl+X"),
+                MenuItem::new(COPY, tr("Copy")).shortcut("Ctrl+C"),
                 MenuItem::separator(),
-                MenuItem::new(DELETE, "Delete").shortcut("Del"),
+                MenuItem::new(DELETE, tr("Delete")).shortcut("Del"),
                 MenuItem::separator(),
-                MenuItem::new(PROPERTIES, "Properties").shortcut("Alt+Enter"),
+                MenuItem::new(PROPERTIES, tr("Properties")).shortcut("Alt+Enter"),
             ],
         };
         match chosen.as_slice() {
@@ -1917,12 +1955,12 @@ impl View {
                 self.all_changed = true;
             }
             OPEN_FOLDER => match programs::file_of(programs::EXPLORER) {
-                Some(explorer) => self.start("Desktop", &explorer, Some(FOLDER)),
-                None => self.tell("The folder could not be opened", "The system has no File Explorer to show it."),
+                Some(explorer) => self.start(tr("Desktop"), &explorer, Some(FOLDER)),
+                None => self.tell(tr("The folder could not be opened"), tr("The system has no File Explorer to show it.")),
             },
             SETTINGS => match programs::file_of(programs::SETTINGS) {
-                Some(settings) => self.start("Settings", &settings, None),
-                None => self.tell("Settings could not be opened", "The system has no program called Settings."),
+                Some(settings) => self.start(tr("Settings"), &settings, None),
+                None => self.tell(tr("Settings could not be opened"), tr("The system has no program called Settings.")),
             },
             _ => {}
         }
@@ -2215,8 +2253,9 @@ impl View {
             WindowEvent::Menu(None) => self.wanted = None,
             WindowEvent::Resized => {
                 let size = self.window.size();
-                // The same size means that things are to look otherwise. The
-                // icons and their cells stay as they are then.
+                // The same size means that things are to look otherwise, or to
+                // be called otherwise. The icons and their cells stay as they
+                // are then.
                 if size != self.size {
                     self.naming = None;
                     self.drag = Drag::Nothing;
@@ -2225,6 +2264,8 @@ impl View {
                     self.size = size;
                     self.grid = Grid::new(size.0, size.1);
                     self.read();
+                } else {
+                    self.name_items();
                 }
                 self.all_changed = true;
             }
@@ -2299,7 +2340,10 @@ impl View {
 /// Where the program begins.
 fn main() -> i32 {
     let Some(window) = Window::open() else {
-        println!("The Desktop draws the icons of the desktop, and the system has not given it the desktop to draw on.");
+        println!(
+            "{}",
+            tr("The Desktop draws the icons of the desktop, and the system has not given it the desktop to draw on.")
+        );
         return 1;
     };
     let size = window.size();

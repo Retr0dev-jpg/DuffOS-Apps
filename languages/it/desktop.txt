@@ -1,0 +1,26 @@
+# Italian: Desktop, which draws the icons of the desktop.
+
+# --- Menus ------------------------------------------------------------------------
+
+"View" = "Visualizza"
+"Show the icons" = "Mostra le icone"
+"Sort by" = "Ordina per"
+"Text file" = "File di testo"
+"Paste shortcut" = "Incolla collegamento"
+# Desktop is the name of the folder.
+"Open the folder Desktop" = "Apri la cartella Desktop"
+"Open the folder Desktop ({count} more there)" = "Apri la cartella Desktop (altri {count})"
+
+# --- What did not work ------------------------------------------------------------
+
+"{name} was not started: {why}." = "{name} non è stato avviato: {why}."
+"The folder could not be opened" = "La cartella non si è potuta aprire"
+"The system has no File Explorer to show it." = "Nel sistema manca Esplora file, che dovrebbe mostrarla."
+"Settings could not be opened" = "Le Impostazioni non si sono potute aprire"
+"The system has no program called Settings." = "Nel sistema manca il programma Impostazioni."
+"No program is set for this file" = "Nessun programma per questo file"
+"{name} is a {kind}, and no program is set for such files. The File Explorer lets you choose one: open the folder Desktop there and use \"Open with\"." = "{name} è di tipo \"{kind}\", e per questi file non è impostato nessun programma. Puoi sceglierne uno in Esplora file: apri lì la cartella Desktop e usa \"Apri con\"."
+"The Desktop draws the icons of the desktop, and the system has not given it the desktop to draw on." = "Desktop disegna le icone del desktop, e il sistema non gli ha dato il desktop su cui disegnare."
+
+# Where something is: "There is already something called a.txt on the desktop."
+"on the desktop" = "sul desktop"

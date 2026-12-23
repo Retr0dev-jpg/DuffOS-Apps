@@ -1,5 +1,30 @@
-# Italian: the names of the programs that are not part of the system. On the
-# volume these lines stand behind those of the same file in the repository of
-# the system.
+# Italian: the names of the programs that are not part of the system, and the
+# texts that more than one program shows. On the volume these lines stand behind
+# those of the same file in the repository of the system.
 
 "Clock" = "Orologio"
+
+# --- Files, folders and icons -----------------------------------------------------
+
+"Properties" = "Proprietà"
+"Rename" = "Rinomina"
+"Refresh" = "Aggiorna"
+"Kind" = "Tipo"
+# In the menu for new things, below "New".
+"New" = "Nuovo"
+"Folder" = "Cartella"
+# What a new thing is called until it is given another name.
+"New folder" = "Nuova cartella"
+"New text file.txt" = "Nuovo file di testo.txt"
+"Empty the Recycle Bin..." = "Svuota il Cestino..."
+# The button that empties it.
+"Empty" = "Svuota"
+# Where something is: "There is already something called a.txt in that folder."
+"in that folder" = "in quella cartella"
+"That did not work" = "Non ha funzionato"
+"{name} could not be made. {why}" = "{name} non si è potuto creare. {why}"
+"This name cannot be used" = "Questo nome non si può usare"
+"The name was not changed" = "Il nome non è stato cambiato"
+"{name} could not be renamed. {why}" = "{name} non si è potuto rinominare. {why}"
+"{name} could not be started" = "{name} non si è potuto avviare"
+"{name} was not opened: {why}." = "{name} non è stato aperto: {why}."

@@ -12,6 +12,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_desk::shortcut::{self, Points, Shortcut, Trouble};
+use duffos_desk::standard;
 use duffos_explorer::words;
 use duffos_sdk::files::{self as fs, FsError, Metadata, Timestamp, path};
 use duffos_sdk::gui::icons::Icon;
@@ -39,6 +40,36 @@ struct Picture {
     /// It is a shortcut that cannot be read or that leads to something
     /// that is not there.
     nowhere: bool,
+    /// What the system calls the thing a shortcut leads to.
+    thing: Option<String>,
+}
+
+/// What a shortcut leads to.
+#[derive(Default)]
+struct Led {
+    /// The picture of it; `None` if it has none.
+    icon: Option<Icon>,
+    /// It cannot be read, or what it leads to is not there.
+    nowhere: bool,
+    /// What the system calls it, if it is a program or a folder of the
+    /// system.
+    thing: Option<String>,
+}
+
+impl Led {
+    const NOWHERE: Led = Led { icon: None, nowhere: true, thing: None };
+
+    /// To the program in the file at `path`; `icon` is the picture for one
+    /// that names none.
+    fn to_program(path: &str, icon: Icon) -> Led {
+        let about = programs::about(path).ok();
+        let own = about.as_ref().and_then(|about| Icon::from_description(&about.icon).ok());
+        Led {
+            icon: Some(own.unwrap_or(icon)),
+            nowhere: false,
+            thing: about.map(|about| about.name),
+        }
+    }
 }
 
 /// The most pictures of files that are kept.
@@ -115,6 +146,14 @@ impl Kinds {
         self.picture_of(folder, entry).1
     }
 
+    /// What the system calls the thing that a shortcut in `folder` leads to:
+    /// the name of a program, or of a folder that has an icon of the system.
+    /// `None` for any other thing, and for what is no shortcut.
+    pub fn thing_of(&mut self, folder: &str, entry: &Metadata) -> Option<String> {
+        self.picture_of(folder, entry);
+        self.pictures.get(&path::join(folder, &entry.name).to_ascii_lowercase())?.thing.clone()
+    }
+
     /// The picture for an entry, and whether the entry is a shortcut that
     /// leads nowhere.
     fn picture_of(&mut self, folder: &str, entry: &Metadata) -> (Icon, bool) {
@@ -134,13 +173,18 @@ impl Kinds {
             return (picture.icon, picture.nowhere);
         }
         let link = shown.kind.content == Content::Shortcut;
-        let (asked, nowhere) = if link { self.shortcut_icon(&file) } else { (program_icon(&file), false) };
+        let led = if link {
+            self.shortcut_leads(&file)
+        } else {
+            Led { icon: program_icon(&file), ..Led::default() }
+        };
         let picture = Picture {
             size: entry.size,
             modified: entry.modified,
-            icon: asked.unwrap_or(shown.icon),
+            icon: led.icon.unwrap_or(shown.icon),
             link,
-            nowhere,
+            nowhere: led.nowhere,
+            thing: led.thing,
         };
         if self.pictures.len() >= MAX_PICTURES {
             self.pictures.clear();
@@ -150,36 +194,40 @@ impl Kinds {
         found
     }
 
-    /// The picture a shortcut shows, and whether the shortcut leads
-    /// nowhere. The picture is the one it names, else that of what it leads
-    /// to; `None` where it has neither, and then it shows the picture of
-    /// its kind.
-    fn shortcut_icon(&mut self, file: &str) -> (Option<Icon>, bool) {
+    /// What a shortcut leads to, with the picture it shows. That is the one
+    /// it names, else that of what it leads to; `None` where it has neither,
+    /// and then it shows the picture of its kind.
+    fn shortcut_leads(&mut self, file: &str) -> Led {
         let Ok(shortcut) = read_shortcut(file) else {
-            return (None, true);
+            return Led::NOWHERE;
         };
         let named = shortcut.icon.as_deref().and_then(|named| Icon::from_description(named).ok());
-        let (led, nowhere) = match &shortcut.points {
+        let mut led = match &shortcut.points {
             Points::Program(id) => match programs::file_of(id) {
-                Some(program) => (Some(program_icon(&program).unwrap_or(Icon::Program)), false),
-                None => (None, true),
+                Some(program) => Led::to_program(&program, Icon::Program),
+                None => Led::NOWHERE,
             },
             Points::Target(target) => match fs::metadata(target) {
-                Ok(found) if found.is_dir => (Some(Icon::Folder), false),
+                Ok(found) if found.is_dir => Led {
+                    icon: Some(Icon::Folder),
+                    nowhere: false,
+                    thing: standard::name_of_folder(target).map(String::from),
+                },
                 Ok(_) => {
                     let shown = self.of(path::file_name(target).unwrap_or(target));
                     match shown.kind.content {
-                        Content::Program => (Some(program_icon(target).unwrap_or(shown.icon)), false),
+                        Content::Program => Led::to_program(target, shown.icon),
                         // A shortcut to a shortcut shows the picture of the kind.
-                        _ => (Some(shown.icon), false),
+                        _ => Led { icon: Some(shown.icon), ..Led::default() },
                     }
                 }
-                Err(FsError::NotFound) => (None, true),
+                Err(FsError::NotFound) => Led::NOWHERE,
                 // The volume did not say: the shortcut may be a good one.
-                Err(_) => (None, false),
+                Err(_) => Led::default(),
             },
         };
-        (named.or(led), nowhere)
+        led.icon = named.or(led.icon);
+        led
     }
 
     /// The registry says something else now.
