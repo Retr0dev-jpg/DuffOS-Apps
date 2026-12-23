@@ -17,6 +17,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "curl"
+version = "0.6.0"
+dependencies = [
+ "duffos-fetch",
+ "duffos-sdk",
+]
+
+[[package]]
 name = "curves"
 version = "0.6.0"
 dependencies = [
@@ -143,6 +151,7 @@ dependencies = [
  "duffos-abi",
  "duffos-boot",
  "duffos-exe",
+ "duffos-fetch",
  "duffos-fs",
  "duffos-gfx",
  "duffos-kcore",

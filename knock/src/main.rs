@@ -12,6 +12,10 @@
 //! knock.app hold <machine> <port>           connects and stays connected
 //!                                           until the other side ends it,
 //!                                           or Ctrl+C
+//! knock.app page <address> [<file>]         fetches a page from the web and
+//!                                           shows it, 64 KB at the most, or
+//!                                           writes it to a file, and says how
+//!                                           far it is on the way
 //! knock.app crash <machine> <port>          connects, and then does what
 //!                                           a program may not do
 //! knock.app sockets                         opens sockets until the system
@@ -37,7 +41,8 @@ use core::hint::black_box;
 
 use duffos_sdk::net::{self, Ipv4, Tcp, Udp};
 use duffos_sdk::time::{self, Date};
-use duffos_sdk::{Error, env, println, random};
+use duffos_sdk::web::{self, Options};
+use duffos_sdk::{Error, env, print, println, random};
 
 duffos_sdk::program! {
     main: main,
@@ -60,6 +65,11 @@ const HOLD_MS: u64 = 10_000;
 const RANDOM_BYTES: usize = 32;
 /// The longest line that is taken.
 const LINE: usize = 512;
+/// The longest page that is shown, and the longest that is written to a file.
+const PAGE_BYTES: u64 = 64 * 1024;
+const FILE_BYTES: u64 = 1024 * 1024 * 1024;
+/// How often `page` says how far a file is.
+const SAID_MS: u64 = 1_000;
 
 /// The words for an error, where the words of the system would not tell
 /// enough at this place.
@@ -269,6 +279,43 @@ fn hold(machine: &str, port: &str) -> i32 {
     }
 }
 
+/// Fetches a page and shows it.
+fn page(address: &str) -> i32 {
+    match web::to_memory(address, &Options::up_to(PAGE_BYTES), &mut |_| true) {
+        Ok((done, bytes)) => {
+            println!("knock: {}: {} bytes", done.url, done.bytes);
+            print!("{}", String::from_utf8_lossy(&bytes));
+            0
+        }
+        Err(error) => {
+            println!("knock: {error}");
+            1
+        }
+    }
+}
+
+/// Fetches a page into a file, and goes on where an earlier attempt ended.
+fn page_to_file(address: &str, file: &str) -> i32 {
+    let mut said = 0;
+    let done = web::to_file(address, file, &Options::up_to(FILE_BYTES), &mut |progress| {
+        if progress.since_ms / SAID_MS > said {
+            said = progress.since_ms / SAID_MS;
+            println!("knock: {} bytes so far", progress.done);
+        }
+        true
+    });
+    match done {
+        Ok(done) => {
+            println!("knock: {}: {} bytes, {} of them were there before", done.url, done.bytes, done.from);
+            0
+        }
+        Err(error) => {
+            println!("knock: {error}");
+            1
+        }
+    }
+}
+
 fn crash(machine: &str, port: &str) -> i32 {
     let Some((_connection, _, _)) = connect(machine, port) else {
         return 1;
@@ -340,6 +387,8 @@ fn main() -> i32 {
         ["udp", machine, port, said @ ..] if !said.is_empty() => udp(machine, port, said),
         ["listen", port] => listen(port),
         ["hold", machine, port] => hold(machine, port),
+        ["page", address] => page(address),
+        ["page", address, file] => page_to_file(address, file),
         ["crash", machine, port] => crash(machine, port),
         ["sockets"] => sockets(),
         ["random"] => random_numbers(),
@@ -350,6 +399,7 @@ fn main() -> i32 {
             println!("  udp <machine> <port> <words>   the same with one datagram");
             println!("  listen <port>                  wait for a machine to connect and answer it");
             println!("  hold <machine> <port>          connect and stay connected");
+            println!("  page <address> [<file>]        fetch a page from the web, to show it or into a file");
             println!("  crash <machine> <port>         connect, then do what a program may not do");
             println!("  sockets                        open sockets until the system gives no more");
             println!("  random                         show random numbers of the system, twice");

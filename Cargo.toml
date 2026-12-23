@@ -10,7 +10,7 @@
 resolver = "3"
 members = [
     "hello", "faults", "peek", "notepad", "prompt", "explorer", "settings", "taskmgr", "installer", "desktop",
-    "message", "regedit", "files", "clock", "clock-seconds", "knock", "curves", "xtask"]
+    "message", "regedit", "files", "clock", "clock-seconds", "knock", "curves", "curl", "xtask"]
 # A program is built for DuffOS only, so a plain `cargo build` or
 # `cargo test` leaves the programs alone and covers what runs here.
 default-members = ["xtask"]
@@ -34,6 +34,8 @@ duffos-desk = { path = "../DuffOS/crates/desk" }
 # What the programs that show files have in common: a library of this
 # folder, part of the File Explorer and of the Desktop.
 files = { path = "files" }
+# Fetching from the web, and the command `curl`.
+duffos-fetch = { path = "../DuffOS/crates/fetch" }
 # What a package is: the tool of this folder makes packages with it, and
 # `faults` makes wrong ones.
 duffos-pack = { path = "../DuffOS/crates/pack" }
