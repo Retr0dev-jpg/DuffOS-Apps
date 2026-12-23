@@ -402,7 +402,7 @@ impl View {
         let entries = match fs::list(FOLDER) {
             Ok(entries) => entries,
             Err(error) => {
-                test_line!("icons", "{FOLDER} could not be read: {}", widgets::explain(error));
+                test_line!("icons", "{FOLDER} could not be read: {}", widgets::explain_in_english(error));
                 // The places stay as they are kept: the folder may be back.
                 self.items.clear();
                 self.hidden = 0;
@@ -2346,7 +2346,7 @@ fn main() -> i32 {
             }
         }
         Err(error) => {
-            let why = widgets::explain(error);
+            let why = widgets::explain_in_english(error);
             let _ = write_log(LogLevel::Warn, &format!("Recycle Bin — it could not be tidied: {why}"));
         }
     }

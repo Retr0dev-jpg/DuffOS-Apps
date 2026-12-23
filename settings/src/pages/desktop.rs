@@ -97,9 +97,8 @@ impl Desktop {
                 };
             }
             Err(error) => {
-                let why = widgets::explain(error);
-                test_line!("settings", "could not put the standard icons back: {why}");
-                let text = format!("The standard icons could not be put back. {why}");
+                test_line!("settings", "could not put the standard icons back: {}", widgets::explain_in_english(error));
+                let text = format!("The standard icons could not be put back. {}", widgets::explain(error));
                 place.tell(self, Dialog::message("Desktop", &text).warning());
             }
         }

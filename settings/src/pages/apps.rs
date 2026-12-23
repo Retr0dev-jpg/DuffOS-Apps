@@ -201,7 +201,12 @@ impl Apps {
             }
             Err(error) => {
                 let words = several::no_shortcut(&program.name, widgets::explain(error));
-                test_line!("settings", "could not put {} on the desktop: {}", program.id, widgets::explain(error));
+                test_line!(
+                    "settings",
+                    "could not put {} on the desktop: {}",
+                    program.id,
+                    widgets::explain_in_english(error)
+                );
                 place.tell(self, Dialog::message(&words.title, &words.text).warning());
             }
         }

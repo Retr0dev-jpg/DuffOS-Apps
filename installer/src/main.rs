@@ -497,7 +497,10 @@ fn main() -> i32 {
         Err(failure) => {
             log(LogLevel::Warn, &format!("Installer — what an installation left behind could not be put right: {failure}"));
             test_line!("installer", "could not put right: {failure}");
-            let said = format!("An installation did not end, and what it left behind could not be put right: {failure}. Nothing can be installed until it is; restarting the system may help.");
+            let said = format!(
+                "An installation did not end, and what it left behind could not be put right: {}. Nothing can be installed until it is; restarting the system may help.",
+                shown(&failure)
+            );
             view.end(&said, &said, true);
             return 1;
         }
@@ -589,13 +592,13 @@ fn main() -> i32 {
                     String::from("It is in the Menu and on the desktop now.")
                 }
                 Some(Err(error)) => {
-                    let why = widgets::explain(error);
+                    let logged = widgets::explain_in_english(error);
                     log(
                         LogLevel::Warn,
-                        &format!("Installer — no shortcut to {} could be put on the desktop: {why}", description.name),
+                        &format!("Installer — no shortcut to {} could be put on the desktop: {logged}", description.name),
                     );
-                    test_line!("installer", "no shortcut on the desktop: {why}");
-                    format!("It is in the Menu now. A shortcut could not be put on the desktop. {why}")
+                    test_line!("installer", "no shortcut on the desktop: {logged}");
+                    format!("It is in the Menu now. A shortcut could not be put on the desktop. {}", widgets::explain(error))
                 }
                 None => String::from("It is in the Menu now."),
             };
