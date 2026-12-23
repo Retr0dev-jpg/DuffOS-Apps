@@ -248,6 +248,10 @@ impl Env for Session {
         fs::remove(path)
     }
 
+    fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
+        fs::replace(from, to)
+    }
+
     fn sync(&mut self) -> Result<(), FsError> {
         fs::sync(fs::path::ROOT)
     }

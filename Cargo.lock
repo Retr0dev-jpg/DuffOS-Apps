@@ -76,6 +76,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "duffos-fetch"
+version = "0.6.0"
+dependencies = [
+ "duffos-lang",
+ "duffos-net",
+]
+
+[[package]]
 name = "duffos-fs"
 version = "0.6.0"
 dependencies = [
@@ -150,8 +158,10 @@ dependencies = [
 name = "duffos-shell"
 version = "0.6.0"
 dependencies = [
+ "duffos-fetch",
  "duffos-fs",
  "duffos-kcore",
+ "duffos-lang",
  "duffos-net",
 ]
 
