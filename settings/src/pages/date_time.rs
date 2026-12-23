@@ -10,7 +10,7 @@
 //! The zone is one of a list. "Automatic" is the one the computer's own clock
 //! is ahead of universal time by. There are no rules for summer time yet: who
 //! lives where the clocks are changed takes the next zone for the summer, and
-//! the page says so.
+//! the page says so where a zone of the list is chosen.
 
 use alloc::format;
 use alloc::string::String;
@@ -141,7 +141,10 @@ impl DateAndTime {
 
     // --- The fields -----------------------------------------------------------
 
-    /// Puts what the clock shows into the fields.
+    /// Puts what the clock shows into the fields. In the one that has the
+    /// keyboard all of it is selected again: the clock goes on while the user
+    /// thinks, and what is typed then is to replace the number and not to come
+    /// behind it, where there is no room.
     fn fill(&mut self) {
         let Some(now) = self.now else {
             return;
@@ -150,6 +153,9 @@ impl DateAndTime {
         let texts = [two(now.day), two(now.month), format!("{:04}", now.year), two(now.hour), two(now.minute)];
         for (field, text) in self.fields.iter_mut().zip(texts) {
             field.set_text(&text);
+            if field.is_focused() {
+                field.select_all();
+            }
         }
     }
 
@@ -488,6 +494,7 @@ impl page::Page for DateAndTime {
         let remark = match (row_of(self.stored.zone), self.stored.zone) {
             (None, Some(zone)) => tf!("{zone} is set, which is not in this list.", zone = zone),
             _ if self.by_hand() => String::from(tr("The clock stays as it is: set it above.")),
+            (_, None) => String::from(tr("It goes by the computer's clock, in summer too.")),
             _ => String::from(tr("DuffOS knows no summer time: add an hour in summer.")),
         };
         let y = list.bottom() + 8;
@@ -524,6 +531,7 @@ impl page::Page for DateAndTime {
                 // The button is of no use once the clock is set.
                 if part == Part::Set && !self.can_set() {
                     place.focus_on(Part::Day);
+                    self.set_focus(Some(Part::Day), true);
                 }
             }
         }

@@ -423,11 +423,13 @@ impl<P: Page> Held for Holder<P> {
 
     fn pointer(&mut self, frame: &mut Frame, x: i32, y: i32) {
         let (page, mut place) = self.both(frame);
+        // Where the pointer is counts also when the drag is over.
+        let list_changed = place.frame.pointer_at(x, y);
         if page.drag(&mut place, x, y) {
             return;
         }
         let over = place.part_at(page, x, y);
-        if place.frame.pointer_at(x, y) | (place.at.hover != over) {
+        if list_changed | (place.at.hover != over) {
             place.at.hover = over;
             place.redraw();
         }

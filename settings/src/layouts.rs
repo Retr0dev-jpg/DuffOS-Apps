@@ -2,8 +2,9 @@
 //! has chosen.
 //!
 //! The registry has the one in use at `system/keyboard/layout`, and at
-//! `system/keyboard/other layouts` those that System+Space goes on to. Here
-//! they are one list, with the one in use at its top.
+//! `system/keyboard/other layouts` the others, of which the first changes
+//! places with it at System+Space. Here they are one list, with the one in use
+//! at its top.
 
 use alloc::string::String;
 use alloc::vec;
@@ -15,7 +16,8 @@ use duffos_sdk::registry::{self, Value};
 
 /// The layout in use, by its id.
 const LAYOUT: &str = "system/keyboard/layout";
-/// The others, in the order System+Space goes through them.
+/// The others; the first is the one System+Space changes to. One alone may
+/// stand there without the brackets of a list.
 const OTHERS: &str = "system/keyboard/other layouts";
 /// What is in use while nothing is chosen.
 const DEFAULT: &str = "us";
@@ -56,11 +58,14 @@ pub fn chosen() -> Vec<String> {
         Some(Value::Text(id)) => vec![id],
         _ => vec![String::from(DEFAULT)],
     };
-    if let Some(Value::List(others)) = read(OTHERS) {
-        for id in others {
-            if !ids.contains(&id) {
-                ids.push(id);
-            }
+    let others = match read(OTHERS) {
+        Some(Value::List(others)) => others,
+        Some(Value::Text(id)) => vec![id],
+        _ => Vec::new(),
+    };
+    for id in others {
+        if !ids.contains(&id) {
+            ids.push(id);
         }
     }
     ids

@@ -2,8 +2,8 @@
 //! the same as their items, and the layouts of the keyboard.
 //!
 //! The layouts the user has chosen are a list. The one at its top is in use,
-//! and System+Space goes on to the next. The field below them is for trying
-//! what a layout does.
+//! and with System+Space it changes places with the second one; the others
+//! wait for "Up". The field below them is for trying what a layout does.
 
 use alloc::format;
 use alloc::string::String;
@@ -142,13 +142,16 @@ impl Keyboard {
             icon: self.picture(),
             label: String::from(layouts::name(id)),
         });
-        let text = tr("Which layout is to be added? System+Space goes from one to the next.");
+        let text = tr("Which layout is to be added? System+Space changes between the first two.");
         let chooser = Chooser::new(tr("Keyboard"), text, choices.collect()).accept(tr("Add"));
         let Some(added) = place.choose(self, chooser) else {
             return;
         };
-        let mut wanted = self.layouts.clone();
-        wanted.push(String::from(offered[added]));
+        // System+Space may have changed them while the question was there.
+        let mut wanted = layouts::chosen();
+        if !wanted.iter().any(|id| id == offered[added]) {
+            wanted.push(String::from(offered[added]));
+        }
         let last = wanted.len() - 1;
         self.keep(place, wanted, last);
     }
@@ -255,7 +258,7 @@ impl page::Page for Keyboard {
         let list = self.list.rect();
         let heading = painter.bold(area.x, list.y - HEADING + 2, tr("Layouts"), theme::TEXT_MUTED);
         if self.layouts.len() > 1 {
-            let words = tr("System+Space: the next one");
+            let words = tr("System+Space: the second one");
             let x = area.right() - font::text_width(words);
             if x > heading + 12 {
                 painter.text(x, list.y - HEADING + 2, words, theme::TEXT_MUTED);
@@ -305,6 +308,9 @@ impl page::Page for Keyboard {
     }
 
     fn act(&mut self, place: &mut Place<'_>, part: Part) {
+        // The rows that a click or a key goes by are those that were drawn, and
+        // there may be fewer layouts by now: they can be changed elsewhere.
+        self.list.cursor = self.list.cursor.min(self.layouts.len() - 1);
         match part {
             Part::Switch(switch) => switch::flip(switch, self, place),
             Part::Add if self.can(part) => self.add(place),

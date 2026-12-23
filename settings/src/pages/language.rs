@@ -57,6 +57,15 @@ struct Offered {
     locale: Locale,
 }
 
+impl Offered {
+    /// What the language calls itself. A file that lacks the name has the
+    /// English one, and there the tag says more.
+    fn name(&self) -> &str {
+        let nameless = self.language != stored::Language::ENGLISH && self.locale.name() == ENGLISH.name();
+        if nameless { self.language.tag() } else { self.locale.name() }
+    }
+}
+
 pub struct Language {
     offered: Vec<Offered>,
     list: List,
@@ -76,7 +85,7 @@ fn all() -> Vec<Offered> {
             Some(Offered { language, locale })
         })
         .collect();
-    others.sort_by(|one, other| one.locale.name().cmp(other.locale.name()));
+    others.sort_by(|one, other| one.name().cmp(other.name()));
     let english = Offered {
         language: stored::Language::ENGLISH,
         locale: ENGLISH.clone(),
@@ -185,10 +194,11 @@ impl page::Page for Language {
             chosen,
         };
         self.list.paint(painter, &marks, |painter, row, area| {
-            let Offered { language, locale } = &self.offered[row];
+            let offered = &self.offered[row];
+            let language = offered.language;
             let tag_x = area.right() - font::text_width(language.tag());
             let weight = if Some(row) == chosen { font::Weight::Bold } else { font::Weight::Regular };
-            painter.text_fitted(area.x, text_y(area), locale.name(), tag_x - 12 - area.x, theme::TEXT, weight);
+            painter.text_fitted(area.x, text_y(area), offered.name(), tag_x - 12 - area.x, theme::TEXT, weight);
             painter.text(tag_x, text_y(area), language.tag(), theme::TEXT_MUTED);
         });
 
