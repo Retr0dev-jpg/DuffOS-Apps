@@ -30,6 +30,10 @@
 //! * `crash registers`: the kernel uses the vector registers itself in the
 //!   middle of a call, and this program looks whether its own numbers are still
 //!   in them,
+//! * `crash stress <seconds> <n>`: the kernel keeps all processors busy for so
+//!   long with what they can get into each other's way with, halts all but one `n`
+//!   times in between and starts them again; and this program says what memory is
+//!   free before and after,
 //! * `crash acpi-off`: takes power management away from the kernel again.
 //!
 //! A program cannot bring the kernel down by itself. The ones that do it
@@ -89,6 +93,14 @@ pub fn command(line: &str, session: &mut Session) -> bool {
         match (words.next().and_then(|count| count.parse().ok()), words.next()) {
             (Some(count), Some(path)) => start_many(session, count, path),
             _ => session.print("crash programs: a number and a path are needed\n"),
+        }
+        return true;
+    }
+    if let Some(rest) = line.strip_prefix("crash stress ") {
+        let mut numbers = rest.split_whitespace().map_while(|word| word.parse().ok());
+        match (numbers.next(), numbers.next()) {
+            (Some(seconds), Some(restarts)) => stress(session, seconds, restarts),
+            _ => session.print("crash stress: a number of seconds and one of restarts are needed\n"),
         }
         return true;
     }
@@ -254,11 +266,7 @@ fn start_many(session: &mut Session, count: usize, path: &str) {
         session.print(&format!("crash programs: {path}: {error}\n"));
         return;
     }
-    // The frames this program itself takes in the meantime are its own,
-    // not lost ones.
-    let own_frames = || mem::info().used / mem::PAGE_BYTES as u64;
-    let measure = || test::memory().map(|(free, heap)| (free + own_frames(), heap));
-    let Ok((free_before, heap_before)) = measure() else {
+    let Ok(before) = free_memory() else {
         session.print("crash programs: the system does not say how much memory is free\n");
         return;
     };
@@ -270,10 +278,44 @@ fn start_many(session: &mut Session, count: usize, path: &str) {
             Err(_) => refused += 1,
         }
     }
-    let (free_after, heap_after) = measure().unwrap_or((free_before, heap_before));
     session.print(&format!(
-        "{path} was started {count} times: {good} ended with code 0, {other} in another way, {refused} did not start.\n\
-         Free frames before: {free_before}, after: {free_after} ({} lost). The kernel's heap grew by {} KiB.\n",
+        "{path} was started {count} times: {good} ended with code 0, {other} in another way, {refused} did not start.\n"
+    ));
+    print_lost(session, before);
+}
+
+/// Has the kernel keep all processors busy. What it takes for good the first time
+/// is there before the counting starts, as above.
+fn stress(session: &mut Session, seconds: u16, restarts: u16) {
+    let outcome = test::stress(1, 0).and_then(|_| free_memory()).and_then(|before| {
+        let rounds = test::stress(seconds, restarts)?;
+        Ok((rounds, before))
+    });
+    match outcome {
+        Ok((rounds, before)) => {
+            session.print(&format!(
+                "The processors went through {rounds} rounds, and were halted and started again {restarts} times.\n"
+            ));
+            print_lost(session, before);
+        }
+        Err(error) => refused(session, "crash stress", error),
+    }
+}
+
+/// How many page frames are free, and how much of its heap the kernel uses. The
+/// frames that this program itself has count as free: what it takes between two of
+/// these is its own, and not lost.
+fn free_memory() -> Result<(u64, u64), Error> {
+    let own_frames = mem::info().used / mem::PAGE_BYTES as u64;
+    test::memory().map(|(free, heap)| (free + own_frames, heap))
+}
+
+/// Says what has become of the memory since `before`.
+fn print_lost(session: &mut Session, before: (u64, u64)) {
+    let (free_before, heap_before) = before;
+    let (free_after, heap_after) = free_memory().unwrap_or(before);
+    session.print(&format!(
+        "Free frames before: {free_before}, after: {free_after} ({} lost). The kernel's heap grew by {} KiB.\n",
         free_before.saturating_sub(free_after),
         heap_after.saturating_sub(heap_before) / 1024,
     ));
