@@ -13,6 +13,12 @@
 //!   the other,
 //! * `crash log`: a panic in the kernel while a line of its log is half on the
 //!   serial port,
+//! * `crash disk`: a panic in the kernel in the middle of a request to the disk,
+//! * `crash writing`: a panic in the kernel while another of its tasks writes a
+//!   file,
+//! * `crash report damaged`, `crash report misplaced`: spoils what the kernel has
+//!   noted about the place on the disk where the report of a panic goes, for the
+//!   panic that comes next,
 //! * `crash hang`: asks for a shutdown and never reacts again,
 //! * `crash stall`: never reacts again, and that is all,
 //! * `crash program`: this program writes to memory that is not there,
@@ -142,6 +148,14 @@ pub fn command(line: &str, session: &mut Session) -> bool {
             Ok(false) => session.print("crash registers: THE KERNEL HAS CHANGED MY REGISTERS.\n"),
             Err(error) => refused(session, line, error),
         },
+        "crash report damaged" => match test::damage_the_report_place() {
+            Ok(()) => session.print("One bit of the note is another one now.\n"),
+            Err(error) => refused(session, line, error),
+        },
+        "crash report misplaced" => match test::misplace_the_report() {
+            Ok(()) => session.print("The note names the beginning of the disk now.\n"),
+            Err(error) => refused(session, line, error),
+        },
         "crash keys" => {
             if let Err(error) = test::tell_ways_to_the_screen() {
                 refused(session, line, error);
@@ -156,7 +170,7 @@ pub fn command(line: &str, session: &mut Session) -> bool {
                 core::hint::spin_loop();
             }
         }),
-        // The seven that follow do not come back where they work.
+        // The nine that follow do not come back where they work.
         "crash" => {
             if let Err(error) = test::panic() {
                 refused(session, line, error);
@@ -164,6 +178,16 @@ pub fn command(line: &str, session: &mut Session) -> bool {
         }
         "crash log" => {
             if let Err(error) = test::panic_in_a_line() {
+                refused(session, line, error);
+            }
+        }
+        "crash disk" => {
+            if let Err(error) = test::panic_in_a_request() {
+                refused(session, line, error);
+            }
+        }
+        "crash writing" => {
+            if let Err(error) = test::panic_while_writing() {
                 refused(session, line, error);
             }
         }
