@@ -17,7 +17,7 @@ use core::iter;
 use core::ops::Range;
 
 use duffos_sdk::process::{self, Exit};
-use duffos_sdk::{env, println, time};
+use duffos_sdk::{env, println, thread, time};
 
 /// How long both copies keep their numbers.
 const KEEP_MS: u64 = 600;
@@ -309,6 +309,46 @@ pub fn keep() -> i32 {
             1
         }
     }
+}
+
+/// The same with four threads of this program, each of which finds clean registers and has
+/// numbers of its own in them.
+pub fn keep_in_threads() -> i32 {
+    const THREADS: u64 = 4;
+    let started: Result<Vec<_>, _> = (0..THREADS)
+        .map(|own| {
+            thread::spawn("registers", move || {
+                let usable = Usable::ask();
+                let are_clean = usable.are_clean(&usable.read());
+                (are_clean, usable.keep(own))
+            })
+        })
+        .collect();
+    let threads = match started {
+        Ok(threads) => threads,
+        Err(error) => {
+            println!("faults: a thread did not start: {}", error.message());
+            return 1;
+        }
+    };
+    println!("faults: {THREADS} threads put {} bytes of numbers into the registers, each other ones.", Usable::ask().number_bytes());
+    let (mut all_clean, mut all_kept, mut looks) = (true, true, 0);
+    for thread in threads {
+        let (are_clean, kept) = thread.join();
+        all_clean &= are_clean;
+        all_kept &= kept.is_some();
+        looks += kept.unwrap_or(0);
+    }
+    if !all_clean {
+        println!("faults: SOMEBODY LEFT NUMBERS IN THE REGISTERS OF A NEW THREAD.");
+        return 3;
+    }
+    if !all_kept {
+        println!("faults: SOMEBODY CHANGED THE REGISTERS OF A THREAD.");
+        return 3;
+    }
+    println!("faults: they looked {looks} times, and each found its own.");
+    0
 }
 
 /// The other copy. Its end says how it went.

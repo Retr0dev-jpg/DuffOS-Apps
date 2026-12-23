@@ -27,6 +27,7 @@ extern crate alloc;
 mod level;
 mod notices;
 mod registers;
+mod threads;
 
 use alloc::format;
 use alloc::vec;
@@ -57,7 +58,7 @@ const KERNEL_LOW: usize = 0x10_0000;
 /// and returns the code to end with if it was a call that is refused.
 type Mode = fn() -> i32;
 
-const MODES: [(&str, &str, Mode); 26] = [
+const MODES: [(&str, &str, Mode); 31] = [
     ("read-kernel", "reads memory of the kernel", read_kernel),
     ("write-kernel", "writes to memory of the kernel", write_kernel),
     ("jump-kernel", "jumps to an address of the kernel", jump_kernel),
@@ -68,6 +69,7 @@ const MODES: [(&str, &str, Mode); 26] = [
     ("tables", "asks the processor where the kernel has its table of interrupts", tables),
     ("stack", "calls itself until its stack is full", stack),
     ("vector", "keeps numbers in the vector registers while another one does the same", registers::keep),
+    ("vector-threads", "does so in four of its threads", registers::keep_in_threads),
     ("sse", "divides by zero in SSE, after asking to be stopped for that", registers::sse_division),
     ("x87", "divides by zero in the x87 unit, after asking to be stopped for that", registers::x87_division),
     ("write-code", "writes over its own code", write_code),
@@ -77,9 +79,13 @@ const MODES: [(&str, &str, Mode); 26] = [
     ("level", "asks to go before other programs", level::choose),
     ("memory", "asks for more memory than a program may have", memory),
     ("given-back", "reads memory that it has given back", given_back),
+    ("reads-on", "reads memory while another of its threads gives it back", threads::reads_what_goes_back),
+    ("taken-away", "takes memory away that the system is about to use", threads::takes_memory_away),
     ("bad-pointer", "hands a system call addresses that are not its own", bad_pointer),
     ("bad-call", "makes a system call that does not exist", bad_call),
     ("disks", "uses the disks past the file system", raw_disks),
+    ("threads", "asks for threads that cannot be", threads::asks_for_the_impossible),
+    ("leave", "ends while its threads are in the middle of calls", threads::ends_in_calls),
     ("registry", "changes keys of the registry that are not its own", registry_keys),
     ("replace", "puts files in the place of others, its own and the system's", replace),
     ("notify", "tells the user more at once than a program may", notices::tell_too_much),
