@@ -37,10 +37,10 @@ here are single programs, each with a version of its own
 | `hello/` | The first program: says where it runs, prints the files named after it, ends with a code. With `--look` it says how the user wants things to look. It has no window. |
 | `peek/` | A small program with a window: shows any file as text or as numbers. It draws its own picture and says that it opens every kind of file. |
 | `knock/` | A small program for the network: sends a line to a port of a machine and shows the answer, over TCP or UDP, or listens on a port and answers who connects. It shows the network of the SDK, and the scenarios of the system use it to hold a connection open while the program is ended. It also shows random numbers of the system and the time in universal time. It has no window. |
-| `curves/` | Three curves that move: a sine, a cosine, and a wave made of eight sines. It shows how a program calculates with floating-point numbers (see "Floating-point numbers" below), and with every picture it does one calculation again whose result has to stay the same: another program uses the same registers, and the system keeps them apart. |
-| `clock/` | A program that is distributed as a package: Clock 2.0.0, which brings a text file along (`clock/files/`). Four pages: the time, alarms, a timer, and a stopwatch with laps. |
+| `curves/` | Three curves that move: a sine, a cosine, and a wave made of eight sines; `curves.app -1.75` says how fast, and which way. It shows how a program calculates with floating-point numbers (see "Floating-point numbers" below), and with every picture it does one calculation again whose result has to stay the same: another program uses the same registers, and the system keeps them apart. |
+| `clock/` | A program that is distributed as a package: Clock 2.0.0, which brings a text file along (`clock/files/`). Four pages: the time, alarms, a timer, and a stopwatch with laps. An alarm, and a timer that is over, are told by a notification too; the name of a page as its argument (`clock.app Timer`) opens that one. |
 | `clock-seconds/` | Clock 2.1.0: the source of `clock`, built so that the page Clock can show the seconds too. It is there so that a newer version can be installed over an older one. |
-| `faults/` | Does on purpose what a program may not do (reads kernel memory, divides by zero, never ends ...), to show that the system ends it and nothing else. Some modes show what a program may do: `vector` keeps numbers in the vector registers while another program does the same, `replace` puts files in the place of others. It also writes packages that are wrong, for the Installer to refuse. The scenarios of the system run every mode of it but `sse`, for which QEMU does not do what a processor does. |
+| `faults/` | Does on purpose what a program may not do (reads kernel memory, divides by zero, asks the processor where the kernel has its tables, never ends ...), to show that the system ends it and nothing else. Some modes show what a program may do: `vector` keeps numbers in the vector registers while another program does the same, `replace` puts files in the place of others, `notify` tells the user something, and more of it than it may. It also writes packages that are wrong, for the Installer to refuse. The scenarios of the system run every mode of it but `sse`, for which QEMU does not do what a processor does. |
 | `xtask/` | The tool of this folder (`cargo xtask ...`). |
 | `programs.txt` | The list of the programs, and where each goes on the volume of DuffOS. |
 | `.cargo/config.toml` | How a program is compiled and linked. |
@@ -207,14 +207,17 @@ fn main() -> i32 {
   `replace` puts a file in the place of another one in one step, so that a
   power cut leaves the old one or the new one whole; `sync` waits until
   everything is on the disk), `time`, `random` (see "Random numbers and
-  universal time" below), `appearance` (how the user wants things to look;
-  see "Themes and languages" below), `mem`, `process` (ending, starting
+  universal time" below), `appearance` (how the user wants things to look)
+  and `lang` (the texts in the language of the user; see "Themes and
+  languages" below for both), `notify` (telling the user something when the
+  window is not in front; see "Notifications" below), `mem`, `cpu` (what the
+  processor can do that not every one can), `process` (ending, starting
   another program, reading what it writes, waiting for it), `registry` (the
   program's own keys, `apps/<id>/...`, and reading the rest), `programs`
   (what a file says about its program, the programs the system knows, the
   kind of a file), `packages` (reading, installing and removing packages:
   only a program of the system may write where they go), `net` (the network;
-  see "The network" below).
+  see "The network" below). With the feature `float` also `float::math`.
 * With the feature `gui` of the SDK: `gui::window` (the window, its
   events, drawing into it, menus), `gui::canvas`, `painter`, `font`,
   `theme` and `icons` (the drawing code the desktop itself draws with),
@@ -226,18 +229,20 @@ fn main() -> i32 {
   moving and deleting with a report of what was done).
 * A path that does not begin with `/` is read from the current folder of
   the program, which is the folder the prompt was in when it started it.
-* A program has one thread. It may use the floating-point and vector
+* A program has one thread, and with several programs that work each can
+  have a processor of its own. It may use the floating-point and vector
   registers, and finds in them what it left there, whatever other programs
-  do; the scenarios of the system show that. The compiler does without them
-  unless the program asks for them; see "Floating-point numbers" below.
+  do and whichever processor it goes on with; the scenarios of the system
+  show that. The compiler does without them unless the program asks for
+  them; see "Floating-point numbers" below.
 * What a program writes to a file is on the disk some seconds later by
   itself. One that tells the user that something is safe calls `fs::sync`
   first, as Notepad does before it says "Saved".
 * A program that panics prints where and why and ends with code 101. A
   program that does what it may not (touches memory that is not its own,
   runs an instruction that is the kernel's) is ended by the system, which
-  writes the reason to the log and hands it to whoever started the
-  program. If the program had a window, the desktop says so in a notice.
+  writes the reason to the log and hands it to whoever started the program.
+  If the program had a window, the desktop says so in a notification.
 * A program may read every file. It may change files under `/Home`, and
   elsewhere outside `/System` and `/Apps`; those two are for the programs
   of the system, which are the files in `/System/Apps`. The same holds
@@ -379,10 +384,10 @@ draw with the colours of `gui::theme`:
   although its size is the same, and draws everything again. Whoever keeps
   something that was made with the old look (a picture, a row of coloured
   letters) compares `appearance::changes()`.
-* `appearance::look()` says what is chosen: `theme`, `accent`, and also
-  `scale` and `language`, which are kept and told already and change nothing
-  yet. A program without a window calls `appearance::refresh()` first.
-  `hello.app --look` is the example.
+* `appearance::look()` says what is chosen: `theme`, `accent`, `language`,
+  and also `scale`, which is kept and told already and changes nothing yet.
+  A program without a window calls `appearance::refresh()` first. `hello.app
+  --look` is the example.
 * A program that was built before there were themes gets a light window in
   either theme.
 * The font shows the letters of Western and Central Europe, of Turkish and of
@@ -390,14 +395,26 @@ draw with the colours of `gui::theme`:
   nothing for it: where a letter is not built in, the SDK reads the font file
   of the system. What the font does not have (Greek, Cyrillic) is a `?`.
 
-Every text is written in English in the source. A text that is shown with
-`tr("...")` of the crate `duffos-lang` is looked up among the translations,
-which are kept in `languages/<language>/<id of the program>.txt` and are on the
-volume in `/System/Languages`. The desktop and what the SDK draws for a program
-(the window to choose a file, questions, the menu of a text field) speak
-Italian when the user has chosen it. The programs of this folder still speak
-English, but for `hello`, which shows how it is done, and what Clock and the
-Installer tell in a notice.
+**Every text is written in English in the source, and marked**:
+`tr("Close")` for one that is shown as it stands, `tf!("{name} is full.",
+name = ...)` for one with values, both of `duffos_sdk::lang`. A marked text
+is looked up among the translations when it is drawn, so a program that
+draws when it is told to follows a change of the language by itself. What
+the system or the SDK has to say about an error is there in the language of
+the user with `shown(&error)`; `{error}` alone is English, for the log and
+for the tests, which stay English in every language.
+
+The translations of the programs here are kept in `languages/<language>/<id
+of the program>.txt`, and are on the volume in `/System/Languages`. **A
+program that is installed from a package brings its own**, as
+`languages/<language>.txt` in its folder: a file `files/languages/it.txt` in
+its sources ends up there.
+
+The user chooses with `reg set system/language = it`. The desktop, and what
+the SDK draws for a program (the window to choose a file, questions, the
+menu of a text field), speak Italian then. The programs of this folder still
+speak English, but for the greeting of `hello`, which shows how it is done,
+and what Clock and the Installer tell in a notification.
 
 ```
 cargo xtask words
@@ -405,8 +422,36 @@ cargo xtask words
 
 says which marked texts of the programs and of the system have no
 translation, and what is wrong in the files of a language; `cargo test`
-fails for the same reasons. `../DuffOS/languages/README.md` explains the
-files.
+fails for the same reasons. (It does not look at files that a package
+brings.) `../DuffOS/languages/README.md` explains the files.
+
+### Notifications
+
+```rust
+use duffos_sdk::notify::{self, Kind, Notification};
+
+let told = notify::show(&Notification {
+    title: "The copy is done",
+    text: "All 24 files are in /Home/Backup.",
+    kind: Kind::Info,
+    argument: Some("/Home/Backup"),
+});
+// Later, if the user has seen it in the window: notify::withdraw(number).
+```
+
+* What is told stands at the lower right of the screen for eight seconds,
+  with the name and the picture of the program, and then in the list above
+  the clock. One of `Kind::Problem` stays until the user has answered it, so
+  it is for what must not be overlooked.
+* A click brings the window of the program to the front: it gets the event
+  `Again`, and `Window::asked` gives it the `argument`. If the program has
+  ended meanwhile it is started again, with that as its first argument.
+* A program can tell five things in ten seconds; what is more is refused
+  with `Error::Busy`. The user can want not to be disturbed, and finds
+  everything in the list only. So what has to be known for certain belongs
+  into the window.
+* Clock and the Installer are the examples, and `faults.app notify` does
+  everything that is refused.
 
 ### Random numbers and universal time
 
@@ -562,10 +607,10 @@ and its keys.
 
 ### How a package reaches a machine
 
-DuffOS reads one volume: its own. A package gets to a machine as a file
-on that volume. Since 0.6 the system has a network, but no HTTPS, and
-the page of a release speaks nothing else: DuffOS cannot fetch a package
-from GitHub.
+DuffOS reads one volume, that of the disk it was started from. A package
+gets to a machine as a file on that volume. Since 0.6 the system has a
+network, but no HTTPS, and the page of a release speaks nothing else: DuffOS
+cannot fetch a package from GitHub.
 
 * **With the image.** A line in `programs.txt` (above) puts the package
   into the image that `cargo xtask` builds in `../DuffOS`; a package that
@@ -598,15 +643,15 @@ is its package. The release, its tag and the package are called by the id
 and the version of the program, as the program says them of itself:
 `clock-1.1.0`, `clock-1.1.0.duff`.
 
-There is a release of every program that has a window and is not part of
-the system: Clock, in both versions, and Peek. (Curves is newer than those
-releases and has none yet.) There is none of the nine
-programs of the system: they come with the system, in every image of it,
-and the Installer refuses a package whose program has the id of one of
-them. Hello, Faults and Knock have no window, and a program without one
-cannot be packed. The releases `clock-1.0.0` and `clock-1.1.0` are the
-clock before it had alarms, a timer and a stopwatch; `clock-2.0.0` and
-`clock-2.1.0` are the one of DuffOS 0.6.0.
+There is a release of every program that has a window and is not part of the
+system: Clock, in both versions, and Peek. (Curves is newer than those
+releases and has none yet.) There is none of the nine programs of the
+system: they come with the system, in every image of it, and the Installer
+refuses a package whose program has the id of one of them. Hello, Faults and
+Knock have no window, and a program without one cannot be packed. The
+releases `clock-1.0.0` and `clock-1.1.0` are the clock before it had alarms,
+a timer and a stopwatch; `clock-2.0.0` and `clock-2.1.0` are the one of
+DuffOS 0.6.0.
 
 A package from that page has not been installed on a machine yet. The
 installations that were tried began with a package the image carried,
