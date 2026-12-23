@@ -5,7 +5,6 @@
 "View" = "Visualizza"
 "Show the icons" = "Mostra le icone"
 "Sort by" = "Ordina per"
-"Text file" = "File di testo"
 "Paste shortcut" = "Incolla collegamento"
 # Desktop is the name of the folder.
 "Open the folder Desktop" = "Apri la cartella Desktop"

@@ -3,6 +3,10 @@
 # those of the same file in the repository of the system.
 
 "Clock" = "Orologio"
+# Behind the name of a program.
+"version {version}" = "versione {version}"
+
+"The clock of the computer cannot be read." = "L'orologio del computer non si può leggere."
 
 # --- Files, folders and icons -----------------------------------------------------
 

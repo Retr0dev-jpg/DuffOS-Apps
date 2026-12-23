@@ -24,7 +24,6 @@
 "{size} on the volume (1 file)" = "{size} sul volume (1 file)"
 "{size} on the volume ({files} files)" = "{size} sul volume ({files} file)"
 "Installed" = "Installato"
-"version {version}" = "versione {version}"
 "not yet" = "non ancora"
 
 "The package was read and is whole." = "Il pacchetto è stato letto ed è integro."

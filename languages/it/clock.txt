@@ -26,7 +26,6 @@
 # Behind the date, where the hours are counted to 12.
 "(before noon)" = "(prima di mezzogiorno)"
 "(after noon)" = "(dopo mezzogiorno)"
-"The clock of the computer cannot be read." = "L'orologio del computer non si può leggere."
 
 # --- Alarms -----------------------------------------------------------------------
 

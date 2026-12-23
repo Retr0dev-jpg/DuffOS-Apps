@@ -37,7 +37,6 @@
 "Shortcut on the desktop" = "Collegamento sul desktop"
 "Rename..." = "Rinomina..."
 "Delete..." = "Elimina..."
-"Restore" = "Ripristina"
 "Delete for good..." = "Elimina definitivamente..."
 "New folder..." = "Nuova cartella..."
 "New text file..." = "Nuovo file di testo..."
