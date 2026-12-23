@@ -24,6 +24,7 @@
 
 extern crate alloc;
 
+mod notices;
 mod registers;
 
 use alloc::format;
@@ -76,6 +77,7 @@ const MODES: [(&str, &str, Mode); 22] = [
     ("bad-call", "makes a system call that does not exist", bad_call),
     ("registry", "changes keys of the registry that are not its own", registry_keys),
     ("replace", "puts files in the place of others, its own and the system's", replace),
+    ("notify", "tells the user more at once than a program may", notices::tell_too_much),
     ("panic", "panics, as a program with a mistake in it would", panics),
 ];
 
