@@ -9,7 +9,7 @@
 [workspace]
 resolver = "3"
 members = [
-    "hello", "faults", "peek", "notepad", "prompt", "explorer", "settings", "taskmgr", "installer", "desktop",
+    "hello", "faults", "threads", "peek", "notepad", "prompt", "explorer", "settings", "taskmgr", "installer", "desktop",
     "message", "regedit", "files", "clock", "clock-seconds", "knock", "curves", "curl", "pdf", "xtask"]
 # A program is built for DuffOS only, so a plain `cargo build` or
 # `cargo test` leaves the programs alone and covers what runs here: the tool,

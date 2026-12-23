@@ -7,6 +7,7 @@
 # and puts on the volume those that have a path.
 hello   /samples/hello.app
 faults  /samples/faults.app
+threads /samples/threads.app
 peek    /samples/peek.app
 knock   /samples/knock.app
 curves  float /samples/curves.app
