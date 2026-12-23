@@ -443,9 +443,11 @@ let told = notify::show(&Notification {
   with the name and the picture of the program, and then in the list above
   the clock. One of `Kind::Problem` stays until the user has answered it, so
   it is for what must not be overlooked.
-* A click brings the window of the program to the front: it gets the event
-  `Again`, and `Window::asked` gives it the `argument`. If the program has
-  ended meanwhile it is started again, with that as its first argument.
+* A click brings the window of the program to the front. If there is an
+  `argument`, the window gets the event `Again`, and `Window::asked` gives the
+  program that text. If the program has ended meanwhile it is started again,
+  with the `argument` as its first one. What a program without a window has
+  told only goes away.
 * A program can tell five things in ten seconds; what is more is refused
   with `Error::Busy`. The user can want not to be disturbed, and finds
   everything in the list only. So what has to be known for certain belongs
