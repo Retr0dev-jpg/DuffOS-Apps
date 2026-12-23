@@ -1349,7 +1349,6 @@ impl Editor {
         painter.text(file_x, text_y(status), &file, theme::TEXT_MUTED);
     }
 
-    /// Draws the window again if something changed.
     /// Looks whether the user has chosen another language, and says in it what
     /// the window keeps. Everything else is said anew whenever it is drawn.
     fn follow_language(&mut self) {
@@ -1362,6 +1361,7 @@ impl Editor {
         }
     }
 
+    /// Draws the window again if something changed.
     fn refresh(&mut self) {
         if !self.stale {
             return;

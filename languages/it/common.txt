@@ -42,13 +42,13 @@
 "Was in" = "Era in"
 "Nobody knows: it comes back to Home" = "Non si sa: tornerà in Home"
 "Deleted" = "Eliminato"
-# Where a shortcut leads.
-"{name} (the program \"{id}\")" = "{name} (il programma \"{id}\")"
+# Where a shortcut leads: one line behind "Porta a", of 32 characters.
+"{name} (the program \"{id}\")" = "{name} (\"{id}\")"
 "The program \"{id}\"" = "Il programma \"{id}\""
-"The program \"{id}\", which this system does not have" = "Il programma \"{id}\", che questo sistema non ha"
+"The program \"{id}\", which this system does not have" = "\"{id}\", un programma che non c'è"
 "{path}, which is not there any more" = "{path}, che non c'è più"
 "Nowhere: {why}" = "Da nessuna parte: {why}"
-"Unknown: the shortcut could not be read" = "Non si sa: il collegamento non si è potuto leggere"
+"Unknown: the shortcut could not be read" = "Non si sa: non si può leggere"
 
 # --- Copying and moving -----------------------------------------------------------
 

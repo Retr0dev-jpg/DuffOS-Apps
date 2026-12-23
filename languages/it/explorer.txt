@@ -62,7 +62,8 @@
 "Open with" = "Apri con"
 "Choose the program to open {name} with." = "Scegli il programma con cui aprire {name}."
 "No program is set for files like {name} ({kind}). Choose the program to open it with." = "Per i file come {name} ({kind}) non è impostato nessun programma. Scegli con quale aprirlo."
-"Always open .{ending} files with this program" = "Apri sempre i file .{ending} con questo programma"
+# One line with a box to tick, below the programs to choose from: 44 characters.
+"Always open .{ending} files with this program" = "Usalo sempre per i file .{ending}"
 "The choice could not be kept" = "La scelta non si è potuta salvare"
 "{name} is opened in {program} this once. That .{ending} files are always opened with it could not be written down: {why}." = "{name} si apre in {program} solo questa volta. Non si è potuto registrare che i file .{ending} si aprono sempre così: {why}."
 
