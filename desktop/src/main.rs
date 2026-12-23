@@ -310,6 +310,10 @@ struct View {
     /// and whether a program can be handed all of them. Asked for once,
     /// when it comes.
     carried: Option<(Vec<String>, bool)>,
+    /// Where the pointer has carried things over the desktop, whether a copy
+    /// of them is to be made, and whether they come from here; `None` while
+    /// nothing is carried over it.
+    over: Option<(i32, i32, bool, bool)>,
     /// What the test scenarios were last told letting go would do.
     told_over: String,
     /// The name that is being typed.
@@ -1585,6 +1589,7 @@ impl View {
     /// shows where the things would go, and tells the system what letting
     /// go would do.
     fn carried_over(&mut self, x: i32, y: i32, copy: bool, own: bool) {
+        self.over = Some((x, y, copy, own));
         let before = self.hovered.take();
         self.change_item(before);
         let taken = match &self.drag {
@@ -1652,6 +1657,7 @@ impl View {
         let before = core::mem::replace(&mut self.drop, Drop::Nowhere);
         self.change_drop(&before);
         self.carried = None;
+        self.over = None;
         self.told_over.clear();
     }
 
@@ -2257,6 +2263,7 @@ impl View {
                 self.drag = Drag::Nothing;
                 self.drop = Drop::Nowhere;
                 self.going = None;
+                self.over = None;
                 self.selection.clear();
                 self.told = self.told_now();
                 self.hovered = None;
@@ -2274,11 +2281,15 @@ impl View {
             // that is done.
             self.show();
             self.read();
-            // The icons have other numbers now: where something that is
-            // carried over them would go is worked out at its next move.
+            // The icons have other numbers now, and another one may stand under
+            // the pointer: where something that is carried over them would go is
+            // worked out again. The pointer may rest there and not move again
+            // before it lets go.
             self.drop = Drop::Nowhere;
-            self.told_over.clear();
             self.all_changed = true;
+            if let Some((x, y, copy, own)) = self.over {
+                self.carried_over(x, y, copy, own);
+            }
         }
     }
 }
@@ -2309,6 +2320,7 @@ fn main() -> i32 {
         asked_program: None,
         going: None,
         carried: None,
+        over: None,
         told_over: String::new(),
         naming: None,
         wanted: None,
