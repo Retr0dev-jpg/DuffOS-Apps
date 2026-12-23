@@ -25,6 +25,10 @@
 //! A package is not signed. Its sums show that it arrived as it was made,
 //! not who made it, and every question the Installer asks says so.
 //!
+//! What the window says is put together whenever it is drawn, for the user may
+//! choose another language meanwhile. What the package says of its program is in
+//! the language of the user if the package brings it.
+//!
 //! How a package is read and how an installation is kept whole is not
 //! here: it is `duffos_pack`, which is tested on the build machine, and
 //! which the system uses too when it starts, to undo an installation that
@@ -35,6 +39,7 @@
 
 extern crate alloc;
 
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::String;
@@ -51,9 +56,9 @@ use duffos_sdk::gui::painter::Painter;
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Look, Touch, pick_file};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
-use duffos_sdk::lang::{shown, tf, tr};
+use duffos_sdk::lang::{locale, shown, t, tf, tr, tr_name};
 use duffos_sdk::notify::{self, Kind, Notification};
-use duffos_sdk::packages::{self, Head, Here, Plan, Recovered};
+use duffos_sdk::packages::{self, Description, Head, Here, Plan, Recovered};
 use duffos_sdk::system::{self, LogLevel};
 use duffos_sdk::{env, println, test_line};
 use files::Disk;
@@ -70,34 +75,42 @@ duffos_sdk::program! {
     opens: "duff",
 }
 
-const TITLE: &str = "Installer";
+const TITLE: &str = t!("Installer");
 /// Where the panel that asks for a package begins.
 const FIRST_FOLDER: &str = "/Home";
 /// Blank space around what the window shows.
 const INSET: i32 = 2 * theme::PADDING;
 /// Height of a line of text.
 const LINE: i32 = CELL_H as i32 + 6;
-/// Width of the names in front of the facts.
-const NAMES: i32 = 11 * CELL_W as i32;
+/// Blank space between the names of the facts and the facts.
+const NAMES_GAP: i32 = 2 * CELL_W as i32;
 /// Height of a line of what the window says above its buttons.
 const MESSAGE_LINE: i32 = 20;
 /// Blank space between two buttons.
 const BUTTON_GAP: i32 = 8;
 /// What every question begins with below the facts: the sums of the
 /// package were right.
-const WHOLE: &str = "The package was read and is whole.";
+const WHOLE: &str = t!("The package was read and is whole.");
 /// What every question ends with: the sums of a package guard against
 /// damage, not against a package that somebody made to do harm.
-const NOT_SIGNED: &str = "Packages are not signed: nothing says who made this one.";
+const NOT_SIGNED: &str = t!("Packages are not signed: nothing says who made this one.");
 /// What the box says that the question about a new program has.
-const ON_DESKTOP: &str = "Put a shortcut on the desktop";
+const ON_DESKTOP: &str = t!("Put a shortcut on the desktop");
+
+/// Something the window says, in the language that is in use when it is asked.
+type Words = Box<dyn Fn() -> String>;
+
+/// A text that is always the same.
+fn text(text: &'static str) -> Words {
+    Box::new(move || String::from(tr(text)))
+}
 
 /// A size in words: "120 KB".
 fn size_words(bytes: u64) -> String {
     match bytes {
-        0..1024 => format!("{bytes} bytes"),
+        0..1024 => tf!("{count} bytes", count = bytes),
         1024..0x10_0000 => format!("{} KB", bytes.div_ceil(1024)),
-        _ => format!("{}.{} MB", bytes / 0x10_0000, bytes % 0x10_0000 * 10 / 0x10_0000),
+        _ => format!("{} MB", locale().decimal(bytes / 0x10_0000 * 10 + bytes % 0x10_0000 * 10 / 0x10_0000)),
     }
 }
 
@@ -116,27 +129,38 @@ enum Stop {
     Tick,
 }
 
+/// A package that was read and can be installed.
+struct Package {
+    /// The path of its file.
+    file: String,
+    head: Head,
+    plan: Plan,
+}
+
 struct View {
     window: Rc<Window>,
+    /// The name of the package, once there is one.
+    file: Option<String>,
+    package: Option<Rc<Package>>,
     /// What the window is about, in a line: the question, while one is
     /// asked.
-    heading: String,
-    /// What the package says about its program.
+    heading: Words,
+    /// What the package says about its program, or what packages are.
     about: String,
     /// What is known of the package, each with its name in front.
-    facts: Vec<(&'static str, String)>,
+    facts: Vec<(&'static str, Words)>,
     /// What the window says below the facts: what belongs to the question,
     /// or what came of it.
-    message: String,
+    message: Option<Words>,
     /// The message is about something that went wrong.
     warning: bool,
     /// What the Installer is doing, while it reads and while it copies.
-    status: String,
+    status: Option<Words>,
     /// While the files are copied: the bytes copied, and all of them.
     progress: Option<(u64, u64)>,
-    /// The buttons at the lower right. The first is the one Enter presses,
-    /// the last the one that changes nothing: Escape presses it, and so
-    /// does closing the window.
+    /// The buttons at the lower right, in English, as the box is. The first is
+    /// the one Enter presses, the last the one that changes nothing: Escape
+    /// presses it, and so does closing the window.
     buttons: Vec<&'static str>,
     /// The box at the lower left: its words, and whether it is ticked.
     tick: Option<(&'static str, bool)>,
@@ -175,7 +199,7 @@ impl View {
         let mut rects = Vec::with_capacity(self.buttons.len());
         let mut x = bounds.w - INSET;
         for label in self.buttons.iter().rev() {
-            let width = widgets::button_width(label);
+            let width = widgets::button_width(tr(label));
             x -= width;
             rects.push(Rect::new(x, y, width, theme::CONTROL_HEIGHT));
             x -= BUTTON_GAP;
@@ -190,7 +214,7 @@ impl View {
         let (words, _) = self.tick?;
         let buttons = self.button_rects(bounds);
         let most = buttons.first().map_or(bounds.w - INSET, |first| first.x - 2 * BUTTON_GAP) - INSET;
-        let width = (widgets::TICK_BOX + 8 + font::text_width(words)).min(most);
+        let width = (widgets::TICK_BOX + 8 + font::text_width(tr(words))).min(most);
         let y = bounds.h - INSET - theme::CONTROL_HEIGHT + (theme::CONTROL_HEIGHT - widgets::TICK_LINE) / 2;
         Some(Rect::new(INSET, y, width, widgets::TICK_LINE))
     }
@@ -214,13 +238,14 @@ impl View {
         painter.icon(Icon::Package, icons::HUGE, INSET, INSET, theme::TEXT);
         let x = INSET + icons::HUGE as i32 + theme::PADDING + 4;
         let room = bounds.w - x - INSET;
-        painter.bold(x, INSET, &fit(&self.heading, room), theme::TEXT);
+        painter.bold(x, INSET, &fit(&(self.heading)(), room), theme::TEXT);
         painter.text(x, INSET + LINE - 2, &fit(&self.about, room), theme::TEXT_MUTED);
 
         let mut y = INSET + icons::HUGE as i32 + INSET;
+        let names = self.facts.iter().map(|(name, _)| font::text_width(tr(name))).max().unwrap_or(0) + NAMES_GAP;
         for (name, fact) in &self.facts {
-            painter.text(INSET, y, name, theme::TEXT_MUTED);
-            painter.text(INSET + NAMES, y, &fit(fact, bounds.w - 2 * INSET - NAMES), theme::TEXT);
+            painter.text(INSET, y, tr(name), theme::TEXT_MUTED);
+            painter.text(INSET + names, y, &fit(&fact(), bounds.w - 2 * INSET - names), theme::TEXT);
             y += LINE;
         }
 
@@ -228,19 +253,20 @@ impl View {
         // or what the window has to say.
         let top = y + 8;
         let bottom = bounds.h - INSET - theme::CONTROL_HEIGHT - 12;
+        let status = self.status.as_ref().map(|status| status()).unwrap_or_default();
         if let Some((done, all)) = self.progress {
             let bar = Rect::new(INSET, top + 4, bounds.w - 2 * INSET, 8);
             painter.round(bar, 4, theme::DIVIDER);
             // A package of empty files is copied as soon as it is begun.
             let filled = (bar.w as u64 * done.min(all)).checked_div(all).map_or(bar.w, |filled| filled as i32);
             painter.round(Rect::new(bar.x, bar.y, filled.clamp(8, bar.w.max(8)), bar.h), 4, theme::ACCENT_MARK);
-            painter.text(INSET, bar.bottom() + 10, &fit(&self.status, bounds.w - 2 * INSET), theme::TEXT_MUTED);
-        } else if !self.message.is_empty() {
+            painter.text(INSET, bar.bottom() + 10, &fit(&status, bounds.w - 2 * INSET), theme::TEXT_MUTED);
+        } else if let Some(message) = &self.message {
             let sign = if self.warning { Icon::Warning } else { Icon::Info };
             let side = icons::SMALL as i32;
             painter.icon(sign, icons::SMALL, INSET, top + (MESSAGE_LINE - side) / 2, theme::ACCENT);
             let left = INSET + side + 8;
-            let mut lines = widgets::wrap(&self.message, cells(bounds.w - left - INSET));
+            let mut lines = widgets::wrap(&message(), cells(bounds.w - left - INSET));
             // What does not fit above the buttons ends in dots.
             let room = ((bottom - top) / MESSAGE_LINE).max(1) as usize;
             if lines.len() > room {
@@ -255,7 +281,7 @@ impl View {
                 painter.text(left, y, line, theme::TEXT);
             }
         } else {
-            painter.text(INSET, top + 2, &fit(&self.status, bounds.w - 2 * INSET), theme::TEXT_MUTED);
+            painter.text(INSET, top + 2, &fit(&status, bounds.w - 2 * INSET), theme::TEXT_MUTED);
         }
 
         // The box at the lower left, the buttons at the lower right. They
@@ -263,18 +289,21 @@ impl View {
         let busy = self.progress.is_some();
         if let (Some((words, ticked)), Some(rect)) = (self.tick, self.tick_rect(bounds)) {
             let hovered = !busy && self.hovered == Some(Stop::Tick);
-            widgets::tick_box(&mut painter, rect, rect.right(), words, ticked, hovered, !busy && self.focus == Stop::Tick);
+            widgets::tick_box(&mut painter, rect, rect.right(), tr(words), ticked, hovered, !busy && self.focus == Stop::Tick);
         }
         for (index, rect) in self.button_rects(bounds).into_iter().enumerate() {
             let look = if index == 0 { Look::Primary } else { Look::Plain };
             let touch = Touch::new(self.hovered == Some(Stop::Button(index)), self.pressed == Some(index))
                 .focused(self.focus == Stop::Button(index) && self.buttons.len() > 1)
                 .disabled(busy);
-            widgets::button(&mut painter, rect, self.buttons[index], look, touch);
+            widgets::button(&mut painter, rect, tr(self.buttons[index]), look, touch);
         }
     }
 
     fn draw(&self) {
+        if let Some(file) = &self.file {
+            self.window.set_title(&format!("{file} - {}", tr(TITLE)));
+        }
         self.window.draw(|canvas| {
             self.paint(canvas);
             canvas.bounds()
@@ -343,7 +372,12 @@ impl View {
                     false
                 }
                 WindowEvent::Close | WindowEvent::CloseRequest => return last,
-                WindowEvent::Resized => true,
+                // Also when things are to look otherwise, or to say something
+                // in another language.
+                WindowEvent::Resized => {
+                    self.read_about();
+                    true
+                }
                 WindowEvent::Key(key) if key.pressed => match self.key(key) {
                     Some(chosen) => return chosen,
                     None => true,
@@ -419,17 +453,20 @@ impl View {
     /// `tick` names one. Returns whether the answer was yes, and whether
     /// the box was ticked then.
     fn ask(&mut self, action: &'static str, tick: Option<&'static str>) -> (bool, bool) {
-        self.message = format!("{WHOLE} {NOT_SIGNED}");
+        self.message = Some(Box::new(|| format!("{} {}", tr(WHOLE), tr(NOT_SIGNED))));
         self.warning = false;
-        self.status.clear();
-        self.buttons = alloc::vec![action, "Cancel"];
+        self.status = None;
+        self.buttons = alloc::vec![action, t!("Cancel")];
         self.tick = tick.map(|words| (words, true));
+        // The question is told as the user reads it, the answer in English.
         test_line!(
             "installer",
-            "asks: {} {NOT_SIGNED} [{}]{}",
-            self.heading,
-            self.buttons.join(" | "),
-            self.tick.map(|(words, ticked)| format!(" ({}) {words}", mark(ticked))).unwrap_or_default()
+            "asks: {} {} [{} | {}]{}",
+            (self.heading)(),
+            tr(NOT_SIGNED),
+            tr(action),
+            tr("Cancel"),
+            self.tick.map(|(words, ticked)| format!(" ({}) {}", mark(ticked), tr(words))).unwrap_or_default()
         );
         let chosen = self.wait();
         let ticked = self.tick.is_some_and(|(_, ticked)| ticked);
@@ -441,15 +478,15 @@ impl View {
     }
 
     /// Says what came of it, below the facts, and waits for "Close".
-    /// `told` is the whole of what the window says, for the test scenarios;
-    /// `news` is the title and the text of the notification that says it to a
-    /// user who does not see the window.
-    fn end(&mut self, message: &str, told: &str, warning: bool, news: (String, String)) {
-        self.message = String::from(message);
+    /// `told` is the whole of what the window says, in English and for the
+    /// test scenarios; `news` is the title and the text of the notification
+    /// that says it to a user who does not see the window.
+    fn end(&mut self, message: Words, told: &str, warning: bool, news: (String, String)) {
+        self.message = Some(message);
         self.warning = warning;
-        self.status.clear();
+        self.status = None;
         self.progress = None;
-        self.buttons = alloc::vec!["Close"];
+        self.buttons = alloc::vec![t!("Close")];
         self.tick = None;
         let (title, text) = news;
         let kind = if warning { Kind::Warning } else { Kind::Info };
@@ -461,29 +498,45 @@ impl View {
     }
 
     /// Shows what a package holds and what installing it will do.
-    fn show(&mut self, file: &str, head: &Head, plan: &Plan) {
-        let description = &head.description;
-        self.about = description.about.clone();
+    fn show(&mut self, package: &Rc<Package>) {
+        self.package = Some(package.clone());
+        self.read_about();
+        let fact = |fact: fn(&Package) -> String| -> Words {
+            let package = package.clone();
+            Box::new(move || fact(&package))
+        };
         self.facts = alloc::vec![
-            ("Package", String::from(file)),
-            ("Goes to", format!("{}, and into the Menu", plan.folder)),
+            (t!("Package"), fact(|package| package.file.clone())),
+            (t!("Goes to"), fact(|package| tf!("{folder}, and into the Menu", folder = package.plan.folder))),
             (
-                "Needs",
-                format!(
-                    "{} on the volume ({} {})",
-                    size_words(plan.needs_bytes),
-                    head.files.len(),
-                    if head.files.len() == 1 { "file" } else { "files" }
-                ),
+                t!("Needs"),
+                fact(|package| {
+                    let size = size_words(package.plan.needs_bytes);
+                    match package.head.files.len() {
+                        1 => tf!("{size} on the volume (1 file)", size = size),
+                        files => tf!("{size} on the volume ({files} files)", size = size, files = files),
+                    }
+                }),
             ),
             (
-                "Installed",
-                match &plan.replaces {
-                    Some(old) => format!("version {}", old.version),
-                    None => String::from("not yet"),
-                },
+                t!("Installed"),
+                fact(|package| match &package.plan.replaces {
+                    Some(old) => tf!("version {version}", version = old.version),
+                    None => String::from(tr("not yet")),
+                }),
             ),
         ];
+    }
+
+    /// Reads what the package says about its program, or else says what a
+    /// package is.
+    fn read_about(&mut self) {
+        self.about = match (&self.package, &self.file) {
+            (Some(package), _) => packages::about_program(&package.file, &package.head),
+            // One that cannot be installed: the heading says so of its file.
+            (None, Some(file)) => file.clone(),
+            (None, None) => String::from(tr("A program comes as a package: a file whose name ends with .duff.")),
+        };
     }
 }
 
@@ -504,19 +557,30 @@ fn mark(ticked: bool) -> char {
 }
 
 /// The question before an installation, which the window has as its
-/// heading, and the word on the button that says yes. Where the program
-/// goes and what it takes is among the facts below the heading.
-fn asked(head: &Head, plan: &Plan) -> (String, &'static str) {
-    let description = &head.description;
-    let (name, version) = (&description.name, &description.version);
+/// heading. Where the program goes and what it takes is among the facts below
+/// the heading.
+fn question(package: &Package) -> String {
+    let description = &package.head.description;
+    let (name, version) = (tr_name(&description.name), &description.version);
+    let Some(old) = &package.plan.replaces else {
+        return tf!("Install {name} {version}?", name = name, version = version);
+    };
+    let (name, now) = (tr_name(&old.name), &old.version);
+    match package.plan.order {
+        Ordering::Greater => tf!("Replace {name} {now} with version {version}?", name = name, now = now, version = version),
+        Ordering::Equal => tf!("Install {name} {version} again?", name = name, version = now),
+        Ordering::Less => {
+            tf!("Replace {name} {now} with the older version {version}?", name = name, now = now, version = version)
+        }
+    }
+}
+
+/// The word on the button that says yes to it.
+fn action(plan: &Plan) -> &'static str {
     match (&plan.replaces, plan.order) {
-        (None, _) => (format!("Install {name} {version}?"), "Install"),
-        (Some(old), Ordering::Greater) => (format!("Replace {} {} with version {version}?", old.name, old.version), "Replace"),
-        (Some(old), Ordering::Equal) => (format!("Install {} {} again?", old.name, old.version), "Install again"),
-        (Some(old), Ordering::Less) => (
-            format!("Replace {} {} with the older version {version}?", old.name, old.version),
-            "Replace",
-        ),
+        (None, _) => t!("Install"),
+        (Some(_), Ordering::Equal) => t!("Install again"),
+        (Some(_), _) => t!("Replace"),
     }
 }
 
@@ -530,17 +594,19 @@ fn log(level: LogLevel, text: &str) {
 /// started for, or with the question which one.
 fn main() -> i32 {
     let Some(window) = Window::open() else {
-        println!("The Installer shows itself in a window, and the system has given it none.");
+        println!("{}", tr("The Installer shows itself in a window, and the system has given it none."));
         return 1;
     };
     let mut view = View {
         window,
-        heading: String::from("Install a program"),
-        about: String::from("A program comes as a package: a file whose name ends with .duff."),
+        file: None,
+        package: None,
+        heading: text(t!("Install a program")),
+        about: String::new(),
         facts: Vec::new(),
-        message: String::new(),
+        message: None,
         warning: false,
-        status: String::new(),
+        status: None,
         progress: None,
         buttons: Vec::new(),
         tick: None,
@@ -551,6 +617,7 @@ fn main() -> i32 {
         news: None,
         told: None,
     };
+    view.read_about();
     view.draw();
 
     // An installation that did not end is undone before another begins.
@@ -565,12 +632,17 @@ fn main() -> i32 {
         Err(failure) => {
             log(LogLevel::Warn, &format!("Installer — what an installation left behind could not be put right: {failure}"));
             test_line!("installer", "could not put right: {failure}");
-            let said = format!(
-                "An installation did not end, and what it left behind could not be put right: {}. Nothing can be installed until it is; restarting the system may help.",
-                shown(&failure)
+            let told = format!(
+                "An installation did not end, and what it left behind could not be put right: {failure}. Nothing can be installed until it is; restarting the system may help."
             );
             let news = (String::from(tr("No program can be installed right now")), sentence(&format!("{}", shown(&failure))));
-            view.end(&said, &said, true, news);
+            let said = Box::new(move || {
+                tf!(
+                    "An installation did not end, and what it left behind could not be put right: {why}. Nothing can be installed until it is; restarting the system may help.",
+                    why = shown(&failure)
+                )
+            });
+            view.end(said, &told, true, news);
             return 1;
         }
     }
@@ -584,8 +656,11 @@ fn main() -> i32 {
         },
     };
     let name = String::from(name_of(&file));
-    view.window.set_title(&format!("{name} - {TITLE}"));
-    view.status = format!("Reading {name}...");
+    view.file = Some(name.clone());
+    view.status = Some({
+        let name = name.clone();
+        Box::new(move || tf!("Reading {name}...", name = name))
+    });
     view.draw();
 
     let mut here = Here;
@@ -594,17 +669,19 @@ fn main() -> i32 {
         Err(refusal) => {
             log(LogLevel::Warn, &format!("Installer — {file} was not installed: {refusal}"));
             test_line!("installer", "refused {file}: {refusal}");
-            view.heading = String::from("This package cannot be installed");
-            view.about = name.clone();
-            let why = format!("{}", shown(&refusal));
-            let said = format!("{name} cannot be installed: {why}. Nothing was changed.");
-            let news = (String::from(tr("This package cannot be installed")), sentence(&why));
-            view.end(&format!("{} Nothing was changed.", sentence(&why)), &said, true, news);
+            view.heading = text(t!("This package cannot be installed"));
+            view.read_about();
+            let told = format!("{name} cannot be installed: {refusal}. Nothing was changed.");
+            let why = move || sentence(&format!("{}", shown(&refusal)));
+            let news = (String::from(tr("This package cannot be installed")), why());
+            view.end(Box::new(move || format!("{} {}", why(), tr("Nothing was changed."))), &told, true, news);
             return 1;
         }
     };
+    let package = Rc::new(Package { file, head, plan });
+    view.show(&package);
+    let Package { file, head, plan } = &*package;
     let description = &head.description;
-    view.show(&file, &head, &plan);
     test_line!(
         "installer",
         "{file} holds {} {} ({}), {} {}, for {}",
@@ -615,25 +692,37 @@ fn main() -> i32 {
         if head.files.len() == 1 { "file" } else { "files" },
         plan.folder
     );
-    let (question, action) = asked(&head, &plan);
-    view.heading = question;
+    view.heading = {
+        let package = package.clone();
+        Box::new(move || question(&package))
+    };
     // A program that is new gets a shortcut on the desktop unless the user
     // says no. One that takes the place of a version leaves the desktop as
     // the user has it.
-    let (yes, on_desktop) = view.ask(action, plan.replaces.is_none().then_some(ON_DESKTOP));
+    let (yes, on_desktop) = view.ask(action(plan), plan.replaces.is_none().then_some(ON_DESKTOP));
     if !yes {
         test_line!("installer", "left {file} alone");
         return 0;
     }
 
-    view.heading = format!("Installing {} {}", description.name, description.version);
-    view.status = String::from("Installing...");
+    view.heading = {
+        let package = package.clone();
+        Box::new(move || {
+            let Description { name, version, .. } = &package.head.description;
+            tf!("Installing {name} {version}", name = tr_name(name), version = version)
+        })
+    };
+    view.message = None;
+    view.status = Some(text(t!("Installing...")));
     view.progress = Some((0, head.bytes));
     view.draw();
     let all = head.bytes;
-    let result = packages::install_file(&mut here, &file, &head, &plan, |copying, copied| {
+    let result = packages::install_file(&mut here, file, head, plan, |copying, copied| {
         view.progress = Some((copied, all));
-        view.status = format!("Copying {copying}");
+        view.status = Some({
+            let copying = String::from(copying);
+            Box::new(move || tf!("Copying {file}", file = copying))
+        });
         test_line!("installer", "copying {copying}: {copied} of {all} bytes");
         view.draw();
     });
@@ -652,14 +741,18 @@ fn main() -> i32 {
             };
             log(LogLevel::Ok, &done);
             test_line!("installer", "installed {} {} in {}", description.id, description.version, plan.folder);
-            view.facts[3].1 = format!("version {}", description.version);
+            view.facts[3].1 = {
+                let version = description.version.clone();
+                Box::new(move || tf!("version {version}", version = version))
+            };
             let placed = on_desktop.then(|| {
                 shortcut::place(&mut Disk, standard::FOLDER, &description.name, &Shortcut::to_program(&description.id))
             });
-            let found = match placed {
+            let (found, told): (Words, String) = match placed {
                 Some(Ok(link)) => {
                     test_line!("installer", "put {} on the desktop as {link}", description.id);
-                    String::from("It is in the Menu and on the desktop now.")
+                    const BOTH: &str = t!("It is in the Menu and on the desktop now.");
+                    (text(BOTH), String::from(BOTH))
                 }
                 Some(Err(error)) => {
                     let logged = widgets::explain_in_english(error);
@@ -668,24 +761,49 @@ fn main() -> i32 {
                         &format!("Installer — no shortcut to {} could be put on the desktop: {logged}", description.name),
                     );
                     test_line!("installer", "no shortcut on the desktop: {logged}");
-                    format!("It is in the Menu now. A shortcut could not be put on the desktop. {}", widgets::explain(error))
+                    (
+                        Box::new(move || {
+                            tf!(
+                                "It is in the Menu now. A shortcut could not be put on the desktop. {why}",
+                                why = widgets::explain(error)
+                            )
+                        }),
+                        format!("It is in the Menu now. A shortcut could not be put on the desktop. {logged}"),
+                    )
                 }
-                None => String::from("It is in the Menu now."),
+                None => {
+                    const MENU: &str = t!("It is in the Menu now.");
+                    (text(MENU), String::from(MENU))
+                }
             };
-            view.heading = format!("{} {} is installed", description.name, description.version);
-            let said = format!("{}. {found}", view.heading);
-            let title = tf!("{name} {version} is installed", name = description.name, version = description.version);
-            view.end(&found, &said, false, (title, String::from(tr("It is in the Menu now."))));
+            let heading = {
+                let package = package.clone();
+                move || {
+                    let Description { name, version, .. } = &package.head.description;
+                    tf!("{name} {version} is installed", name = tr_name(name), version = version)
+                }
+            };
+            let title = heading();
+            view.heading = Box::new(heading);
+            let told = format!("{} {} is installed. {told}", description.name, description.version);
+            view.end(found, &told, false, (title, String::from(tr("It is in the Menu now."))));
             0
         }
         Err(error) => {
             log(LogLevel::Warn, &format!("Installer — {file} was not installed: {error}"));
             test_line!("installer", "failed {file}: {error}");
-            view.heading = format!("{} {} was not installed", description.name, description.version);
-            let why = format!("{}", shown(&error));
-            let said = format!("{} could not be installed: {why}.", description.name);
-            let title = tf!("{name} {version} was not installed", name = description.name, version = description.version);
-            view.end(&sentence(&why), &said, true, (title, sentence(&why)));
+            let heading = {
+                let package = package.clone();
+                move || {
+                    let Description { name, version, .. } = &package.head.description;
+                    tf!("{name} {version} was not installed", name = tr_name(name), version = version)
+                }
+            };
+            let told = format!("{} could not be installed: {error}.", description.name);
+            let why = move || sentence(&format!("{}", shown(&error)));
+            let news = (heading(), why());
+            view.heading = Box::new(heading);
+            view.end(Box::new(why), &told, true, news);
             1
         }
     }

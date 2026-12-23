@@ -1,8 +1,54 @@
-# Italian: the Installer. Its window is still in English; these are the texts of
-# its notifications.
+# Italian: the Installer.
+
+# --- The question -----------------------------------------------------------------
+
+"Install a program" = "Installa un programma"
+"A program comes as a package: a file whose name ends with .duff." = "Un programma arriva in un pacchetto: un file che finisce con .duff."
+"Reading {name}..." = "Lettura di {name}..."
+"Install {name} {version}?" = "Installare {name} {version}?"
+"Replace {name} {now} with version {version}?" = "Sostituire {name} {now} con la versione {version}?"
+"Replace {name} {now} with the older version {version}?" = "Sostituire {name} {now} con la versione precedente {version}?"
+"Install {name} {version} again?" = "Installare di nuovo {name} {version}?"
+# The buttons that say yes to it.
+"Install" = "Installa"
+"Install again" = "Installa di nuovo"
+"Replace" = "Sostituisci"
+
+# --- What is known of the package -------------------------------------------------
+# Each in front of what is known.
+
+"Package" = "Pacchetto"
+"Goes to" = "Va in"
+"{folder}, and into the Menu" = "{folder}, e nel Menu"
+"Needs" = "Occupa"
+"{size} on the volume (1 file)" = "{size} sul volume (1 file)"
+"{size} on the volume ({files} files)" = "{size} sul volume ({files} file)"
+"{count} bytes" = "{count} byte"
+"Installed" = "Installato"
+"version {version}" = "versione {version}"
+"not yet" = "non ancora"
+
+"The package was read and is whole." = "Il pacchetto è stato letto ed è integro."
+"Packages are not signed: nothing says who made this one." = "I pacchetti non sono firmati: nulla dice chi ha fatto questo."
+"Put a shortcut on the desktop" = "Metti un collegamento sul desktop"
+
+# --- While it is installed --------------------------------------------------------
+
+"Installing {name} {version}" = "Installazione di {name} {version}"
+"Installing..." = "Installazione in corso..."
+"Copying {file}" = "Copia di {file}"
+
+# --- What came of it --------------------------------------------------------------
+# Some of them are the texts of its notifications too.
 
 "{name} {version} is installed" = "{name} {version} è installato"
 "It is in the Menu now." = "Ora è nel Menu."
+"It is in the Menu and on the desktop now." = "Ora è nel Menu e sul desktop."
+"It is in the Menu now. A shortcut could not be put on the desktop. {why}" = "Ora è nel Menu. Sul desktop non si è potuto mettere un collegamento. {why}"
 "{name} {version} was not installed" = "{name} {version} non è stato installato"
 "This package cannot be installed" = "Questo pacchetto non si può installare"
+"Nothing was changed." = "Non è stato modificato nulla."
 "No program can be installed right now" = "Al momento non si può installare nessun programma"
+"An installation did not end, and what it left behind could not be put right: {why}. Nothing can be installed until it is; restarting the system may help." = "Un'installazione non è finita, e quello che ha lasciato non si è potuto sistemare: {why}. Fino ad allora non si può installare nulla. Riavviare il sistema può aiutare."
+
+"The Installer shows itself in a window, and the system has given it none." = "Installazione si mostra in una finestra, e il sistema non gliene ha data nessuna."
