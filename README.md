@@ -396,7 +396,8 @@ which are kept in `languages/<language>/<id of the program>.txt` and are on the
 volume in `/System/Languages`. The desktop and what the SDK draws for a program
 (the window to choose a file, questions, the menu of a text field) speak
 Italian when the user has chosen it. The programs of this folder still speak
-English, but for `hello`, which shows how it is done.
+English, but for `hello`, which shows how it is done, and what Clock and the
+Installer tell in a notice.
 
 ```
 cargo xtask words
