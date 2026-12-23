@@ -670,45 +670,50 @@ fn packages(folder: &str) -> i32 {
 /// free.
 fn fill(file: &str, leave: &str) -> i32 {
     /// Bytes that are written at a time.
-    const PIECE: usize = 4 * 1024 * 1024;
+    const PIECE: u64 = 4 * 1024 * 1024;
+    /// The last of them come by themselves.
+    const LAST: u64 = 512 * 1024;
     let Ok(leave) = leave.parse::<u64>() else {
         println!("faults: \"{leave}\" is not a number of KiB");
         return 2;
     };
-    let volume = match fs::volume() {
-        Ok(volume) => volume,
-        Err(error) => {
-            println!("faults: the volume does not say how much room it has: {}", fs::describe(error));
-            return 1;
-        }
-    };
-    let Some(bytes) = volume.free_bytes.checked_sub(leave * 1024) else {
-        println!("faults: only {} KiB of the volume are free", volume.free_bytes / 1024);
-        return 1;
-    };
-    // The file takes whole pieces of the volume.
-    let cluster = u64::from(volume.cluster_bytes.max(1));
-    let bytes = bytes / cluster * cluster;
-    let piece = vec![0xA5u8; PIECE];
+    let piece = vec![0xA5u8; PIECE as usize];
     let mut written = 0u64;
-    while written < bytes {
-        let count = (bytes - written).min(PIECE as u64) as usize;
-        let result = if written == 0 { fs::write(file, &piece[..count]) } else { fs::append(file, &piece[..count]) };
+    loop {
+        // Asked before each piece, because the system writes to the volume as
+        // well: its log, for one, which leaves the last megabyte to others.
+        let volume = match fs::volume() {
+            Ok(volume) => volume,
+            Err(error) => {
+                println!("faults: the volume does not say how much room it has: {}", fs::describe(error));
+                return 1;
+            }
+        };
+        let left = match volume.free_bytes.checked_sub(leave.saturating_mul(1024)) {
+            // The file takes whole pieces of the volume.
+            Some(left) => left - left % u64::from(volume.cluster_bytes.max(1)),
+            None if written == 0 => {
+                println!("faults: only {} KiB of the volume are free", volume.free_bytes / 1024);
+                return 1;
+            }
+            None => 0,
+        };
+        let count = match left {
+            0 => {
+                println!("faults: wrote {file} ({} KiB); {} KiB of the volume are free", written / 1024, volume.free_bytes / 1024);
+                return 0;
+            }
+            1..=LAST => left,
+            _ => (left - LAST).min(PIECE),
+        };
+        let bytes = &piece[..count as usize];
+        let result = if written == 0 { fs::write(file, bytes) } else { fs::append(file, bytes) };
         if let Err(error) = result {
             println!("faults: {file}: {} (after {} KiB)", fs::describe(error), written / 1024);
             return 1;
         }
-        written += count as u64;
+        written += count;
     }
-    match fs::volume() {
-        Ok(now) => println!(
-            "faults: wrote {file} ({} KiB); {} KiB of the volume are free",
-            written / 1024,
-            now.free_bytes / 1024
-        ),
-        Err(error) => println!("faults: wrote {file} ({} KiB); {}", written / 1024, fs::describe(error)),
-    }
-    0
 }
 
 fn main() -> i32 {
