@@ -40,6 +40,8 @@
 //!   lie where there is no memory of its own, at the end of all addresses among
 //!   others, and one whose memory a second thread takes away in the meantime,
 //! * `crash menu`: this program asks for a menu at a point that is on no screen,
+//! * `crash event`: this program waits for what happens to its window, a key for
+//!   instance, all but for ever,
 //! * `crash test-program <path>`: writes the program the kernel tests user
 //!   space with at boot to a file, so that it can be started from there,
 //! * `crash detached <path> [argument]`: starts a program and lets go of it
@@ -68,7 +70,7 @@ use alloc::sync::Arc;
 use core::arch::asm;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use duffos_sdk::abi::call;
+use duffos_sdk::abi::{FOREVER, call};
 use duffos_sdk::files::{self as fs, path};
 use duffos_sdk::gui::menu::MenuItem;
 use duffos_sdk::process::{self, Exit};
@@ -184,6 +186,10 @@ pub fn command(line: &str, session: &mut Session) -> bool {
             let items = [(1, "One"), (2, "Two")].map(|(id, text)| MenuItem::new(id, text));
             session.terminal.window().popup_menu(i32::MAX, i32::MIN, items.into());
         }
+        "crash event" => match waits_for_an_event(session) {
+            Ok(()) => session.print("I waited nearly for ever, until something came.\n"),
+            Err(error) => refused(session, line, error),
+        },
         "crash keys" => {
             if let Err(error) = test::tell_ways_to_the_screen() {
                 refused(session, line, error);
@@ -282,6 +288,22 @@ pub fn command(line: &str, session: &mut Session) -> bool {
         _ => return false,
     }
     true
+}
+
+/// Waits for an event of the window with the longest limit there is that is not without one.
+/// The event itself is lost.
+fn waits_for_an_event(session: &mut Session) -> Result<(), Error> {
+    // An event is six numbers of 32 bits.
+    let mut record = [0u8; 24];
+    let (at, _) = sys::span_mut(&mut record);
+    // SAFETY: the kernel writes one event to the address, which is that of `record`.
+    let event_within = |milliseconds| unsafe { sys::ask(call::WINDOW_EVENT, [at, milliseconds, 0, 0, 0, 0]) };
+    // What has happened already is not what this waits for: the key that ended the line, for one.
+    while event_within(0).is_ok() {}
+    session.print("Waiting for a key, nearly for ever.\n");
+    session.terminal.render();
+    event_within(FOREVER - 1)?;
+    Ok(())
 }
 
 /// Puts numbers into the x87 and SSE registers, lets the kernel use them, and

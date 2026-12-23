@@ -1,6 +1,7 @@
 //! What a program with several threads can do that it may not, or that would be a mistake in a
 //! kernel that looks at the memory of a program once and uses it later.
 
+use alloc::vec::Vec;
 use core::hint::spin_loop;
 use core::ptr::NonNull;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -8,7 +9,7 @@ use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use duffos_sdk::abi::{Error, ThreadSpec, call, thread as limits};
 use duffos_sdk::sync::Mutex;
 use duffos_sdk::thread::Level;
-use duffos_sdk::{env, mem, println, sys, thread, time};
+use duffos_sdk::{env, fs, mem, println, process, sys, thread, time};
 
 use crate::{KERNEL_HIGH, refused};
 
@@ -322,4 +323,49 @@ pub fn ends_in_calls() -> i32 {
         let _ = thread::spawn("the end", || duffos_sdk::process::exit(0)).map(thread::JoinHandle::join);
     }
     0
+}
+
+/// The most that one call writes to a file.
+const LONG: usize = 16 << 20;
+/// A file of that length that is no program.
+const LONG_FILE: &str = "/tmp/faults-long";
+
+/// Has the system keep something long for each of the threads at once: what goes into a file, in a
+/// folder that does not exist, and the file of a program, which is none. The system has to refuse
+/// that because of the folder and because of the file, and not because it has no memory left.
+pub fn hands_over_long_data() -> i32 {
+    let Ok(data) = mem::map(LONG) else {
+        println!("faults: THERE IS NO MEMORY FOR ME.");
+        return 3;
+    };
+    // SAFETY: the memory is this program's, has zeros in it, and nobody writes to it.
+    let data = unsafe { core::slice::from_raw_parts(data.as_ptr(), LONG) };
+    if let Err(error) = fs::write(LONG_FILE, data) {
+        println!("faults: I CANNOT WRITE A LONG FILE: {}", error.message());
+        return 3;
+    }
+    let writes: fn(&[u8]) -> bool = |data| fs::write("/tmp/faults-nowhere/file", data) == Err(Error::NotFound);
+    let starts: fn(&[u8]) -> bool = |_| matches!(process::spawn(LONG_FILE, &[], false), Err(Error::NotAProgram));
+    let (mut calls, mut as_expected) = (0, 0);
+    for (work, times) in [(writes, 8), (starts, 1)] {
+        let mut threads = Vec::new();
+        while let Ok(thread) = thread::spawn("long", move || (0..times).filter(|_| work(data)).count()) {
+            threads.push(thread);
+            calls += times;
+        }
+        // The memory of those before is back, unless the system has kept what it had for them.
+        if threads.len() + 1 < thread::MAX_THREADS {
+            println!("faults: I GET {} THREADS ONLY.", threads.len());
+            return 3;
+        }
+        as_expected += threads.into_iter().map(thread::JoinHandle::join).sum::<usize>();
+    }
+    let _ = fs::remove(LONG_FILE);
+    if as_expected == calls {
+        println!("faults: {calls} times something long was handed over, and each time it was looked at.");
+        0
+    } else {
+        println!("faults: OF {calls} CALLS ONLY {as_expected} WERE LOOKED AT.");
+        3
+    }
 }

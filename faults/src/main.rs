@@ -24,6 +24,7 @@
 
 extern crate alloc;
 
+mod edges;
 mod level;
 mod notices;
 mod registers;
@@ -58,7 +59,7 @@ const KERNEL_LOW: usize = 0x10_0000;
 /// and returns the code to end with if it was a call that is refused.
 type Mode = fn() -> i32;
 
-const MODES: [(&str, &str, Mode); 31] = [
+const MODES: [(&str, &str, Mode); 33] = [
     ("read-kernel", "reads memory of the kernel", read_kernel),
     ("write-kernel", "writes to memory of the kernel", write_kernel),
     ("jump-kernel", "jumps to an address of the kernel", jump_kernel),
@@ -84,7 +85,9 @@ const MODES: [(&str, &str, Mode); 31] = [
     ("bad-pointer", "hands a system call addresses that are not its own", bad_pointer),
     ("bad-call", "makes a system call that does not exist", bad_call),
     ("disks", "uses the disks past the file system", raw_disks),
+    ("edges", "hands every system call numbers at the edges of what there can be", edges::hands_over_edges),
     ("threads", "asks for threads that cannot be", threads::asks_for_the_impossible),
+    ("long-data", "hands long files over from all its threads at once", threads::hands_over_long_data),
     ("leave", "ends while its threads are in the middle of calls", threads::ends_in_calls),
     ("registry", "changes keys of the registry that are not its own", registry_keys),
     ("replace", "puts files in the place of others, its own and the system's", replace),
