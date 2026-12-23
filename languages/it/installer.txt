@@ -19,13 +19,11 @@
 # --- What is known of the package -------------------------------------------------
 # Each in front of what is known.
 
-"Package" = "Pacchetto"
 "Goes to" = "Va in"
 "{folder}, and into the Menu" = "{folder}, e nel Menu"
 "Needs" = "Occupa"
 "{size} on the volume (1 file)" = "{size} sul volume (1 file)"
 "{size} on the volume ({files} files)" = "{size} sul volume ({files} file)"
-"{count} bytes" = "{count} byte"
 "Installed" = "Installato"
 "version {version}" = "versione {version}"
 "not yet" = "non ancora"

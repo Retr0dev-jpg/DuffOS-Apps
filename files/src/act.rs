@@ -10,13 +10,15 @@
 //! Deleting puts a thing into the Recycle Bin (`duffos_desk::bin`), from
 //! where it can be brought back; what the bin does not take, and what is
 //! deleted with Shift held, is deleted for good after a question.
+//!
+//! What is said is in the language in use. The name of a folder is not
+//! translated: it is what the folder is called on the disk.
 
-use alloc::format;
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use duffos_desk::bin::{self, Thing, Trouble};
-use duffos_desk::shortcut::{self, Shortcut};
+use duffos_desk::shortcut::{self, Points, Shortcut};
 use duffos_desk::standard;
 use duffos_explorer::drop::{self, Dropping};
 use duffos_explorer::ops::{self, Halt, Measure};
@@ -26,6 +28,7 @@ use duffos_sdk::clipboard;
 use duffos_sdk::drag::Effect;
 use duffos_sdk::files::{FsError, Metadata, path};
 use duffos_sdk::gui::widgets;
+use duffos_sdk::lang::{Said, shown, tf, tr, tr_name};
 use duffos_sdk::programs::{self, Content};
 
 use crate::{Kinds, Refusal, kinds};
@@ -37,7 +40,7 @@ pub const MAX_OPENED: usize = 8;
 /// The folders on the way to a folder, from the top: the names the user
 /// reads, not the path.
 pub fn way_to(folder: &str) -> Vec<&str> {
-    let mut way = alloc::vec![Place::Computer.label()];
+    let mut way = alloc::vec![tr(Place::Computer.label())];
     way.extend(path::components(folder));
     way
 }
@@ -85,13 +88,9 @@ pub struct Deleted {
 }
 
 impl Deleted {
-    /// What the status line says about it; empty if nothing is gone.
-    pub fn said(&self) -> String {
-        if self.gone.is_empty() {
-            return String::new();
-        }
-        let names: Vec<&str> = self.gone.iter().map(|target| path::file_name(target).unwrap_or(target)).collect();
-        several::deleted(&names)
+    /// What the status line says about it; `None` if nothing is gone.
+    pub fn said(&self) -> Option<Said> {
+        (!self.gone.is_empty()).then(|| several::deleted(&names_in(&self.gone)))
     }
 
     /// What has to be told when not everything is gone. Nothing, if the
@@ -128,7 +127,7 @@ pub fn delete(files: &mut dyn Files, targets: &[String], go_on: &mut dyn FnMut()
 
 /// Remembers the things for pasting: as copies, or to be moved. Returns
 /// what the status line says.
-pub fn copy(folder: &str, entries: &[Metadata], cut: bool) -> String {
+pub fn copy(folder: &str, entries: &[Metadata], cut: bool) -> Said {
     clipboard::set_files(paths_of(folder, entries), cut);
     several::copied(&names_of(entries), cut)
 }
@@ -149,42 +148,54 @@ pub enum Pasted {
 /// Copies or moves the things at these paths into the folder `into`, one
 /// after the other. The first one that cannot be done ends it: what came
 /// before it is done, and the words say so.
+///
+/// `place` is what the folder is called in a sentence: "in this folder", "on
+/// the desktop". It is English here and in the functions below, and marked for
+/// the translators.
 fn put(
     files: &mut dyn Files,
     sources: &[String],
     cut: bool,
     into: &str,
-    place: &str,
+    place: &'static str,
     go_on: &mut dyn FnMut() -> bool,
 ) -> Pasted {
     if sources.is_empty() {
         return Pasted::Nothing;
     }
-    let done = if cut { "moved" } else { "copied" };
     match ops::paste(files, sources, cut, into, go_on) {
         Ok(names) => Pasted::Done { names, cut },
         Err((_, Halt::Stopped)) => Pasted::Stopped,
         Err((source, Halt::Error(error))) => {
             let name = path::file_name(&source).unwrap_or(&source);
             let mut text = match error {
-                FsError::AlreadyExists => {
-                    format!("There is already something called {name} {place}. Give one of the two another name first.")
-                }
-                FsError::NotFound => format!("{name} is not where it was any more."),
-                other => format!("{name} could not be {done} here. {}", widgets::explain(other)),
+                FsError::AlreadyExists => tf!(
+                    "There is already something called {name} {place}. Give one of the two another name first.",
+                    name = name,
+                    place = tr(place)
+                ),
+                FsError::NotFound => tf!("{name} is not where it was any more.", name = name),
+                other if cut => tf!("{name} could not be moved here. {why}", name = name, why = widgets::explain(other)),
+                other => tf!("{name} could not be copied here. {why}", name = name, why = widgets::explain(other)),
             };
             // The things in front of it in the row are where they were to go.
             let before = sources.iter().position(|other| *other == source).unwrap_or(0);
-            match before {
-                0 => {}
-                1 => text.push_str(&format!(" The one thing before it was {done}.")),
-                more => text.push_str(&format!(" The {more} things before it were {done}.")),
+            let done = match (before, cut) {
+                (0, _) => None,
+                (1, true) => Some(String::from(tr("The one thing before it was moved."))),
+                (1, false) => Some(String::from(tr("The one thing before it was copied."))),
+                (more, true) => Some(tf!("The {count} things before it were moved.", count = more)),
+                (more, false) => Some(tf!("The {count} things before it were copied.", count = more)),
+            };
+            if let Some(done) = done {
+                text.push(' ');
+                text.push_str(&done);
             }
             let title = match (before, cut) {
-                (0, true) => "Nothing was moved",
-                (0, false) => "Nothing was copied",
-                (_, true) => "Not everything was moved",
-                (_, false) => "Not everything was copied",
+                (0, true) => tr("Nothing was moved"),
+                (0, false) => tr("Nothing was copied"),
+                (_, true) => tr("Not everything was moved"),
+                (_, false) => tr("Not everything was copied"),
             };
             Pasted::Failed(Words::new(title, text))
         }
@@ -193,7 +204,7 @@ fn put(
 
 /// Puts what was copied or cut into the folder `into`. `place` is what
 /// the folder is called in a sentence: "in this folder", "on the desktop".
-pub fn paste(files: &mut dyn Files, into: &str, place: &str, go_on: &mut dyn FnMut() -> bool) -> Pasted {
+pub fn paste(files: &mut dyn Files, into: &str, place: &'static str, go_on: &mut dyn FnMut() -> bool) -> Pasted {
     let Some((sources, cut)) = clipboard::files() else {
         return Pasted::Nothing;
     };
@@ -211,7 +222,7 @@ pub fn move_into(
     files: &mut dyn Files,
     sources: &[String],
     into: &str,
-    place: &str,
+    place: &'static str,
     go_on: &mut dyn FnMut() -> bool,
 ) -> Pasted {
     put(files, sources, true, into, place, go_on)
@@ -247,7 +258,7 @@ pub fn drop_into(
     sources: &[String],
     copy: bool,
     into: &str,
-    place: &str,
+    place: &'static str,
     go_on: &mut dyn FnMut() -> bool,
 ) -> Pasted {
     match would_drop(sources, into, copy) {
@@ -279,8 +290,8 @@ pub fn can_paste() -> bool {
 /// goes on.
 pub fn pasting() -> &'static str {
     match clipboard::files() {
-        Some((_, true)) => "Moving...",
-        _ => "Copying...",
+        Some((_, true)) => tr("Moving..."),
+        _ => tr("Copying..."),
     }
 }
 
@@ -307,6 +318,20 @@ pub fn shortcut_to(target: &str) -> (String, Shortcut) {
     (String::from(name), Shortcut::to_target(target))
 }
 
+/// What the user reads as the name of a shortcut that is called `label`, as the
+/// Desktop shows it below the icon: the name of a program or of a folder of the
+/// system in the language in use, everything else as it is.
+fn read_as(label: &str, shortcut: &Shortcut) -> String {
+    let thing = match &shortcut.points {
+        Points::Program(id) => programs::file_of(id).and_then(|file| programs::about(&file).ok()).map(|about| about.name),
+        Points::Target(target) => standard::name_of_folder(target).map(String::from),
+    };
+    match thing {
+        Some(thing) => shortcut::shown_label(label, &thing),
+        None => String::from(label),
+    }
+}
+
 /// A shortcut that was put on the desktop.
 pub struct Made {
     /// The name of its file in the folder of the desktop.
@@ -319,12 +344,13 @@ pub struct Made {
 /// name of the thing, or under the next free one.
 pub fn shortcut_on_desktop(files: &mut dyn Files, target: &str) -> Result<Made, Words> {
     let (label, shortcut) = shortcut_to(target);
+    let to = read_as(&label, &shortcut);
     match shortcut::place(files, standard::FOLDER, &label, &shortcut) {
         Ok(file) => {
-            let said = several::shortcut_made(&label, shortcut::label(&file));
+            let said = several::shortcut_made(&to, &read_as(shortcut::label(&file), &shortcut));
             Ok(Made { file, said })
         }
-        Err(error) => Err(several::no_shortcut(&label, widgets::explain(error))),
+        Err(error) => Err(several::no_shortcut(&to, widgets::explain(error))),
     }
 }
 
@@ -347,7 +373,9 @@ pub fn paste_shortcuts(files: &mut dyn Files) -> Pasted {
 // --- Properties ------------------------------------------------------------------
 
 /// What there is to know about one file or folder: `target` is its path,
-/// `found` what the folder says about it.
+/// `found` what the folder says about it. Here and below: what each fact is
+/// called, and the fact. The first are short in every language, for the room
+/// is that of the facts.
 pub fn properties_of_one(
     kinds: &mut Kinds,
     files: &mut dyn Files,
@@ -355,36 +383,41 @@ pub fn properties_of_one(
     found: &Metadata,
 ) -> Vec<(&'static str, String)> {
     let mut facts: Vec<(&'static str, String)> = Vec::new();
-    facts.push(("Name", found.name.clone()));
-    facts.push(("Kind", kinds.name_of(found)));
+    facts.push((tr("Name"), found.name.clone()));
+    facts.push((tr("Kind"), shown(&kinds.name_of(found)).to_string()));
     if !found.is_dir {
-        let shown = kinds.of(&found.name);
-        if shown.kind.content == Content::Program {
+        let of_its_kind = kinds.of(&found.name);
+        let kind = &of_its_kind.kind;
+        if kind.content == Content::Program {
             // What the program says about itself.
             if let Ok(about) = programs::about(target) {
-                let version = if about.version.is_empty() { String::new() } else { format!(" {}", about.version) };
-                facts.push(("Program", format!("{}{version}", about.name)));
+                let mut program = String::from(tr_name(&about.name));
+                if !about.version.is_empty() {
+                    program.push(' ');
+                    program.push_str(&about.version);
+                }
+                facts.push((tr("Program"), program));
             }
-        } else if shown.kind.content == Content::Shortcut {
-            facts.push(("Leads to", kinds::leads_to(target)));
-        } else if let Some(file) = shown.kind.program.as_deref().and_then(programs::file_of) {
-            let title = programs::about(&file).map_or(file, |about| about.name);
-            facts.push(("Opens with", title));
+        } else if kind.content == Content::Shortcut {
+            facts.push((tr("Leads to"), kinds::leads_to(target)));
+        } else if let Some(file) = kind.program.as_deref().and_then(programs::file_of) {
+            let title = programs::about(&file).map_or(file, |about| String::from(tr_name(&about.name)));
+            facts.push((tr("Opens with"), title));
         }
     }
-    facts.push(("Location", way_to(path::parent(target)).join(" > ")));
+    facts.push((tr("Location"), way_to(path::parent(target)).join(" > ")));
     if found.is_dir {
         match ops::measure(files, target) {
             Ok(measure) => {
-                facts.push(("Contains", several::contents(measure)));
-                facts.push(("Size", several::both_sizes(measure.bytes)));
+                facts.push((tr("Contains"), several::contents(measure)));
+                facts.push((tr("Size"), several::both_sizes(measure.bytes)));
             }
-            Err(error) => facts.push(("Contains", String::from(widgets::explain(error)))),
+            Err(error) => facts.push((tr("Contains"), String::from(widgets::explain(error)))),
         }
     } else {
-        facts.push(("Size", several::both_sizes(found.size)));
+        facts.push((tr("Size"), several::both_sizes(found.size)));
     }
-    facts.push(("Modified", words::long_date(found.modified)));
+    facts.push((tr("Modified"), words::long_date(found.modified)));
     facts
 }
 
@@ -399,17 +432,20 @@ pub fn properties_of_several(files: &mut dyn Files, folder: &str, entries: &[Met
     };
     let all = measure(files, folder, entries);
     let mut facts: Vec<(&'static str, String)> = Vec::new();
-    facts.push(("Selected", format!("{} things ({})", entries.len(), several::contents(chosen).to_lowercase())));
-    facts.push(("Location", way_to(folder).join(" > ")));
+    facts.push((
+        tr("Selected"),
+        tf!("{count} things ({contents})", count = entries.len(), contents = several::contents_inside(chosen)),
+    ));
+    facts.push((tr("Location"), way_to(folder).join(" > ")));
     if folders > 0 {
         // The folders themselves, and what is in them.
         let held = Measure {
             folders: all.folders + folders,
             ..all
         };
-        facts.push(("Contains", several::contents(held)));
+        facts.push((tr("Contains"), several::contents(held)));
     }
-    facts.push(("Size", several::both_sizes(all.bytes)));
+    facts.push((tr("Size"), several::both_sizes(all.bytes)));
     facts
 }
 
@@ -464,23 +500,15 @@ pub struct Binned {
 }
 
 impl Binned {
-    /// What the status line says about it; empty if nothing went.
-    pub fn said(&self) -> String {
-        if self.gone.is_empty() {
-            return String::new();
-        }
-        let names: Vec<&str> = self.gone.iter().map(|target| path::file_name(target).unwrap_or(target)).collect();
-        several::binned(&names)
+    /// What the status line says about it; `None` if nothing went.
+    pub fn said(&self) -> Option<Said> {
+        (!self.gone.is_empty()).then(|| several::binned(&names_in(&self.gone)))
     }
 
     /// The question whether what found the volume full is to be deleted
     /// for good; `None` if there was room.
     pub fn full_question(&self) -> Option<Words> {
-        if self.full.is_empty() {
-            return None;
-        }
-        let names: Vec<&str> = self.full.iter().map(|target| path::file_name(target).unwrap_or(target)).collect();
-        Some(several::bin_full_question(&names))
+        (!self.full.is_empty()).then(|| several::bin_full_question(&names_in(&self.full)))
     }
 
     /// What has to be told when something else went wrong.
@@ -488,7 +516,7 @@ impl Binned {
         let (name, trouble) = self.halt.as_ref()?;
         let why = match trouble {
             Trouble::Disk(error) => widgets::explain(*error),
-            Trouble::Never | Trouble::Taken => "What lies there does not go to the Recycle Bin.",
+            Trouble::Never | Trouble::Taken => tr("What lies there does not go to the Recycle Bin."),
         };
         Some(several::not_binned(name, why))
     }
@@ -540,7 +568,7 @@ pub fn restore(files: &mut dyn Files, thing: &Thing, keep_both: bool) -> Back {
             Back::Taken(several::restore_taken(&thing.name, &way_to(thing.home()).join(" > "), &other))
         }
         Err(Trouble::Disk(error)) => Back::Failed(several::not_restored(&thing.name, widgets::explain(error))),
-        Err(Trouble::Never) => Back::Failed(several::not_restored(&thing.name, "It is not in the Recycle Bin.")),
+        Err(Trouble::Never) => Back::Failed(several::not_restored(&thing.name, tr("It is not in the Recycle Bin."))),
     }
 }
 
@@ -601,19 +629,19 @@ pub fn properties_of_bin(files: &mut dyn Files) -> Vec<(&'static str, String)> {
     // The folders among the things count as folders too.
     inside.folders += things.iter().filter(|thing| thing.is_dir).count() as u32;
     let mut facts: Vec<(&'static str, String)> = Vec::new();
-    facts.push(("Name", String::from(Place::Bin.label())));
-    facts.push(("Folder", String::from(bin::FOLDER)));
+    facts.push((tr("Name"), String::from(tr(Place::Bin.label()))));
+    facts.push((tr("Folder"), String::from(bin::FOLDER)));
     facts.push((
-        "Holds",
+        tr("Holds"),
         match things.len() {
-            0 => String::from("Nothing"),
-            1 => String::from("1 thing that was deleted"),
-            more => format!("{more} things that were deleted"),
+            0 => String::from(tr("Nothing")),
+            1 => String::from(tr("1 thing that was deleted")),
+            more => tf!("{count} things that were deleted", count = more),
         },
     ));
     if !things.is_empty() {
-        facts.push(("Contains", several::contents(inside)));
-        facts.push(("Size", several::both_sizes(inside.bytes)));
+        facts.push((tr("Contains"), several::contents(inside)));
+        facts.push((tr("Size"), several::both_sizes(inside.bytes)));
     }
     facts
 }
@@ -628,17 +656,20 @@ pub fn properties_of_things(files: &mut dyn Files, things: &[Thing]) -> Vec<(&'s
     };
     let all = measure_things(files, things);
     let mut facts: Vec<(&'static str, String)> = Vec::new();
-    facts.push(("Selected", format!("{} things ({})", things.len(), several::contents(chosen).to_lowercase())));
-    facts.push(("Location", String::from(Place::Bin.label())));
+    facts.push((
+        tr("Selected"),
+        tf!("{count} things ({contents})", count = things.len(), contents = several::contents_inside(chosen)),
+    ));
+    facts.push((tr("Location"), String::from(tr(Place::Bin.label()))));
     if folders > 0 {
         // The folders themselves, and what is in them.
         let held = Measure {
             folders: all.folders + folders,
             ..all
         };
-        facts.push(("Contains", several::contents(held)));
+        facts.push((tr("Contains"), several::contents(held)));
     }
-    facts.push(("Size", several::both_sizes(all.bytes)));
+    facts.push((tr("Size"), several::both_sizes(all.bytes)));
     facts
 }
 
@@ -651,28 +682,28 @@ pub fn properties_of_thing(kinds: &mut Kinds, files: &mut dyn Files, thing: &Thi
         modified: None,
     };
     let mut facts: Vec<(&'static str, String)> = Vec::new();
-    facts.push(("Name", thing.name.clone()));
-    facts.push(("Kind", kinds.name_of(&found)));
+    facts.push((tr("Name"), thing.name.clone()));
+    facts.push((tr("Kind"), shown(&kinds.name_of(&found)).to_string()));
     facts.push((
-        "Was in",
+        tr("Was in"),
         match &thing.from {
             Some(_) => way_to(thing.home()).join(" > "),
-            None => String::from("Nobody knows: it comes back to Home"),
+            None => String::from(tr("Nobody knows: it comes back to Home")),
         },
     ));
     if thing.when.is_some() {
-        facts.push(("Deleted", words::long_date(thing.when)));
+        facts.push((tr("Deleted"), words::long_date(thing.when)));
     }
     if thing.is_dir {
         match ops::measure(files, &thing.path()) {
             Ok(measure) => {
-                facts.push(("Contains", several::contents(measure)));
-                facts.push(("Size", several::both_sizes(measure.bytes)));
+                facts.push((tr("Contains"), several::contents(measure)));
+                facts.push((tr("Size"), several::both_sizes(measure.bytes)));
             }
-            Err(error) => facts.push(("Contains", String::from(widgets::explain(error)))),
+            Err(error) => facts.push((tr("Contains"), String::from(widgets::explain(error)))),
         }
     } else {
-        facts.push(("Size", several::both_sizes(thing.size)));
+        facts.push((tr("Size"), several::both_sizes(thing.size)));
     }
     facts
 }

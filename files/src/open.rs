@@ -13,6 +13,7 @@ use alloc::string::String;
 use duffos_desk::shortcut::{self, Points};
 use duffos_sdk::files::{self as fs, FsError, Metadata, path};
 use duffos_sdk::gui::widgets;
+use duffos_sdk::lang::{self, t, tf, tr};
 use duffos_sdk::process;
 use duffos_sdk::programs::{self, Content, types};
 
@@ -40,12 +41,13 @@ pub enum Opening {
     },
 }
 
-/// Why something is not opened, in words for the user.
+/// Why something is not opened, in words for the user and in the language in
+/// use.
 pub struct Refusal {
     /// The heading of the message.
     pub title: String,
     pub text: String,
-    /// What a test is told about it.
+    /// What a test is told about it: English in every language.
     pub told: String,
     /// The folder may not hold what the program shows of it any more.
     pub stale: bool,
@@ -54,10 +56,15 @@ pub struct Refusal {
     pub nowhere: bool,
 }
 
+/// The headings that more than one refusal has.
+const NOT_OPENED: &str = t!("The file could not be opened");
+const NOWHERE: &str = t!("This shortcut leads nowhere");
+
 impl Refusal {
-    fn new(title: &str, text: String, told: String) -> Self {
+    /// `title` is English, and marked for the translators where it stands.
+    fn new(title: &'static str, text: String, told: String) -> Self {
         Self {
-            title: String::from(title),
+            title: String::from(tr(title)),
             text,
             told,
             stale: false,
@@ -67,7 +74,7 @@ impl Refusal {
 
     /// The same, for a shortcut whose program or target is not there.
     fn nowhere(text: String, told: String) -> Self {
-        let mut refusal = Self::new("This shortcut leads nowhere", text, told);
+        let mut refusal = Self::new(NOWHERE, text, told);
         refusal.nowhere = true;
         refusal
     }
@@ -117,8 +124,8 @@ fn open_step(kinds: &mut Kinds, target: &str, name: &str, is_dir: bool, steps: u
         Ok(count) => count,
         Err(error) => {
             let mut refusal = Refusal::new(
-                "The file could not be opened",
-                format!("{name} could not be read. {}", widgets::explain(error)),
+                NOT_OPENED,
+                tf!("{name} could not be read. {why}", name = name, why = widgets::explain(error)),
                 format!("could not read {target}"),
             );
             refusal.stale = true;
@@ -129,51 +136,55 @@ fn open_step(kinds: &mut Kinds, target: &str, name: &str, is_dir: bool, steps: u
     let shown = kinds.of(name);
     let kind = &shown.kind;
     let holds = holds(target, &sample[..count]);
+    let (called, found) = (lang::shown(&kind.name), tr(holds.words()));
     let disagree = match (kind.content, holds) {
         (Content::Program, Content::Program) => None,
-        (Content::Program, _) => Some(format!(
-            "{name} is called a program: its name ends with .{}. What it holds is {}, not a program. It was not started.",
-            types::PROGRAM,
-            holds.words()
+        (Content::Program, _) => Some(tf!(
+            "{name} is called a program: its name ends with .{ending}. What it holds is {found}, not a program. It was not started.",
+            name = name,
+            ending = types::PROGRAM,
+            found = found
         )),
-        (_, Content::Program) => Some(format!(
-            "{name} holds a program, but its name calls it something else ({}): the name of a program ends with .{}. It \
-             was not opened.",
-            kind.name,
-            types::PROGRAM
+        (_, Content::Program) => Some(tf!(
+            "{name} holds a program, but its name calls it something else ({kind}): the name of a program ends with .{ending}. It was not opened.",
+            name = name,
+            kind = called,
+            ending = types::PROGRAM
         )),
         (Content::Package, Content::Package) => None,
-        (Content::Package, _) => Some(format!(
-            "{name} is called a package: its name ends with .{}. What it holds is {}, not a package. It was not opened.",
-            types::PACKAGE,
-            holds.words()
+        (Content::Package, _) => Some(tf!(
+            "{name} is called a package: its name ends with .{ending}. What it holds is {found}, not a package. It was not opened.",
+            name = name,
+            ending = types::PACKAGE,
+            found = found
         )),
-        (_, Content::Package) => Some(format!(
-            "{name} holds a package, but its name calls it something else ({}): the name of a package ends with .{}. It \
-             was not opened.",
-            kind.name,
-            types::PACKAGE
+        (_, Content::Package) => Some(tf!(
+            "{name} holds a package, but its name calls it something else ({kind}): the name of a package ends with .{ending}. It was not opened.",
+            name = name,
+            kind = called,
+            ending = types::PACKAGE
         )),
         (Content::Shortcut, Content::Shortcut) => None,
-        (Content::Shortcut, _) => Some(format!(
-            "{name} is called a shortcut: its name ends with .{}. What it holds is {}, not a shortcut. It was not \
-             opened.",
-            types::SHORTCUT,
-            holds.words()
+        (Content::Shortcut, _) => Some(tf!(
+            "{name} is called a shortcut: its name ends with .{ending}. What it holds is {found}, not a shortcut. It was not opened.",
+            name = name,
+            ending = types::SHORTCUT,
+            found = found
         )),
         // A shortcut is a text, and is opened as one where its name calls
         // it a text.
         (Content::Text, Content::Text | Content::Shortcut) => None,
-        (Content::Text, _) => Some(format!(
-            "{name} is called text ({}), but what it holds is {}, not text. It was not opened.",
-            kind.name,
-            holds.words()
+        (Content::Text, _) => Some(tf!(
+            "{name} is called text ({kind}), but what it holds is {found}, not text. It was not opened.",
+            name = name,
+            kind = called,
+            found = found
         )),
         _ => None,
     };
     if let Some(text) = disagree {
         return Err(Refusal::new(
-            "This file is not what its name says",
+            t!("This file is not what its name says"),
             text,
             format!("refused {target}: its name says {}, it holds {}", kind.name, holds.words()),
         ));
@@ -192,20 +203,23 @@ fn open_step(kinds: &mut Kinds, target: &str, name: &str, is_dir: bool, steps: u
 /// What opening the shortcut at `target` does: what opening the thing it
 /// leads to does.
 fn follow(kinds: &mut Kinds, target: &str, name: &str, steps: usize) -> Result<Opening, Refusal> {
-    const NOWHERE: &str = "This shortcut leads nowhere";
     let shortcut = match read_shortcut(target) {
         Ok(shortcut) => shortcut,
         Err(Unreadable::Disk(error)) => {
             return Err(Refusal::new(
-                "The file could not be opened",
-                format!("{name} could not be read. {}", widgets::explain(error)),
+                NOT_OPENED,
+                tf!("{name} could not be read. {why}", name = name, why = widgets::explain(error)),
                 format!("could not read {target}"),
             ));
         }
         Err(Unreadable::Text(trouble)) => {
             return Err(Refusal::new(
-                "This shortcut cannot be used",
-                format!("{name} is a shortcut that does not say where it leads: {trouble}. Nothing was opened."),
+                t!("This shortcut cannot be used"),
+                tf!(
+                    "{name} is a shortcut that does not say where it leads: {why}. Nothing was opened.",
+                    name = name,
+                    why = lang::shown(&trouble)
+                ),
                 format!("refused the shortcut {target}: {trouble}"),
             ));
         }
@@ -214,7 +228,11 @@ fn follow(kinds: &mut Kinds, target: &str, name: &str, steps: usize) -> Result<O
         Points::Program(id) => match programs::file_of(&id) {
             Some(file) => Ok(Opening::Program(file)),
             None => Err(Refusal::nowhere(
-                format!("{name} stands for the program \"{id}\", and this system has no program of that name."),
+                tf!(
+                    "{name} stands for the program \"{id}\", and this system has no program of that name.",
+                    name = name,
+                    id = id
+                ),
                 format!("the shortcut {target} leads to the program {id}, which is not there"),
             )),
         },
@@ -223,14 +241,19 @@ fn follow(kinds: &mut Kinds, target: &str, name: &str, steps: usize) -> Result<O
                 Ok(found) => found,
                 Err(FsError::NotFound) => {
                     return Err(Refusal::nowhere(
-                        format!("{name} leads to {to}, and that is not there any more."),
+                        tf!("{name} leads to {path}, and that is not there any more.", name = name, path = to),
                         format!("the shortcut {target} leads to {to}, which is not there"),
                     ));
                 }
                 Err(error) => {
                     return Err(Refusal::new(
-                        "The file could not be opened",
-                        format!("{name} leads to {to}, which could not be read. {}", widgets::explain(error)),
+                        NOT_OPENED,
+                        tf!(
+                            "{name} leads to {path}, which could not be read. {why}",
+                            name = name,
+                            path = to,
+                            why = widgets::explain(error)
+                        ),
                         format!("could not read {to}"),
                     ));
                 }
@@ -241,7 +264,7 @@ fn follow(kinds: &mut Kinds, target: &str, name: &str, steps: usize) -> Result<O
             if steps + 1 >= MAX_STEPS {
                 return Err(Refusal::new(
                     NOWHERE,
-                    format!("{name} leads to a shortcut that leads to a shortcut, and so on. Nothing was opened."),
+                    tf!("{name} leads to a shortcut that leads to a shortcut, and so on. Nothing was opened.", name = name),
                     format!("the shortcut {target} leads to too many shortcuts in a row"),
                 ));
             }
@@ -252,8 +275,8 @@ fn follow(kinds: &mut Kinds, target: &str, name: &str, steps: usize) -> Result<O
 }
 
 /// Starts a program: for itself, or with a `file` to open. The program is
-/// let go of at once. Returns what the program is called; if it could not
-/// be started, what it is called and why not, in the words of the system.
+/// let go of at once. Returns what the program calls itself; if it could not
+/// be started, what it calls itself and why not, in the words of the system.
 pub fn launch(program: &str, file: Option<&str>) -> Result<String, (String, String)> {
     let title = programs::about(program).map_or_else(|_| String::from(path::file_name(program).unwrap_or(program)), |about| about.name);
     let arguments: &[&str] = match &file {

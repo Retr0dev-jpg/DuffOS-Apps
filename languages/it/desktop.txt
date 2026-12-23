@@ -13,7 +13,6 @@
 
 # --- What did not work ------------------------------------------------------------
 
-"{name} was not started: {why}." = "{name} non è stato avviato: {why}."
 "The folder could not be opened" = "La cartella non si è potuta aprire"
 "The system has no File Explorer to show it." = "Nel sistema manca Esplora file, che dovrebbe mostrarla."
 "Settings could not be opened" = "Le Impostazioni non si sono potute aprire"

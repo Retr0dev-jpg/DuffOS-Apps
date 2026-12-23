@@ -1,0 +1,91 @@
+# Italian: the File Explorer. What it says about copying, deleting and opening
+# files is in the common files, because the Desktop says it too.
+
+# --- The list ---------------------------------------------------------------------
+# What stands above a column, and what is in the list when no file is.
+
+"Where it was" = "Dov'era"
+"Date modified" = "Ultima modifica"
+"Date deleted" = "Eliminato il"
+# Where a thing in the Recycle Bin was, if nobody knows.
+"Not known" = "Non si sa"
+"Search this folder" = "Cerca nella cartella"
+"This folder cannot be shown. {why}" = "Questa cartella non si può mostrare. {why}"
+"Nothing in this folder has \"{words}\" in its name." = "In questa cartella nessun nome contiene \"{words}\"."
+"Nothing in the Recycle Bin has \"{words}\" in its name." = "Nel Cestino nessun nome contiene \"{words}\"."
+"{count} things selected" = "{count} elementi selezionati"
+"{count} things selected, {size}" = "{count} elementi selezionati, {size}"
+
+# --- The disks of the computer ----------------------------------------------------
+
+"Disks" = "Dischi"
+"Local Disk" = "Disco locale"
+"{free} free of {total}" = "{free} liberi su {total}"
+"1 disk" = "1 disco"
+"{count} disks" = "{count} dischi"
+"The disks cannot be shown. {why}" = "I dischi non si possono mostrare. {why}"
+"No disk has \"{words}\" in its name." = "Nessun disco ha \"{words}\" nel nome."
+"Open the disk to work with what is on it." = "Apri il disco per lavorare con quello che contiene."
+# In front of a number, in the properties of a disk.
+"Disk size" = "Capacità"
+"Free space" = "Libero"
+
+# --- Menus ------------------------------------------------------------------------
+
+"Open in a new window" = "Apri in una nuova finestra"
+"Open with..." = "Apri con..."
+"Shortcut on the desktop" = "Collegamento sul desktop"
+"Rename..." = "Rinomina..."
+"Delete..." = "Elimina..."
+"Restore" = "Ripristina"
+"Delete for good..." = "Elimina definitivamente..."
+"New folder..." = "Nuova cartella..."
+"New text file..." = "Nuovo file di testo..."
+# In the menu for new things, below "New".
+"Folder..." = "Cartella..."
+"Text file..." = "File di testo..."
+"Sort by name" = "Ordina per nome"
+"Sort by kind" = "Ordina per tipo"
+"Sort by where it was" = "Ordina per posizione d'origine"
+"Sort by size" = "Ordina per dimensione"
+"Sort by date modified" = "Ordina per ultima modifica"
+"Sort by date deleted" = "Ordina per data di eliminazione"
+
+# --- Opening ----------------------------------------------------------------------
+
+"Opened {name} in {program}." = "Aperto {name} in {program}."
+"Started {name}." = "Avviato {name}."
+"Another window could not be opened" = "Non si è potuta aprire un'altra finestra"
+"The folder was not opened: {why}." = "La cartella non è stata aperta: {why}."
+"No program opens this file" = "Nessun programma apre questo file"
+"{name} is a {kind}, and none of the programs DuffOS knows says that it opens such files." = "{name} è di tipo \"{kind}\", e nessuno dei programmi che DuffOS conosce dice di aprire questi file."
+"Open with" = "Apri con"
+"Choose the program to open {name} with." = "Scegli il programma con cui aprire {name}."
+"No program is set for files like {name} ({kind}). Choose the program to open it with." = "Per i file come {name} ({kind}) non è impostato nessun programma. Scegli con quale aprirlo."
+"Always open .{ending} files with this program" = "Apri sempre i file .{ending} con questo programma"
+"The choice could not be kept" = "La scelta non si è potuta salvare"
+"{name} is opened in {program} this once. That .{ending} files are always opened with it could not be written down: {why}." = "{name} si apre in {program} solo questa volta. Non si è potuto registrare che i file .{ending} si aprono sempre così: {why}."
+
+# --- Names ------------------------------------------------------------------------
+
+"New text file" = "Nuovo file di testo"
+"Name of the new folder:" = "Nome della nuova cartella:"
+"Name of the new text file:" = "Nome del nuovo file di testo:"
+"Create" = "Crea"
+"Made {name}." = "Creato {name}."
+"New name for {name}:" = "Nuovo nome per {name}:"
+"{name} is called {now} now." = "{name} ora si chiama {now}."
+
+# --- What takes a while, and questions --------------------------------------------
+
+"Deleting {what}..." = "Eliminazione di {what}..."
+"Emptying the Recycle Bin..." = "Svuotamento del Cestino..."
+"Counting..." = "Conteggio in corso..."
+"Keep both" = "Conserva entrambi"
+"Nothing to show" = "Nulla da mostrare"
+
+# Where something is: "There is already something called a.txt in this folder."
+"in this folder" = "in questa cartella"
+
+# When it is started where there is no desktop.
+"The File Explorer shows itself in a window, and the system has given it none." = "Esplora file si mostra in una finestra, e il sistema non gliene ha data nessuna."

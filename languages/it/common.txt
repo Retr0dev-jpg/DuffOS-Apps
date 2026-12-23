@@ -10,15 +10,84 @@
 "Rename" = "Rinomina"
 "Refresh" = "Aggiorna"
 "Kind" = "Tipo"
-# In the menu for new things, below "New".
 "New" = "Nuovo"
-"Folder" = "Cartella"
 # What a new thing is called until it is given another name.
 "New folder" = "Nuova cartella"
 "New text file.txt" = "Nuovo file di testo.txt"
 "Empty the Recycle Bin..." = "Svuota il Cestino..."
 # The button that empties it.
 "Empty" = "Svuota"
+"Disk" = "Disco"
+
+# --- Properties -------------------------------------------------------------------
+# What a fact is called, in front of it. Ten characters at most: the room is that
+# of the fact.
+
+"Contains" = "Contiene"
+"Size" = "Dimensione"
+"Location" = "Posizione"
+"Modified" = "Modificato"
+"Opens with" = "Aperto con"
+"Leads to" = "Porta a"
+"Selected" = "Selezione"
+# Shorter than elsewhere, for the same reason: "11 (10 file, 1 cartella)".
+"{count} things ({contents})" = "{count} ({contents})"
+# Of the Recycle Bin, and of a thing in it.
+"Holds" = "Raccoglie"
+"1 thing that was deleted" = "1 elemento eliminato"
+"{count} things that were deleted" = "{count} elementi eliminati"
+"Was in" = "Era in"
+"Nobody knows: it comes back to Home" = "Non si sa: tornerà in Home"
+"Deleted" = "Eliminato"
+# Where a shortcut leads.
+"{name} (the program \"{id}\")" = "{name} (il programma \"{id}\")"
+"The program \"{id}\"" = "Il programma \"{id}\""
+"The program \"{id}\", which this system does not have" = "Il programma \"{id}\", che questo sistema non ha"
+"{path}, which is not there any more" = "{path}, che non c'è più"
+"Nowhere: {why}" = "Da nessuna parte: {why}"
+"Unknown: the shortcut could not be read" = "Non si sa: il collegamento non si è potuto leggere"
+
+# --- Copying and moving -----------------------------------------------------------
+
+"Copying..." = "Copia in corso..."
+"Moving..." = "Spostamento in corso..."
+"Nothing was copied" = "Non è stato copiato nulla"
+"Nothing was moved" = "Non è stato spostato nulla"
+"Not everything was copied" = "Non tutto è stato copiato"
+"Not everything was moved" = "Non tutto è stato spostato"
+"There is already something called {name} {place}. Give one of the two another name first." = "C'è già qualcosa di nome {name} {place}. Cambia prima il nome a uno dei due."
+"{name} is not where it was any more." = "{name} non è più dov'era."
+"{name} could not be copied here. {why}" = "{name} non si è potuto copiare qui. {why}"
+"{name} could not be moved here. {why}" = "{name} non si è potuto spostare qui. {why}"
+"The one thing before it was copied." = "Prima di questo è stato copiato 1 elemento."
+"The one thing before it was moved." = "Prima di questo è stato spostato 1 elemento."
+"The {count} things before it were copied." = "Prima di questo sono stati copiati {count} elementi."
+"The {count} things before it were moved." = "Prima di questo sono stati spostati {count} elementi."
+"What lies there does not go to the Recycle Bin." = "Quello che si trova lì non va nel Cestino."
+"It is not in the Recycle Bin." = "Non è nel Cestino."
+
+# --- What is not opened -----------------------------------------------------------
+
+"The file could not be opened" = "Il file non si è potuto aprire"
+"{name} was not started: {why}." = "{name} non è stato avviato: {why}."
+"{name} could not be read. {why}" = "{name} non si è potuto leggere. {why}"
+"This file is not what its name says" = "Questo file non è quello che dice il nome"
+"{name} is called a program: its name ends with .{ending}. What it holds is {found}, not a program. It was not started." = "{name} ha il nome di un programma, che finisce con .{ending}, ma contiene {found} e non un programma. Non è stato avviato."
+"{name} is called a package: its name ends with .{ending}. What it holds is {found}, not a package. It was not opened." = "{name} ha il nome di un pacchetto, che finisce con .{ending}, ma contiene {found} e non un pacchetto. Non è stato aperto."
+"{name} is called a shortcut: its name ends with .{ending}. What it holds is {found}, not a shortcut. It was not opened." = "{name} ha il nome di un collegamento, che finisce con .{ending}, ma contiene {found} e non un collegamento. Non è stato aperto."
+"{name} is called text ({kind}), but what it holds is {found}, not text. It was not opened." = "{name} ha il nome di un testo ({kind}), ma contiene {found} e non testo. Non è stato aperto."
+"{name} holds a program, but its name calls it something else ({kind}): the name of a program ends with .{ending}. It was not opened." = "{name} contiene un programma, ma il suo nome dice altro ({kind}): il nome di un programma finisce con .{ending}. Non è stato aperto."
+"{name} holds a package, but its name calls it something else ({kind}): the name of a package ends with .{ending}. It was not opened." = "{name} contiene un pacchetto, ma il suo nome dice altro ({kind}): il nome di un pacchetto finisce con .{ending}. Non è stato aperto."
+"This shortcut cannot be used" = "Questo collegamento non si può usare"
+"{name} is a shortcut that does not say where it leads: {why}. Nothing was opened." = "{name} è un collegamento che non dice dove porta: {why}. Non è stato aperto nulla."
+"This shortcut leads nowhere" = "Questo collegamento non porta da nessuna parte"
+"{name} stands for the program \"{id}\", and this system has no program of that name." = "{name} porta al programma \"{id}\", e in questo sistema non c'è un programma con quel nome."
+"{name} leads to {path}, and that is not there any more." = "{name} porta a {path}, che non c'è più."
+"{name} leads to {path}, which could not be read. {why}" = "{name} porta a {path}, che non si è potuto leggere. {why}"
+"{name} leads to a shortcut that leads to a shortcut, and so on. Nothing was opened." = "{name} porta a un collegamento che porta a un altro, e così via. Non è stato aperto nulla."
+
+# --- What did not work ------------------------------------------------------------
+
 # Where something is: "There is already something called a.txt in that folder."
 "in that folder" = "in quella cartella"
 "That did not work" = "Non ha funzionato"

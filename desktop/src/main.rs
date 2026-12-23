@@ -37,7 +37,7 @@ extern crate alloc;
 
 use alloc::format;
 use alloc::rc::Rc;
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use duffos_desk::grid::{Cell, Direction, Grid};
@@ -56,7 +56,7 @@ use duffos_sdk::gui::painter::Painter;
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, TextField};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
-use duffos_sdk::lang::{t, tf, tr, tr_name};
+use duffos_sdk::lang::{self, t, tf, tr, tr_name};
 use duffos_sdk::programs::{self, Content};
 use duffos_sdk::registry::{self, Value, Watch, system};
 use duffos_sdk::system::{LogLevel, write_log};
@@ -80,6 +80,8 @@ duffos_sdk::program! {
 const FOLDER: &str = standard::FOLDER;
 /// What that folder is called in a sentence.
 const PLACE: &str = t!("on the desktop");
+/// The same for a folder that an icon stands for.
+const IN_THAT_FOLDER: &str = t!("in that folder");
 /// Side of the picture of an icon.
 const SIDE: i32 = icons::HUGE as i32;
 /// Blank space above the picture, inside the cell.
@@ -1024,7 +1026,7 @@ impl View {
                     &tf!(
                         "{name} is a {kind}, and no program is set for such files. The File Explorer lets you choose one: open the folder Desktop there and use \"Open with\".",
                         name = entry.name,
-                        kind = tr_name(&shown.kind.name)
+                        kind = lang::shown(&shown.kind.name)
                     ),
                 );
             }
@@ -1176,8 +1178,7 @@ impl View {
         for target in &binned.gone {
             test_line!("icons", "binned {target}");
         }
-        let said = binned.said();
-        if !said.is_empty() {
+        if let Some(said) = binned.said() {
             test_line!("icons", "{said}");
         }
         self.read();
@@ -1532,7 +1533,7 @@ impl View {
             self.bin_now(sources);
             return;
         }
-        match act::drop_into(&mut Disk, sources, copy, folder, t!("in that folder"), &mut || true) {
+        match act::drop_into(&mut Disk, sources, copy, folder, IN_THAT_FOLDER, &mut || true) {
             Pasted::Done { names, cut } => {
                 let done = if cut { "moved" } else { "copied" };
                 test_line!("icons", "{done} {} into {folder}", names.join(", "));
@@ -1583,7 +1584,7 @@ impl View {
             [one] => one.icon,
             _ => Icon::File,
         };
-        drag::begin(&Carried::Files(paths), icon, &several::called(&titles))
+        drag::begin(&Carried::Files(paths), icon, &lang::shown(&several::called(&titles)).to_string())
     }
 
     /// What letting go of the things at `paths` at a point would do; the
@@ -1801,7 +1802,7 @@ impl View {
     fn arrange(&mut self, by_kind: bool) {
         let mut order: Vec<(String, String, String)> = Vec::with_capacity(self.items.len());
         for item in &self.items {
-            let kind = if by_kind { self.kinds.name_of(&item.entry).to_lowercase() } else { String::new() };
+            let kind = if by_kind { lang::shown(&self.kinds.name_of(&item.entry)).to_string().to_lowercase() } else { String::new() };
             order.push((kind, item.title.to_lowercase(), item.entry.name.clone()));
         }
         order.sort();

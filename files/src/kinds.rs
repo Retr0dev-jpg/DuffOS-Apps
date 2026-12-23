@@ -6,7 +6,6 @@
 //! looked up once and kept, until the file changes.
 
 use alloc::collections::BTreeMap;
-use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -16,6 +15,7 @@ use duffos_desk::standard;
 use duffos_explorer::words;
 use duffos_sdk::files::{self as fs, FsError, Metadata, Timestamp, path};
 use duffos_sdk::gui::icons::Icon;
+use duffos_sdk::lang::{shown, tf, tr, tr_name};
 use duffos_sdk::packages;
 use duffos_sdk::programs::{self, Content, Kind, types};
 
@@ -128,9 +128,10 @@ impl Kinds {
         shown
     }
 
-    /// What the kind of an entry is called.
-    pub fn name_of(&mut self, entry: &Metadata) -> String {
-        if entry.is_dir { String::from(types::FOLDER) } else { self.of(&entry.name).kind.name.clone() }
+    /// What the kind of an entry is called: shown to the user with `shown`, and
+    /// in English to the tests.
+    pub fn name_of(&mut self, entry: &Metadata) -> types::Name {
+        if entry.is_dir { types::FOLDER } else { self.of(&entry.name).kind.name.clone() }
     }
 
     /// The picture for an entry of `folder`. A program has its own, which
@@ -251,17 +252,17 @@ impl Kinds {
 pub fn leads_to(file: &str) -> String {
     let shortcut = match read_shortcut(file) {
         Ok(shortcut) => shortcut,
-        Err(Unreadable::Disk(_)) => return String::from("Unknown: the shortcut could not be read"),
-        Err(Unreadable::Text(trouble)) => return format!("Nowhere: {trouble}"),
+        Err(Unreadable::Disk(_)) => return String::from(tr("Unknown: the shortcut could not be read")),
+        Err(Unreadable::Text(trouble)) => return tf!("Nowhere: {why}", why = shown(&trouble)),
     };
     match shortcut.points {
         Points::Program(id) => match programs::file_of(&id).map(|program| programs::about(&program).map(|about| about.name)) {
-            Some(Ok(name)) => format!("{name} (the program \"{id}\")"),
-            Some(Err(_)) => format!("The program \"{id}\""),
-            None => format!("The program \"{id}\", which this system does not have"),
+            Some(Ok(name)) => tf!("{name} (the program \"{id}\")", name = tr_name(&name), id = id),
+            Some(Err(_)) => tf!("The program \"{id}\"", id = id),
+            None => tf!("The program \"{id}\", which this system does not have", id = id),
         },
         Points::Target(target) => match fs::metadata(&target) {
-            Err(FsError::NotFound) => format!("{target}, which is not there any more"),
+            Err(FsError::NotFound) => tf!("{path}, which is not there any more", path = target),
             _ => target,
         },
     }
