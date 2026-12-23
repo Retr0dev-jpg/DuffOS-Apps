@@ -19,6 +19,9 @@
 //! replaced, after a question, and the desktop stays as it is. Programs
 //! are taken off again in Settings, under "Apps".
 //!
+//! When an installation has ended, well or badly, and the user is at work in
+//! another window by then, a notification says so.
+//!
 //! A package is not signed. Its sums show that it arrived as it was made,
 //! not who made it, and every question the Installer asks says so.
 //!
@@ -48,7 +51,8 @@ use duffos_sdk::gui::painter::Painter;
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Look, Touch, pick_file};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
-use duffos_sdk::lang::shown;
+use duffos_sdk::lang::{shown, tf, tr};
+use duffos_sdk::notify::{self, Kind, Notification};
 use duffos_sdk::packages::{self, Head, Here, Plan, Recovered};
 use duffos_sdk::system::{self, LogLevel};
 use duffos_sdk::{env, println, test_line};
@@ -142,6 +146,19 @@ struct View {
     hovered: Option<Stop>,
     /// The button the mouse went down on and still holds.
     pressed: Option<usize>,
+    /// The window is in front, as far as what has happened to it was read.
+    in_front: bool,
+    /// What the user is to be told if the window is not in front.
+    news: Option<News>,
+    /// The number of the notification that said so.
+    told: Option<u32>,
+}
+
+/// What came of an installation, for somebody who does not see the window.
+struct News {
+    title: String,
+    text: String,
+    kind: Kind,
 }
 
 impl View {
@@ -308,7 +325,23 @@ impl View {
         self.pressed = None;
         self.draw();
         loop {
-            let changed = match self.window.next_event() {
+            // What has happened to the window up to now is read first: then it
+            // is known whether the user sees it.
+            let event = match self.window.poll_event() {
+                Some(event) => event,
+                None => {
+                    self.tell_news();
+                    self.window.next_event()
+                }
+            };
+            let changed = match event {
+                WindowEvent::Focus(in_front) => {
+                    self.in_front = in_front;
+                    if in_front {
+                        self.take_news_back();
+                    }
+                    false
+                }
                 WindowEvent::Close | WindowEvent::CloseRequest => return last,
                 WindowEvent::Resized => true,
                 WindowEvent::Key(key) if key.pressed => match self.key(key) {
@@ -355,6 +388,32 @@ impl View {
         }
     }
 
+    /// Tells the user in the corner of the screen what the window says, unless it
+    /// is in front.
+    fn tell_news(&mut self) {
+        let Some(news) = self.news.take().filter(|_| !self.in_front) else {
+            return;
+        };
+        let told = notify::show(&Notification {
+            title: &news.title,
+            text: &news.text,
+            kind: news.kind,
+            argument: None,
+        });
+        if let Err(error) = told {
+            test_line!("installer", "no notification: {}", error.message());
+        }
+        self.told = told.ok();
+    }
+
+    /// The user sees the window, or is done with it: the notification has
+    /// nothing to say any more. They may have thrown it away before.
+    fn take_news_back(&mut self) {
+        if let Some(number) = self.told.take() {
+            let _ = notify::withdraw(number);
+        }
+    }
+
     /// Asks the question that the heading is, with the button `action` to
     /// say yes and "Cancel" to say no, and with a box at the lower left if
     /// `tick` names one. Returns whether the answer was yes, and whether
@@ -382,16 +441,22 @@ impl View {
     }
 
     /// Says what came of it, below the facts, and waits for "Close".
-    /// `told` is the whole of what the window says, for the test scenarios.
-    fn end(&mut self, message: &str, told: &str, warning: bool) {
+    /// `told` is the whole of what the window says, for the test scenarios;
+    /// `news` is the title and the text of the notification that says it to a
+    /// user who does not see the window.
+    fn end(&mut self, message: &str, told: &str, warning: bool, news: (String, String)) {
         self.message = String::from(message);
         self.warning = warning;
         self.status.clear();
         self.progress = None;
         self.buttons = alloc::vec!["Close"];
         self.tick = None;
+        let (title, text) = news;
+        let kind = if warning { Kind::Warning } else { Kind::Info };
+        self.news = Some(News { title, text, kind });
         test_line!("installer", "says: {told} [Close]");
         self.wait();
+        self.take_news_back();
         test_line!("installer", "answer: Close");
     }
 
@@ -482,6 +547,9 @@ fn main() -> i32 {
         focus: Stop::Button(0),
         hovered: None,
         pressed: None,
+        in_front: true,
+        news: None,
+        told: None,
     };
     view.draw();
 
@@ -501,7 +569,8 @@ fn main() -> i32 {
                 "An installation did not end, and what it left behind could not be put right: {}. Nothing can be installed until it is; restarting the system may help.",
                 shown(&failure)
             );
-            view.end(&said, &said, true);
+            let news = (String::from(tr("No program can be installed right now")), sentence(&format!("{}", shown(&failure))));
+            view.end(&said, &said, true, news);
             return 1;
         }
     }
@@ -529,7 +598,8 @@ fn main() -> i32 {
             view.about = name.clone();
             let why = format!("{}", shown(&refusal));
             let said = format!("{name} cannot be installed: {why}. Nothing was changed.");
-            view.end(&format!("{} Nothing was changed.", sentence(&why)), &said, true);
+            let news = (String::from(tr("This package cannot be installed")), sentence(&why));
+            view.end(&format!("{} Nothing was changed.", sentence(&why)), &said, true, news);
             return 1;
         }
     };
@@ -604,7 +674,8 @@ fn main() -> i32 {
             };
             view.heading = format!("{} {} is installed", description.name, description.version);
             let said = format!("{}. {found}", view.heading);
-            view.end(&found, &said, false);
+            let title = tf!("{name} {version} is installed", name = description.name, version = description.version);
+            view.end(&found, &said, false, (title, String::from(tr("It is in the Menu now."))));
             0
         }
         Err(error) => {
@@ -613,7 +684,8 @@ fn main() -> i32 {
             view.heading = format!("{} {} was not installed", description.name, description.version);
             let why = format!("{}", shown(&error));
             let said = format!("{} could not be installed: {why}.", description.name);
-            view.end(&sentence(&why), &said, true);
+            let title = tf!("{name} {version} was not installed", name = description.name, version = description.version);
+            view.end(&sentence(&why), &said, true, (title, sentence(&why)));
             1
         }
     }

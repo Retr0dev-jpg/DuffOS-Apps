@@ -1,0 +1,8 @@
+# Italian: the Installer. Its window is still in English; these are the texts of
+# its notifications.
+
+"{name} {version} is installed" = "{name} {version} è installato"
+"It is in the Menu now." = "Ora è nel Menu."
+"{name} {version} was not installed" = "{name} {version} non è stato installato"
+"This package cannot be installed" = "Questo pacchetto non si può installare"
+"No program can be installed right now" = "Al momento non si può installare nessun programma"
