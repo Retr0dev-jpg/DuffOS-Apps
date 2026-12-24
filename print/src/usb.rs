@@ -42,7 +42,7 @@ const TRIES: u32 = 6;
 /// More lines than this for IPP are of no use: one for the document, one for questions.
 const MOST_LINES: usize = 2;
 
-/// The interfaces of every printer that is plugged in.
+/// The interfaces of every printer that is plugged in and can be had.
 fn plugged() -> Vec<Vec<Device>> {
     let mut all: Vec<Vec<Device>> = Vec::new();
     for device in usb::list().unwrap_or_default() {
@@ -51,14 +51,14 @@ fn plugged() -> Vec<Vec<Device>> {
             None => all.push(vec![device]),
         }
     }
-    all.retain(|of_one| of_one.iter().any(|device| cable::is_printer(&device.class)));
+    all.retain(|of_one| of_one.iter().any(print::is_printer));
     all
 }
 
-/// An interface that this program has. Nothing after it could not be taken again.
+/// An interface that this program has, or why it does not have it (any more).
 struct Held {
     device: Device,
-    interface: RefCell<Option<Interface>>,
+    interface: RefCell<Result<Interface, Error>>,
 }
 
 /// A printer that this program has for itself.
@@ -77,7 +77,7 @@ struct Taken {
 impl Taken {
     /// Takes a printer and asks it who it is. [`Error::InUse`] if another program has it.
     fn new(of_it: Vec<Device>) -> Result<Self, Error> {
-        let first = of_it.iter().find(|device| cable::is_printer(&device.class)).ok_or(Error::NoSuchDevice)?.clone();
+        let first = of_it.iter().find(|device| print::is_printer(device)).ok_or(Error::NoSuchDevice)?.clone();
         let interface = Interface::open(&first)?;
         let mut answer = vec![0; usize::from(cable::MOST_ID_BYTES)];
         let count = match interface.ask(cable::device_id(first.interface, 0), &mut answer, ID_MS) {
@@ -90,7 +90,7 @@ impl Taken {
         let serial = interface.serial().unwrap_or_else(|| identity.serial.clone());
         let plug = Plug { vendor: first.vendor, product: first.product, which: Which::of(&serial, &first.place) };
         let roads = Roads::of(interface.descriptors());
-        let held = vec![Held { device: first, interface: RefCell::new(Some(interface)) }];
+        let held = vec![Held { device: first, interface: RefCell::new(Ok(interface)) }];
         Ok(Self { identity, plug, roads, of_it, held, is_gone: Cell::new(false) })
     }
 
@@ -105,29 +105,38 @@ impl Taken {
         usb::list().unwrap_or_default().iter().any(|device| device.device == number)
     }
 
-    /// The ways to it that can be had.
-    fn pipes(&mut self, roads: &[Road]) -> Vec<Pipe<'_>> {
-        for road in roads {
-            let is_held = self.held.iter().any(|held| held.device.interface == road.interface);
-            let device = self.of_it.iter().find(|device| device.interface == road.interface && !is_held);
-            if let Some(device) = device
-                && let Ok(interface) = Interface::open(device)
-            {
-                self.held.push(Held { device: device.clone(), interface: RefCell::new(Some(interface)) });
-            }
+    /// Takes the interface that a way goes through, unless that was tried before.
+    fn hold(&mut self, road: &Road) {
+        if self.held.iter().any(|held| held.device.interface == road.interface) {
+            return;
         }
-        let pipe = |road: &Road| {
-            let held = self.held.iter().find(|held| held.device.interface == road.interface)?;
-            Pipe::new(held, road.setting, &self.is_gone)
-        };
-        roads.iter().filter_map(pipe).collect()
+        if let Some(device) = self.of_it.iter().find(|device| device.interface == road.interface) {
+            self.held.push(Held { device: device.clone(), interface: RefCell::new(Interface::open(device)) });
+        }
     }
 
-    /// The ways to it over which IPP goes.
-    fn ipp_pipes(&mut self) -> Vec<Pipe<'_>> {
+    /// A way to it, through an interface that was taken.
+    fn pipe(&self, road: &Road) -> Result<Pipe<'_>, Error> {
+        let held = self.held.iter().find(|held| held.device.interface == road.interface);
+        Pipe::new(held.ok_or(Error::NoSuchDevice)?, road.setting, &self.is_gone)
+    }
+
+    /// The ways to it over which IPP goes: those that can be had. If one cannot, `why` hears the
+    /// reason.
+    fn ipp_pipes(&mut self, why: &mut Option<Error>) -> Vec<Pipe<'_>> {
         let mut roads = self.roads.ipp.clone();
         roads.truncate(MOST_LINES);
-        self.pipes(&roads)
+        roads.iter().for_each(|road| self.hold(road));
+        roads.iter().filter_map(|road| self.pipe(road).map_err(|error| *why = Some(error)).ok()).collect()
+    }
+}
+
+/// Why something was not printed, by what the system says of the cable.
+fn unsent(error: Error) -> Unsent {
+    match error {
+        Error::DeviceGone | Error::NoSuchDevice => Unsent::Unplugged,
+        Error::Interrupted => Unsent::Cancelled,
+        error => Unsent::Broken(WireError::Failed(Said::of(&error))),
     }
 }
 
@@ -142,21 +151,21 @@ struct Pipe<'a> {
 }
 
 impl<'a> Pipe<'a> {
-    fn new(held: &'a Held, setting: u8, is_gone: &'a Cell<bool>) -> Option<Self> {
+    fn new(held: &'a Held, setting: u8, is_gone: &'a Cell<bool>) -> Result<Self, Error> {
         let mut interface = held.interface.borrow_mut();
-        let interface = interface.as_mut()?;
+        let interface = interface.as_mut().map_err(|error| *error)?;
         // With one setting only a device may refuse to be put into it, and it is in it.
         let has_choice = interface.settings().nth(1).is_some();
         if has_choice {
-            interface.choose(setting).ok()?;
+            interface.choose(setting)?;
         }
         let pipe = |to_here| interface.endpoint(TransferType::Bulk, to_here).map(|endpoint| endpoint.address);
-        Some(Self { held, setting, to_it: pipe(false)?, from_it: pipe(true), is_gone })
+        Ok(Self { held, setting, to_it: pipe(false).ok_or(Error::Unsupported)?, from_it: pipe(true), is_gone })
     }
 
     fn with<R>(&self, work: impl FnOnce(&Interface) -> Result<R, Error>) -> Result<R, WireError> {
         let interface = self.held.interface.borrow();
-        interface.as_ref().ok_or(Error::DeviceGone).and_then(work).map_err(|error| match error {
+        interface.as_ref().map_err(|error| *error).and_then(work).map_err(|error| match error {
             Error::TimedOut => WireError::Quiet,
             Error::Interrupted => WireError::Stopped,
             error => {
@@ -174,8 +183,10 @@ impl Cable for Pipe<'_> {
 
     fn read(&self, buffer: &mut [u8], ms: u64) -> Result<usize, WireError> {
         let ms = ms.max(LISTEN_MS);
-        self.with(|interface| match self.from_it {
-            Some(from_it) => interface.read(from_it, buffer, ms),
+        self.with(|interface| match self.from_it.map(|from_it| interface.read(from_it, buffer, ms)) {
+            // It has answered at once that it has nothing to say.
+            Some(Ok(0)) => time::sleep_ms(LISTEN_MS).and(Ok(0)),
+            Some(come) => come,
             None => time::sleep_ms(ms).and(Err(Error::TimedOut)),
         })
     }
@@ -191,15 +202,16 @@ impl Cable for Pipe<'_> {
         let requests = cable::soft_reset(self.held.device.interface);
         let _ = requests.into_iter().any(|request| self.with(|interface| interface.control(request, &[], RESET_MS)).is_ok());
         // Both sides count what goes over a pipe, and the printer may have begun anew with that. An
-        // interface that is given back and taken again begins anew as well.
+        // interface that is given back and taken again begins anew as well. (Another program that
+        // waits for the printer may be faster. That is what is said then.)
         let mut held = self.held.interface.borrow_mut();
-        *held = None;
-        *held = Interface::open(&self.held.device).ok();
+        drop(core::mem::replace(&mut *held, Err(Error::InUse)));
+        *held = Interface::open(&self.held.device);
         if self.setting != 0
-            && let Some(interface) = held.as_mut()
-            && interface.choose(self.setting).is_err()
+            && let Ok(interface) = held.as_mut()
+            && let Err(error) = interface.choose(self.setting)
         {
-            *held = None;
+            *held = Err(error);
         }
     }
 
@@ -214,19 +226,21 @@ impl Cable for Pipe<'_> {
 
 /// Looks for a printer, and waits for it as long as another program has it.
 fn wait_for(plug: &Plug, watch: &mut dyn Watch) -> Result<Taken, Unsent> {
+    // The numbers of those that are others of the same make: they are asked once.
+    let mut others = Vec::new();
     loop {
         let mut is_in_use = false;
         for of_it in plugged() {
-            if (of_it[0].vendor, of_it[0].product) != (plug.vendor, plug.product) {
+            let number = of_it[0].device;
+            if (of_it[0].vendor, of_it[0].product) != (plug.vendor, plug.product) || others.contains(&number) {
                 continue;
             }
             match Taken::new(of_it) {
                 Ok(taken) if taken.plug == *plug => return Ok(taken),
-                // Another one of the same make.
-                Ok(_) | Err(Error::DeviceGone | Error::NoSuchDevice) => {}
+                Ok(_) => others.push(number),
+                Err(Error::DeviceGone | Error::NoSuchDevice) => {}
                 Err(Error::InUse) => is_in_use = true,
-                Err(Error::Interrupted) => return Err(Unsent::Cancelled),
-                Err(error) => return Err(Unsent::Broken(WireError::Failed(Said::of(&error)))),
+                Err(error) => return Err(unsent(error)),
             }
         }
         if !is_in_use {
@@ -282,7 +296,8 @@ pub fn send(
     }
     let (identity, raw) = (printer.identity.clone(), printer.roads.raw);
 
-    let pipes = printer.ipp_pipes();
+    let mut why = None;
+    let pipes = printer.ipp_pipes(&mut why);
     if !pipes.is_empty() {
         if was_cut_off {
             pipes.iter().for_each(Cable::reset);
@@ -304,9 +319,11 @@ pub fn send(
     }
     drop(pipes);
 
-    // One without such a way speaks something that is not known here.
-    let pipes = printer.pipes(raw.as_slice());
-    let pipe = pipes.first().ok_or(Unsent::NoLanguageByCable)?;
+    // One without such a way speaks something that is not known here, unless it was only not to be
+    // had.
+    let raw = raw.ok_or_else(|| why.map_or(Unsent::NoLanguageByCable, unsent))?;
+    printer.hold(&raw);
+    let pipe = &printer.pipe(&raw).map_err(unsent)?;
     if was_cut_off {
         pipe.reset();
     }
@@ -335,15 +352,29 @@ pub fn look_at_plugged() {
 /// Keeps what there is to know about a printer. Nobody else writes about it meanwhile: this
 /// program has it.
 fn keep(mut printer: Taken) {
+    let stored = || printers::read(&registry::list(printers::FOLDER).unwrap_or_default());
     let place = String::from(printer.place());
     let address = alloc::format!("{}", Address::Usb(printer.plug.clone()));
-    let stored = printers::read(&registry::list(printers::FOLDER).unwrap_or_default());
     // Whoever was seen here before is not here now.
-    for other in &stored.printers {
+    for other in stored().printers {
         if other.address != address && other.usb_port.as_ref() == Some(&place) {
             let _ = registry::remove(&printers::usb_port_of(other.number));
         }
     }
+
+    let pipes = printer.ipp_pipes(&mut None);
+    let lines: Vec<Line<'_>> = pipes.iter().map(|pipe| Line::new(pipe)).collect();
+    let found = (!lines.is_empty()).then(|| ask_by_cable(&lines, USER, AGENT, &mut || true));
+    drop(lines);
+    drop(pipes);
+    // What it says about itself may have been cut short.
+    if !printer.is_there() {
+        return;
+    }
+
+    // It may have taken long to answer, and somebody may have added a printer in the settings
+    // meanwhile.
+    let stored = stored();
     let known = stored.printers.iter().find(|other| other.address == address);
     let mut kept = known.cloned().unwrap_or_else(|| Printer {
         number: 0,
@@ -357,11 +388,6 @@ fn keep(mut printer: Taken) {
     });
     kept.usb_port = Some(place.clone());
 
-    let pipes = printer.ipp_pipes();
-    let lines: Vec<Line<'_>> = pipes.iter().map(|pipe| Line::new(pipe)).collect();
-    let found = (!lines.is_empty()).then(|| ask_by_cable(&lines, USER, AGENT, &mut || true));
-    drop(lines);
-    drop(pipes);
     let mut name = String::new();
     if let Some(Ok(found)) = found
         && let Some(about) = &found.printer
@@ -378,11 +404,6 @@ fn keep(mut printer: Taken) {
             kept.pdf = printer.identity.reads(Language::Pdf);
         }
     }
-    // What it says about itself may have been cut short.
-    if !printer.is_there() {
-        return;
-    }
-
     if let Some(known) = known {
         let before = known.values();
         write(kept.values().into_iter().filter(|value| !before.contains(value)));
