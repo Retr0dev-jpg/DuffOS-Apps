@@ -227,6 +227,8 @@ impl SettingsWindow {
             // The window has asked already how things are to look, and says
             // `Resized` in its place.
             WindowEvent::Appearance => {}
+            // No thread of this program posts anything.
+            WindowEvent::Posted(_) => {}
         }
         Flow::Go
     }
