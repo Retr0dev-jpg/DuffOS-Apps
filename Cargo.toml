@@ -11,7 +11,7 @@ resolver = "3"
 members = [
     "hello", "faults", "threads", "peek", "notepad", "prompt", "explorer", "settings", "taskmgr", "installer",
     "desktop", "message", "regedit", "files", "clock", "clock-seconds", "knock", "beep", "curves", "curl",
-    "pdf", "calc", "archive", "pictures", "pdf-viewer", "player", "print", "setup", "xtask"]
+    "pdf", "calc", "archive", "pictures", "pdf-viewer", "player", "print", "setup", "update", "xtask"]
 # A program is built for DuffOS only, so a plain `cargo build` or
 # `cargo test` leaves the programs alone and covers what runs here: the tool,
 # and the part of the PDF Viewer that draws the pages.

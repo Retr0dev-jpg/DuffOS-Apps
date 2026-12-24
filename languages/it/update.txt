@@ -1,0 +1,14 @@
+# Italian: the program that takes a new version of DuffOS from a file. Why one cannot be
+# taken is said in the repository of the system, in common.txt.
+
+"usage: update.app [-f] <file>" = "uso: update.app [-f] <file>"
+"This DuffOS knows no maker of updates yet." = "Questo DuffOS non conosce ancora nessun autore di aggiornamenti."
+"{file} cannot be taken: {why}." = "{file} non si può installare: {why}."
+"DuffOS {version} of {date}, signed by {maker}: {count} files, {size}." = "DuffOS {version} del {date}, firmato da {maker}: {count} file, {size}."
+"DuffOS {before} has to make room for it, and one cannot go back to it any more." = "DuffOS {before} deve fargli posto, e non si potrà più tornare a quella versione."
+"Nothing was changed. With -f it is taken all the same." = "Non è stato modificato nulla. Con -f si installa lo stesso."
+# What an administrator is asked for.
+"Update to DuffOS {version}" = "Aggiornare a DuffOS {version}"
+"Writing it..." = "Scrittura in corso..."
+"Reading it again..." = "Rilettura in corso..."
+"DuffOS {version} is ready. It is used from the next start." = "DuffOS {version} è pronto. Sarà usato dal prossimo avvio."
