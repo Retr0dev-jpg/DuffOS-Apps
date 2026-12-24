@@ -18,7 +18,7 @@ use duffos_sdk::gui::theme;
 use duffos_sdk::lang::{t, tf, tr};
 use duffos_sdk::registry::system::{Accent, Settings, Theme};
 
-use crate::page::{self, Press};
+use crate::page::{self, Press, beside};
 
 /// The picture of the page: a disc that is dark at one side.
 const ICON: &str = "tint disc 32 32 24, -block 6 6 26 52 0, ring 32 32 25 5";
@@ -108,12 +108,6 @@ fn paint_ring(painter: &mut Painter<'_, '_>, area: Rect, radius: i32, chosen: bo
     } else if over {
         painter.stroke(area.inset(-2), radius + 2, theme::BORDER);
     }
-}
-
-/// The one after or before another in a row, which ends at its ends.
-fn beside<T: Copy + PartialEq>(all: &[T], now: T, forward: bool) -> T {
-    let at = all.iter().position(|other| *other == now).unwrap_or(0);
-    all[if forward { (at + 1).min(all.len() - 1) } else { at.saturating_sub(1) }]
 }
 
 impl page::Page for Appearance {

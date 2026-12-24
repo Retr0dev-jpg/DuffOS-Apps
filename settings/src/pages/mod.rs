@@ -37,4 +37,5 @@ pages! {
     language::Language,
     notifications::Notifications,
     date_time::DateAndTime,
+    power::Power,
 }

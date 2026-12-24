@@ -218,4 +218,17 @@
 "It goes by the computer's clock, in summer too." = "Segue l'orologio del computer, anche d'estate."
 "DuffOS knows no summer time: add an hour in summer." = "Niente ora legale: d'estate scegli un'ora in più."
 
+# --- Power ------------------------------------------------------------------------
+
+"Power" = "Energia"
+"The power, and what switches it off." = "La corrente e che cosa spegne il computer."
+"Battery level in per cent beside the sign" = "Carica in percentuale accanto al simbolo"
+"The sign is at the left of the clock." = "Il simbolo è a sinistra dell'orologio."
+"When the power button is pressed" = "Quando si preme il pulsante di accensione"
+"When the lid is closed" = "Quando si chiude il coperchio"
+"Shut down" = "Spegni"
+"Temperature: {degrees}" = "Temperatura: {degrees}"
+"There is nothing to set on this computer." = "Qui non c'è nulla da regolare."
+"The brightness could not be changed: {error}." = "La luminosità non si è potuta modificare: {error}."
+
 "Settings shows itself in a window, and the system has given it none." = "Impostazioni si mostra in una finestra, e il sistema non gliene ha data nessuna."

@@ -151,6 +151,12 @@ pub fn activates(key: &KeyEvent) -> bool {
     matches!(key.key, Key::Enter | Key::Character(' '))
 }
 
+/// The one after or before another in a row, which ends at its ends.
+pub fn beside<T: Copy + PartialEq>(all: &[T], now: T, forward: bool) -> T {
+    let at = all.iter().position(|other| *other == now).unwrap_or(0);
+    all[if forward { (at + 1).min(all.len() - 1) } else { at.saturating_sub(1) }]
+}
+
 /// What the keyboard and the pointer are on, on one page.
 struct At<Part> {
     /// `None` while the keyboard is on the list of pages.

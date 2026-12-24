@@ -19,7 +19,7 @@
 //!
 //! A click on the sign of the network in the taskbar starts Settings with
 //! the word `network`, and the program opens on that page; the name of any
-//! page does the same.
+//! page does the same. The sign of the battery does so with `power`.
 
 #![no_std]
 #![no_main]
