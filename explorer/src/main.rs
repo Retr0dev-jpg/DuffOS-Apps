@@ -60,7 +60,7 @@ use duffos_sdk::programs::{self, Content, Kind, types};
 use duffos_sdk::registry::{self, Value};
 use duffos_sdk::{clipboard, env, println, process, test_line, time};
 use files::act::{self, Back, Pasted};
-use files::{Disk, Kinds, Opening};
+use files::{Disk, Kinds, Opening, archive};
 
 // The size of the client area of a new window, and the smallest the
 // program can work with.
@@ -182,6 +182,10 @@ const OPEN_WITH: u16 = 16;
 const RESTORE: u16 = 17;
 const EMPTY_BIN: u16 = 18;
 const SHORTCUT: u16 = 19;
+/// Work for the program Archive.
+const EXTRACT_HERE: u16 = 40;
+const EXTRACT_TO: u16 = 41;
+const COMPRESS: u16 = 42;
 /// The items for the places follow from these numbers on.
 const PLACE_OPEN: u16 = 20;
 const PLACE_WINDOW: u16 = 30;
@@ -2080,6 +2084,39 @@ impl View {
         }
     }
 
+    /// Has the archive that is selected unpacked: here, or into a folder that
+    /// is called like it. The program Archive does it meanwhile, and what comes
+    /// of it shows in the list by itself.
+    fn extract(&mut self, into_folder: bool) {
+        let Some((entry, target)) = self.chosen_one_or_say() else {
+            return;
+        };
+        match archive::extract(&target, into_folder) {
+            Ok(()) => self.say(&tf!("Extracting {name}...", name = entry.name)),
+            Err(why) => self.no_archive(&why),
+        }
+    }
+
+    /// Has what is selected packed into a ZIP archive beside it, in the same
+    /// way.
+    fn compress(&mut self) {
+        let entries: Vec<(String, bool)> =
+            self.chosen_all_or_say().into_iter().map(|entry| (entry.name, entry.is_dir)).collect();
+        if entries.is_empty() {
+            return;
+        }
+        let folder = String::from(self.model.folder());
+        match archive::compress(&mut Disk, &folder, &entries) {
+            Ok(name) => self.say(&tf!("Compressing to {name}...", name = name)),
+            Err(why) => self.no_archive(&why),
+        }
+    }
+
+    fn no_archive(&mut self, why: &str) {
+        let title = tf!("{name} could not be started", name = tr_name("Archive"));
+        self.tell(&title, &tf!("{name} was not started: {why}.", name = tr_name("Archive"), why = why));
+    }
+
     fn paste(&mut self) {
         if self.only_on_a_disk() || self.nothing_into_bin() {
             return;
@@ -2459,6 +2496,14 @@ impl View {
             // A program is started; no other program opens it.
             items.push(MenuItem::new(OPEN_WITH, tr("Open with...")));
         }
+        items.push(MenuItem::separator());
+        if !entry.is_dir && archive::is_one(&entry.name) {
+            let folder = archive::folder_of(&entry.name);
+            items.push(MenuItem::new(EXTRACT_HERE, tr("Extract here")));
+            items.push(MenuItem::new(EXTRACT_TO, &tf!("Extract to \"{folder}\"", folder = folder)));
+        } else {
+            items.push(MenuItem::new(COMPRESS, tr("Compress to ZIP")));
+        }
         items.extend([
             MenuItem::separator(),
             MenuItem::new(CUT, tr("Cut")).shortcut("Ctrl+X"),
@@ -2484,6 +2529,8 @@ impl View {
         }
         alloc::vec![
             MenuItem::new(OPEN, tr("Open")).shortcut("Enter"),
+            MenuItem::separator(),
+            MenuItem::new(COMPRESS, tr("Compress to ZIP")),
             MenuItem::separator(),
             MenuItem::new(CUT, tr("Cut")).shortcut("Ctrl+X"),
             MenuItem::new(COPY, tr("Copy")).shortcut("Ctrl+C"),
@@ -2604,6 +2651,9 @@ impl View {
             PASTE => self.paste(),
             RENAME => self.rename(),
             SHORTCUT => self.shortcut_on_desktop(),
+            EXTRACT_HERE => self.extract(false),
+            EXTRACT_TO => self.extract(true),
+            COMPRESS => self.compress(),
             DELETE => self.delete(false),
             RESTORE => self.restore(),
             EMPTY_BIN => self.empty_bin(),

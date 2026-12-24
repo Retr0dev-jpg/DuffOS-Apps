@@ -66,6 +66,14 @@
 "The choice could not be kept" = "La scelta non si è potuta salvare"
 "{name} is opened in {program} this once. That .{ending} files are always opened with it could not be written down: {why}." = "{name} si apre in {program} solo questa volta. Non si è potuto registrare che i file .{ending} si aprono sempre così: {why}."
 
+# --- Archives ---------------------------------------------------------------------
+
+"Extract here" = "Estrai qui"
+"Extract to \"{folder}\"" = "Estrai in \"{folder}\""
+"Compress to ZIP" = "Comprimi in ZIP"
+"Extracting {name}..." = "Estrazione di {name}..."
+"Compressing to {name}..." = "Compressione in {name}..."
+
 # --- Names ------------------------------------------------------------------------
 
 "New text file" = "Nuovo file di testo"
@@ -79,7 +87,6 @@
 "Deleting {what}..." = "Eliminazione di {what}..."
 "Emptying the Recycle Bin..." = "Svuotamento del Cestino..."
 "Counting..." = "Conteggio in corso..."
-"Keep both" = "Conserva entrambi"
 "Nothing to show" = "Nulla da mostrare"
 
 # Where something is: "There is already something called a.txt in this folder."
