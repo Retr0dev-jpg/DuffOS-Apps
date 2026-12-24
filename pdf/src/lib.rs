@@ -17,6 +17,12 @@
 //! | `blend.rs` | the ways to do that which `tiny-skia` does not do rightly |
 //! | `memory.rs` | the memory for it, which can be refused |
 //!
+//! `text.rs` goes through a page in the same way and takes the letters out of it, for
+//! finding, marking and copying; and `places.rs` reads what leads from one place of a
+//! document to another: its outline, and the links on its pages. `strip.rs` says where
+//! each page is when all of them are one below the other, and `stretch.rs` shows one
+//! in another size than it was drawn in.
+//!
 //! A document comes from anywhere, and nothing in it is believed: a page that would
 //! need too much memory is an error, and one that would take for ever can be stopped.
 //! Two things cannot be helped: `hayro-syntax` unpacks what is packed in a file without a
@@ -36,7 +42,11 @@ mod letters;
 mod memory;
 mod paint;
 mod picture;
+mod places;
 mod shape;
+mod stretch;
+mod strip;
+mod text;
 
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -46,6 +56,10 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 pub use hayro_interpret;
 pub use hayro_interpret::hayro_syntax;
+pub use places::{Heading, Link, Places, Target, Way};
+pub use stretch::{Part, stretch};
+pub use strip::{GAP, Layout, Strip, next_zoom, scale};
+pub use text::{Spot, Text, needle, text};
 
 use hayro_interpret::hayro_syntax::object::dict::keys::USER_UNIT;
 use hayro_interpret::hayro_syntax::page::Page;
@@ -121,7 +135,7 @@ impl Cache<'_> {
 
 /// How large a page is in points, of which 72 are an inch. Large plans say that their
 /// numbers mean more than a point each.
-fn points(page: &Page<'_>) -> (f64, f64) {
+pub fn points(page: &Page<'_>) -> (f64, f64) {
     let unit = page.raw().get::<f32>(USER_UNIT).filter(|unit| *unit > 0.0).unwrap_or(1.0);
     let (width, height) = page.render_dimensions();
     (f64::from(width) * f64::from(unit), f64::from(height) * f64::from(unit))
