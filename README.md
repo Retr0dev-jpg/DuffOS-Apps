@@ -29,12 +29,15 @@ here are single programs, each with a version of its own
 | Folder | What it is |
 |---|---|
 | `notepad/`, `explorer/`, `prompt/`, `settings/`, `taskmgr/` | The five programs of the desktop. They go to `/System/Apps` on the volume, and the Menu always lists them. The Command Prompt runs files with commands too: `prompt.app <file>` in a window that stays until Enter, `prompt.app -c <commands>` in one that ends with them. Its language and its commands are in `crates/shell` of the system. |
-| `installer/` | The sixth program of the system: installs a program from its package, into the Menu and, unless the user clears the box that offers it, with a shortcut on the desktop. The File Explorer starts it for a file whose name ends with `.duff`. |
-| `desktop/` | The seventh: the icons on the background of the screen, which are the files and folders of `/Home/Desktop`. The system starts it with the desktop, behind every window, and starts it again when it ends. The Menu does not list it. |
-| `message/` | The eighth: a question of another program, or something the user has to know, in a window of its own. A program starts it with the text and the buttons, and reads the answer from the code it ends with. |
-| `regedit/` | The ninth: the Registry Editor. The registry as folders and values, with the defaults of the system shown where nothing is stored; a value is changed, made or deleted there. |
-| `curl/` | The tenth, and the only one of the system without a window: fetches what an address on the web names, encrypted or not, to the screen or into a file. The command `curl` of the Command Prompt starts it. What it does is in `crates/fetch` of the system; this folder is only its beginning and its end. |
-| `files/` | A library, not a program: what the File Explorer and the Desktop have in common. The kinds of files and their pictures, what opening a file means, copying, moving and deleting (to the Recycle Bin or for good), a shortcut to a thing put on the desktop, and the questions that are asked about it. |
+| `calc/` | The sixth, the Calculator, which the Menu lists too: with the keys of a pocket calculator, with functions, and with whole numbers in four bases. What it works out and what its keys do is in `crates/calc` of the system. |
+| `installer/` | The seventh program of the system: installs a program from its package, into the Menu and, unless the user clears the box that offers it, with a shortcut on the desktop. The File Explorer starts it for a file whose name ends with `.duff`. |
+| `desktop/` | The eighth: the icons on the background of the screen, which are the files and folders of `/Home/Desktop`. The system starts it with the desktop, behind every window, and starts it again when it ends. The Menu does not list it. |
+| `message/` | The ninth: a question of another program, or something the user has to know, in a window of its own. A program starts it with the text and the buttons, and reads the answer from the code it ends with. |
+| `regedit/` | The tenth, and the last one in the Menu: the Registry Editor. The registry as folders and values, with the defaults of the system shown where nothing is stored; a value is changed, made or deleted there. |
+| `archive/` | The eleventh: shows what is in a ZIP, tar or gzip archive, unpacks all or some of it, makes one and adds to one. The File Explorer starts it for its *Extract here* and *Compress to ZIP*, and works on meanwhile. At the Command Prompt it writes lines and has no window; there it is `zip` and `unzip`. What is done with an archive is in `crates/archive` of the system. |
+| `pictures/` | The twelfth: shows BMP, PNG, JPEG and GIF files, those that move too, and goes on to the next one of the folder. The File Explorer starts it for them. What reads a picture is in `crates/picture`, what makes it larger and smaller in `crates/gfx` of the system. |
+| `curl/` | The thirteenth, and the only one of the system without a window: fetches what an address on the web names, encrypted or not, to the screen or into a file. The command `curl` of the Command Prompt starts it. What it does is in `crates/fetch` of the system; this folder is only its beginning and its end. |
+| `files/` | A library, not a program: what the File Explorer and the Desktop have in common. The kinds of files and their pictures, what opening a file means, copying, moving and deleting (to the Recycle Bin or for good), a shortcut to a thing put on the desktop, the questions that are asked about it, asking which program a file is opened with (Pictures does that too), and having Archive unpack or make an archive. |
 | `pdf/` | A library, for the PDF Viewer to come: draws the pages of PDF documents. Three folders in it are crates of others that were taken over, because they need a standard library as they are (`pdf/TAKEN-OVER.md` says which, from where and what was changed). No program uses it yet. |
 | `hello/` | The first program: says where it runs, prints the files named after it, ends with a code. With `--look` it says how the user wants things to look. Its note asks for no window; with `--windows` it opens three while it runs, a main window, another one and a tool, and says what is done to each ([Several windows](#several-windows)). |
 | `threads/` | A program that does several things at the same time ([Threads](#threads)). Without a word it goes through what threads can do and says of each whether it came out right; `threads.app load <seconds>` does all of it at once; `eight` ends in a moment, every other time while its eight threads are still at work, `busy` has eight that never end, and `full-stack`, `fault` and `panic` show what becomes of the program when one of them does what it may not. It has no window. |
@@ -43,7 +46,7 @@ here are single programs, each with a version of its own
 | `curves/` | Three curves that move: a sine, a cosine, and a wave made of eight sines; `curves.app -1.75` says how fast, and which way. It shows how a program calculates with floating-point numbers (see "Floating-point numbers" below), and with every picture it does one calculation again whose result has to stay the same: another program uses the same registers, and the system keeps them apart. |
 | `clock/` | A program that is distributed as a package: Clock 2.0.0, which brings a text file along (`clock/files/`). Four pages: the time, alarms, a timer, and a stopwatch with laps. An alarm, and a timer that is over, are told by a notification too; the name of a page as its argument (`clock.app Timer`) opens that one. |
 | `clock-seconds/` | Clock 2.1.0: the source of `clock`, built so that the page Clock can show the seconds too. It is there so that a newer version can be installed over an older one. |
-| `faults/` | Does on purpose what a program may not do (reads kernel memory, divides by zero, asks the processor where the kernel has its tables, never ends ...), to show that the system ends it and nothing else. Some modes show what a program may do: `vector` keeps numbers in the vector registers while another program does the same, `replace` puts files in the place of others, `notify` tells the user something, and more of it than it may, `level` asks to go before other programs, and `loop-low` works without an end and says first that nobody waits for it. Others try what threads, further windows and disks do not give: one thread takes memory away that another one is just handing to the system, a program ends in the middle of it, windows of somebody else are drawn into, numbers at the edges of what there can be go into every call there is. It also writes damaged copies of itself, and packages that are wrong, for the system and the Installer to refuse. The scenarios of the system run every mode of it but `sse`, for which QEMU does not do what a processor does. |
+| `faults/` | Does on purpose what a program may not do (reads kernel memory, divides by zero, asks the processor where the kernel has its tables, never ends ...), to show that the system ends it and nothing else. Some modes show what a program may do: `vector` keeps numbers in the vector registers while another program does the same, `replace` puts files in the place of others, `notify` tells the user something, and more of it than it may, `level` asks to go before other programs, and `loop-low` works without an end and says first that nobody waits for it. Others try what threads, further windows and disks do not give: one thread takes memory away that another one is just handing to the system, a program ends in the middle of it, windows of somebody else are drawn into, numbers at the edges of what there can be go into every call there is. `places` looks whether it is somewhere else each time it is started. It also writes damaged copies of itself, and packages that are wrong, for the system and the Installer to refuse. The scenarios of the system run every mode of it but `sse`, for which QEMU does not do what a processor does. |
 | `languages/` | The texts of the programs in other languages: a folder for each language, a file for each program ([Texts in other languages](#texts-in-other-languages)). |
 | `xtask/` | The tool of this folder (`cargo xtask ...`). |
 | `programs.txt` | The list of the programs, and where each goes on the volume of DuffOS. |
@@ -56,11 +59,14 @@ here are single programs, each with a version of its own
 | Notepad | 0.6.0 | `notepad/` | Part of the system: `/System/Apps/notepad.app` |
 | File Explorer | 0.6.0 | `explorer/` | Part of the system: `/System/Apps/explorer.app` |
 | Command Prompt | 0.6.0 | `prompt/` | Part of the system: `/System/Apps/prompt.app` |
+| Calculator | 0.6.0 | `calc/` | Part of the system: `/System/Apps/calc.app` |
 | Settings | 0.6.0 | `settings/` | Part of the system: `/System/Apps/settings.app` |
 | Task Manager | 0.6.0 | `taskmgr/` | Part of the system: `/System/Apps/taskmgr.app` |
 | Installer | 0.6.0 | `installer/` | Part of the system: `/System/Apps/installer.app` |
 | Desktop | 0.6.0 | `desktop/` | Part of the system: `/System/Apps/desktop.app` |
 | Message | 0.6.0 | `message/` | Part of the system: `/System/Apps/message.app` |
+| Archive | 0.6.0 | `archive/` | Part of the system: `/System/Apps/archive.app`. The File Explorer starts it for ZIP, tar and gzip archives |
+| Pictures | 0.6.0 | `pictures/` | Part of the system: `/System/Apps/pictures.app`. The File Explorer starts it for BMP, PNG, JPEG and GIF files |
 | curl | 0.6.0 | `curl/` | Part of the system: `/System/Apps/curl.app`. The command `curl` of the Command Prompt starts it; it has no window. |
 | Registry Editor | 0.6.0 | `regedit/` | Part of the system: `/System/Apps/regedit.app` |
 | Clock | 2.0.0 | `clock/` | The package [`clock-2.0.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-2.0.0); the image of the system carries it in `/samples`. The clock before alarms, timer and stopwatch is [`clock-1.0.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-1.0.0) |
@@ -72,12 +78,12 @@ here are single programs, each with a version of its own
 | Knock | 0.6.0 | `knock/` | In the image of the system as `/samples/knock.app`. It has no window, so there is no package of it |
 | Curves | 0.6.0 | `curves/` | In the image of the system as `/samples/curves.app` |
 
-The ten programs of the system, Peek, Hello, Faults, Threads, Knock and Curves
-carry the version of the system they belong to, which is the version of this
-workspace (`[workspace.package]` in `Cargo.toml`). Clock has a version of its
-own, in the `Cargo.toml` of its folder. `cargo test` holds this table against
-those files and against `programs.txt`: a version that is raised and a program
-that is added each want their row here.
+The thirteen programs of the system, Peek, Hello, Faults, Threads, Knock and
+Curves carry the version of the system they belong to, which is the version of
+this workspace (`[workspace.package]` in `Cargo.toml`). Clock has a version of
+its own, in the `Cargo.toml` of its folder. `cargo test` holds this table
+against those files and against `programs.txt`: a version that is raised and a
+program that is added each want their row here.
 
 ## Building
 
@@ -192,7 +198,8 @@ fn main() -> i32 {
   | `version` | Usually `env!("CARGO_PKG_VERSION")`, the version in `Cargo.toml`. |
   | `window: "640x400"` | The program has a window, of this size at first. Without this line it writes to whoever started it and has no window, unless it opens one while it runs ([Several windows](#several-windows)). |
   | `window_min: "320x200"` | The window cannot be made smaller than this. |
-  | `icon` | The picture of the program, in the Menu, on its button of the taskbar, in the File Explorer and on a shortcut to it on the desktop: the name of one of the system's pictures (`"gear"`, `"notepad"`, `"package"` ...), or a drawing on a grid of 64 by 64, as in `clock` and `peek`: layers of one colour (`#RRGGBB`, or `tint` for the colour of text) made of `disc x y r`, `ring x y r w`, `line x1 y1 x2 y2 w`, `block x y w h r` and `outline`. Never an emoji: see the rule below the table. |
+  | `window_when_read: "no"` | No window when the program is started by one that reads its output, as the Command Prompt does. `Window::open()` is `None` then. `archive` is the example: a window from the File Explorer, lines at the prompt. |
+  | `icon` | The picture of the program, in the Menu, on its button of the taskbar, in the File Explorer and on a shortcut to it on the desktop: the name of one of the system's pictures (`"gear"`, `"notepad"`, `"package"` ...), or a drawing on a grid of 64 by 64, as in `clock`, `peek` and `pictures`: layers of one colour (`#RRGGBB`, or `tint` for the colour of text) made of `disc x y r`, `ring x y r w`, `line x1 y1 x2 y2 w`, `block x y w h r` and `outline`. Never an emoji: see the rule below the table. |
   | `single: "yes"` | There is one window of the program at a time: starting it again brings that window to the front. |
   | `opens: "txt, md"` | The endings of the files the program opens; `"*"` for every file. The File Explorer offers the program under "Open with" for them, and hands it the path of the file as its first argument. |
   | `about` | A sentence about the program. It goes into the package, and the Installer shows it, translated if the program has it in the language of the user. |
@@ -231,18 +238,19 @@ fn main() -> i32 {
 * With the feature `gui` of the SDK: `gui::window` (the windows, their events,
   drawing into them, menus; see "Several windows" below), `gui::canvas`,
   `painter`, `font`, `theme` and `icons` (the drawing code the desktop itself
-  draws with), `gui::widgets` (buttons, text fields, scroll bars, dialogs,
-  which can carry a box to tick under their text, the file picker, the chooser
-  of "Open with"), `gui::text` (text that is being edited), `gui::keyboard`
-  (the layouts the keyboard can have), `clipboard`, `drag` (things carried
-  from one window to another with the mouse; see "Dragging" below), `files`
-  (copying, moving and deleting with a report of what was done), and two that
-  are for the programs of the system only: `boot` (how this system was
-  started, in safe mode for instance, and what the computer starts, as its
-  firmware has it: so far only a command for the tests asks for the second)
-  and `disk` (the disks as such: a program can read any sector, and write to
-  the part it has claimed; nothing but the tests uses it before there is a
-  program that installs DuffOS).
+  draws with), `gui::resize` and `gui::view` (a picture made larger and
+  smaller, and how it lies in a part of a window), `gui::widgets` (buttons,
+  text fields, scroll bars, dialogs, which can carry a box to tick under their
+  text, the file picker, the chooser of "Open with"), `gui::text` (text that is
+  being edited), `gui::keyboard` (the layouts the keyboard can have),
+  `clipboard`, `drag` (things carried from one window to another with the
+  mouse; see "Dragging" below), `files` (copying, moving and deleting with a
+  report of what was done), and two that are for the programs of the system
+  only: `boot` (how this system was started, in safe mode for instance, and
+  what the computer starts, as its firmware has it: so far only a command for
+  the tests asks for the second) and `disk` (the disks as such: a program can
+  read any sector, and write to the part it has claimed; nothing but the tests
+  uses it before there is a program that installs DuffOS).
 * The keys a program is told of are those of the layout the user has chosen:
   `Key::Character` is the letter that came out, whatever key it is on, and
   Ctrl+Z is the key that says Z. The right Alt key, where it brings the third
@@ -391,9 +399,10 @@ loop {
 ### Dragging
 
 Files and folders are carried from one window to another by the system
-(`duffos_sdk::drag`), and a program takes part with a few lines. Notepad
-and the Command Prompt take what is let go on them; the File Explorer
-and the Desktop begin drags as well. Their sources show all of it.
+(`duffos_sdk::drag`), and a program takes part with a few lines. Notepad, the
+Command Prompt, Pictures and Archive take what is let go on them (Archive
+copies it into the archive that it shows); the File Explorer and the Desktop
+begin drags as well. Their sources show all of it.
 
 **Taking what is let go on the window.** While something is carried over
 the window the program gets `DragOver`, and says what letting go would
@@ -562,13 +571,18 @@ and does not look into the packages.
 The user chooses the language in Settings, on the page *Language* (in the
 registry, `system/language = it`), and every window that is open follows.
 Italian is the only other language so far. These programs speak it: the File
-Explorer, Notepad, the Registry Editor, Settings, the Desktop, the Installer,
-Message, Clock, and `curl` in what it says about an address or a server. **The
-Command Prompt and the Task Manager still speak English**, but for the menu of
-a program in the Task Manager, and the errors that come from the system. Hello
-greets in Italian and has its windows in Italian, which shows how it is done;
-Peek, Curves, Knock, Threads and Faults stay English, for they are there to be
-read and to be tested with.
+Explorer, Notepad, the Command Prompt, the Calculator, Settings, the Task
+Manager, the Registry Editor, the Desktop, the Installer, Message, Archive,
+Pictures, Clock, and `curl` in what it says about an address or a server: all
+programs of the system. At the prompt that goes for what a command tells the
+user; what it finds is the same in every language, so that a script can go by
+it. Hello greets in Italian and has its windows in Italian, which shows how it
+is done; Peek, Curves, Knock, Threads and Faults stay English, for they are
+there to be read and to be tested with.
+
+The names of the keys beside the items of a menu are given in English
+(`"Ctrl+Shift+S"`, `"Delete"`), and the system shows them as the keyboard of the
+language calls them.
 
 Italian is mostly longer than English. A text that is painted into a place of a
 fixed width wants a second look at 640x480: what does not fit is cut, and
@@ -854,16 +868,18 @@ and the version of the program, as the program says them of itself:
 `clock-1.1.0`, `clock-1.1.0.duff`.
 
 There is a release of every program that has a window and is not part of the
-system: Clock, in both versions, and Peek. (Curves is newer than those
-releases and has none yet.) There is none of the ten programs of the system:
-they come with the system, in every image of it, and the Installer refuses a
-package whose program has the id of one of them. Hello, Faults, Threads and
-Knock ask for no window, and a program that asks for none cannot be packed.
-The releases `clock-1.0.0` and `clock-1.1.0` are the clock before it had
-alarms, a timer and a stopwatch; `clock-2.0.0` and `clock-2.1.0` are the one
-of DuffOS 0.6.0. **The Clock of today has the same two numbers and more in
-it** (Italian, a notification for an alarm, the dark theme), so it needs new
-ones before it is released.
+system: Clock, in both versions, and Peek. (Curves is newer than those releases
+and has none yet.) There is none of the thirteen programs of the system: they
+come with the system, in every image of it, and the Installer refuses a package
+whose program has the id of one of them. Hello, Faults, Threads and Knock ask
+for no window, and a program that asks for none cannot be packed. The releases
+`clock-1.0.0` and `clock-1.1.0` are the clock before it had alarms, a timer and
+a stopwatch; `clock-2.0.0` and `clock-2.1.0` are the one of DuffOS 0.6.0. **The
+Clock of today has the same two numbers and more in it** (Italian, a
+notification for an alarm, the dark theme), so it needs new ones before it is
+released. And no package that is built today runs on DuffOS 0.6.0, which takes
+only programs that are linked to its one address ([How a program is
+linked](#how-a-program-is-linked)).
 
 A package from that page has not been installed on a machine yet. The
 installations that were tried began with a package the image carried,
@@ -916,11 +932,25 @@ of `pages/mod.rs`, at the place where it is to stand.
 
 ## How a program is linked
 
-`.cargo/config.toml` holds the options. The code is position-independent,
-and the linker is told to fix its place all the same (`--no-pie`,
-`--image-base=0x400000400000`): every program is loaded at the same
-address, in its own address space, and nothing is left to be relocated
-when it starts. The file is a plain ELF executable with four parts to load
-(constants, code, tables of addresses that are read-only once loaded,
-data); the system refuses a file whose parts overlap, lie outside the
-memory of a program, or are writable and executable at once.
+`.cargo/config.toml` holds the options. The linker makes a
+position-independent executable (`--pie`): every program is loaded somewhere
+else each time, in its own address space. Its code finds everything from where
+it runs. In its data stand addresses all the same, such as those of its texts
+and functions; the linker writes down where they are
+(`--pack-dyn-relocs=relr`, one bit for most of them), and the system puts them
+right before it loads the program. There is nothing else it does at the start:
+no libraries, and no names to be looked up.
+
+The file is an ELF executable with four parts to load (constants, code, tables
+of addresses that are read-only once loaded, data). The system refuses a file
+whose parts overlap, lie outside the memory of a program, or are writable and
+executable at once, and one that wants an address written where it has no data.
+Where the system ends a program, the log names the instruction twice: where it
+was this time, and behind a plus where it is in the file
+(`0x43b6328eb7e7 (+0x107e7)`), which is what `llvm-objdump` and `addr2line`
+want.
+
+A program that is linked to a fixed address, as all of them were up to DuffOS
+0.6.0, still runs, and is always there. `cargo xtask` of the system puts none on
+the volume. The other way round it does not work: DuffOS 0.6.0 refuses the
+programs of today.
