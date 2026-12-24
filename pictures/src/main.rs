@@ -199,6 +199,8 @@ struct Viewer {
     attended: Attended,
     /// Memory that is kept free for the window while a picture is read.
     kept_free: Vec<u8>,
+    /// The memory the program had before anything was drawn or read.
+    bare: u64,
     kinds: Kinds,
     hover: Target,
     pressed: Option<Target>,
@@ -253,6 +255,7 @@ impl Viewer {
             away: 0,
             attended: Attended::default(),
             kept_free: Vec::new(),
+            bare: memory::info().used,
             kinds: Kinds::default(),
             hover: Target::Nothing,
             pressed: None,
@@ -375,8 +378,11 @@ impl Viewer {
     /// Reads the picture that is in a file, or the first one of several. The size is
     /// said also if there is not enough memory for it.
     fn read(&mut self, path: &str, found: &Metadata) -> (Option<(Format, Size)>, Result<What, Why>) {
-        // The picture may take all there is but this.
-        match keep_free(needed_for_the_window(self.size)) {
+        // The picture may take all there is but this. What the window has of it already is
+        // not kept free once more: whether there is room for a picture has nothing to do
+        // with what was seen before it.
+        let taken = memory::info().used.saturating_sub(self.bare) as usize;
+        match keep_free(needed_for_the_window(self.size).saturating_sub(taken)) {
             Some(kept) => self.kept_free = kept,
             None => return (None, Err(PictureError::NoMemory.into())),
         }
