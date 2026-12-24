@@ -32,6 +32,9 @@ const BAR: i32 = 8;
 const BELOW_BAR: i32 = INSET + LINE + 8 + BAR + 8;
 /// The window closes by itself so long after everything went well.
 const LINGER_MS: u64 = 2000;
+/// After so long whoever has cancelled can close the window as well. A key that is held down
+/// says the same again and again, and is not meant that way.
+const AGAIN_MS: u64 = 1000;
 
 /// What has become of a document.
 enum Outcome {
@@ -208,14 +211,14 @@ impl View<'_> {
         let Ok(sending) = Sending::start(self.task, address, &printer, &self.window) else {
             return Outcome::Wrong(String::from(tr("There is not enough memory to print.")));
         };
-        let mut is_cancelled = false;
+        let mut cancelled_ms = None;
         loop {
             // The thread tells this window about everything, and an event may have been about an
             // older state than this.
             match sending.state() {
                 State::Over(result) => {
                     // Whoever has given it up does not care what else went wrong meanwhile.
-                    let result = result.map_err(|why| if is_cancelled { Unsent::Cancelled } else { why });
+                    let result = result.map_err(|why| if cancelled_ms.is_some() { Unsent::Cancelled } else { why });
                     sending::note(self.task, &self.printer, &result);
                     return match result {
                         Ok(sent) => Outcome::Printed(sent),
@@ -223,25 +226,34 @@ impl View<'_> {
                         Err(why) => Outcome::Wrong(alloc::format!("{}", shown(&why))),
                     };
                 }
-                State::Going(_) if is_cancelled => {}
+                State::Going(_) if cancelled_ms.is_some() => {}
                 State::Going(news) => {
                     self.say_news(news);
                     self.draw();
                 }
             }
             let event = self.window.next_event();
-            if self.handle(event).is_some() && !is_cancelled {
-                is_cancelled = true;
-                sending.stop();
-                // No printer has anything of it yet, and while one is called there is nobody who
-                // hears that. The thread ends with the program.
-                if matches!(sending.state(), State::Going(News::Asking)) {
-                    sending::note(self.task, &self.printer, &Err(Unsent::Cancelled));
-                    return Outcome::Cancelled;
-                }
-                self.say(Icon::Printer, String::from(tr("Printing is being cancelled...")), &[tr("Cancel")]);
-                self.draw();
+            if self.handle(event).is_none() {
+                continue;
             }
+            let is_over = match cancelled_ms {
+                None => {
+                    sending.stop();
+                    cancelled_ms = Some(time::uptime_ms());
+                    // No printer has anything of it yet, and while one is called there is nobody who
+                    // hears that. The thread ends with the program.
+                    matches!(sending.state(), State::Going(News::Asking))
+                }
+                // The printer is told that nobody wants the document any more, and may not answer.
+                // Whoever closes the window does not wait for that.
+                Some(then_ms) => time::uptime_ms() >= then_ms + AGAIN_MS,
+            };
+            if is_over {
+                sending::note(self.task, &self.printer, &Err(Unsent::Cancelled));
+                return Outcome::Cancelled;
+            }
+            self.say(Icon::Printer, String::from(tr("Printing is being cancelled...")), &[tr("Close")]);
+            self.draw();
         }
     }
 

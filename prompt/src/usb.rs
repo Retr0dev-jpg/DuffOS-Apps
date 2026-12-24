@@ -95,6 +95,9 @@ fn list() -> Result<String, String> {
             device.place
         ));
     }
+    if text.is_empty() {
+        text.push_str("There is no device.\n");
+    }
     Ok(text)
 }
 

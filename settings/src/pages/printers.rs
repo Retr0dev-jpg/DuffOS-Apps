@@ -115,7 +115,8 @@ fn connection(address: &str) -> String {
 fn store(values: &[(String, Value)]) -> Result<(), Error> {
     for (at, (key, value)) in values.iter().enumerate() {
         if let Err(error) = registry::write(key, value) {
-            for (key, _) in &values[..=at] {
+            // The one that was not written still says what it said before.
+            for (key, _) in &values[..at] {
                 let _ = registry::remove(key);
             }
             return Err(error);
