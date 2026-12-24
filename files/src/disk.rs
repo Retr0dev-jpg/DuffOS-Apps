@@ -38,6 +38,10 @@ impl Files for Disk {
         fs::rename(from, to)
     }
 
+    fn sync(&mut self, path: &str) -> Result<(), FsError> {
+        fs::sync(path)
+    }
+
     fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
         fs::replace(from, to)
     }

@@ -279,6 +279,10 @@ impl Files for Shown {
     fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError> {
         Files::rename(&mut Disk, from, to)
     }
+
+    fn sync(&mut self, path: &str) -> Result<(), FsError> {
+        Files::sync(&mut Disk, path)
+    }
 }
 
 /// The thing in the bin that an entry of its list stands for.

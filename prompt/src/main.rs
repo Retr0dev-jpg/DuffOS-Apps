@@ -45,10 +45,10 @@ use duffos_sdk::lang::{Say, shown, tf, tr};
 use duffos_sdk::process::{self, Child, Exit};
 use duffos_sdk::registry::{self, Value, key};
 use duffos_sdk::net::{self, Ipv4, Neighbour, Pong, SocketInfo, Status};
-use duffos_sdk::{Error, clipboard, env, io, mem, power, println, system, time};
+use duffos_sdk::{Error, clipboard, env, io, mem, power, println, system, time, volumes};
 use duffos_shell::editor::{Edit, LineEditor};
 use duffos_shell::net::NetError;
-use duffos_shell::{Env, Outcome, ProgramEnd, ProgramRead, Shell, typed_path};
+use duffos_shell::{Env, Outcome, ProgramEnd, ProgramRead, Shell, Volume, typed_path};
 
 use terminal::Terminal;
 
@@ -296,8 +296,45 @@ impl Env for Session {
         fs::rename(from, to)
     }
 
-    fn sync(&mut self) -> Result<(), FsError> {
-        fs::sync(fs::path::ROOT)
+    fn sync(&mut self, path: &str) -> Result<(), FsError> {
+        fs::sync(path)
+    }
+
+    fn volumes(&mut self) -> Result<Vec<Volume>, FsError> {
+        let volumes = volumes::list().map_err(fs::error)?;
+        Ok(volumes
+            .into_iter()
+            .map(|volume| Volume {
+                id: volume.id,
+                name: volume.name,
+                path: volume.path,
+                content: volume.content,
+                total_bytes: volume.total_bytes,
+                free_bytes: volume.free_bytes,
+                is_removable: volume.is_removable,
+                is_read_only: volume.is_read_only,
+                is_damaged: volume.is_damaged,
+                is_system: volume.is_system,
+                progress: volume.progress,
+            })
+            .collect())
+    }
+
+    fn open_volume(&mut self, id: u32) -> Result<(), FsError> {
+        volumes::open(id).map_err(fs::error)
+    }
+
+    fn eject_volume(&mut self, id: u32) -> Result<(), FsError> {
+        volumes::eject(id).map_err(fs::error)
+    }
+
+    fn check_volume(&mut self, id: u32, repair: bool) -> Result<(), FsError> {
+        let begin = if repair { volumes::repair } else { volumes::check };
+        begin(id).map_err(fs::error)
+    }
+
+    fn volume_report(&mut self, id: u32) -> Result<String, FsError> {
+        volumes::report(id).map_err(fs::error)
     }
 
     fn open_notepad(&mut self, path: Option<&str>) -> Result<(), String> {
