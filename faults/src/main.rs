@@ -3,10 +3,10 @@
 //! Each of its modes is one thing: reading memory of the kernel, dividing
 //! by zero, never ending. The system is expected to end the program, to
 //! say in the log what it did, and to go on as if nothing had happened; or,
-//! where a system call is asked something impossible, to refuse. Two modes do
-//! what a program may do: `vector`, where the system is expected to keep others
-//! out of its registers, and `places`, where it is expected to load the program
-//! somewhere else each time.
+//! where a system call is asked something impossible, to refuse. Three modes do
+//! what a program may do: `vector` and `registers`, where the system is expected to
+//! keep others out of its registers, and `places`, where it is expected to load the
+//! program somewhere else each time.
 //!
 //! ```text
 //! faults.app                 lists the modes
@@ -26,6 +26,7 @@
 extern crate alloc;
 
 mod edges;
+mod general;
 mod level;
 mod notices;
 mod places;
@@ -62,7 +63,7 @@ const KERNEL_LOW: usize = 0x10_0000;
 /// and returns the code to end with if it was a call that is refused.
 type Mode = fn() -> i32;
 
-const MODES: [(&str, &str, Mode); 38] = [
+const MODES: [(&str, &str, Mode); 39] = [
     ("read-kernel", "reads memory of the kernel", read_kernel),
     ("write-kernel", "writes to memory of the kernel", write_kernel),
     ("jump-kernel", "jumps to an address of the kernel", jump_kernel),
@@ -72,6 +73,7 @@ const MODES: [(&str, &str, Mode); 38] = [
     ("port", "reads a port of the machine, which only the kernel may", port),
     ("tables", "asks the processor where the kernel has its table of interrupts", tables),
     ("stack", "calls itself until its stack is full", stack),
+    ("registers", "keeps numbers in all its other registers while it calls the system", general::keep),
     ("vector", "keeps numbers in the vector registers while another one does the same", registers::keep),
     ("vector-threads", "does so in four of its threads", registers::keep_in_threads),
     ("sse", "divides by zero in SSE, after asking to be stopped for that", registers::sse_division),
@@ -104,8 +106,12 @@ const MODES: [(&str, &str, Mode); 38] = [
 ];
 
 fn read_kernel() -> i32 {
+    read_kernel_at(KERNEL_HIGH)
+}
+
+fn read_kernel_at(address: usize) -> i32 {
     // SAFETY: none; the read is expected to end the program.
-    let found = unsafe { core::ptr::read_volatile(black_box(KERNEL_HIGH) as *const u8) };
+    let found = unsafe { core::ptr::read_volatile(black_box(address) as *const u8) };
     println!("faults: I READ {found:#x} FROM MEMORY OF THE KERNEL.");
     3
 }
@@ -810,6 +816,10 @@ fn main() -> i32 {
         ["damaged", folder] => damaged(folder),
         ["packages", folder] => packages(folder),
         ["fill", file, leave] => fill(file, leave),
+        // A place that somebody else knows.
+        ["read-kernel", address] => address.parse().map_or(2, read_kernel_at),
+        // For so many seconds.
+        ["registers", seconds] => general::keep_for(seconds),
         // The copy that `vector` starts.
         ["vector", "other"] => registers::keep_others(),
         // One of those that `places` starts.
