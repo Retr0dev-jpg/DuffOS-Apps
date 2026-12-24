@@ -298,17 +298,18 @@ impl Users {
         // The first picture that nobody has.
         let is_free = |number: &u32| !self.users.iter().any(|user| user.picture == *number);
         let picture = (0..PEOPLE.len() as u32).find(is_free).unwrap_or(0);
-        let mut name = String::new();
+        // What was typed and ticked is still there when the dialog comes again.
+        let (mut name, mut ticked) = (String::new(), false);
         loop {
             let mut dialog = Dialog::prompt(title, text, &name, tr("Create"));
             if !is_first {
-                dialog = dialog.tick(tr("Administrator, who may change the computer"), false);
+                dialog = dialog.tick(tr("Administrator, who may change the computer"), ticked);
             }
             if place.run(self, &mut dialog) != 0 {
                 return;
             }
-            name = dialog.value();
-            let kind = if is_first || dialog.ticked() { Kind::Administrator } else { Kind::Standard };
+            (name, ticked) = (dialog.value(), dialog.ticked());
+            let kind = if is_first || ticked { Kind::Administrator } else { Kind::Standard };
             self.show_page(place);
             let made = users::create(&name, kind, picture);
             // Only another name helps against these.
