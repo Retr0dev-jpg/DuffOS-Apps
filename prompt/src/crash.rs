@@ -69,6 +69,7 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::sync::Arc;
+use alloc::vec::Vec;
 use core::arch::asm;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -150,9 +151,10 @@ pub fn command(line: &str, session: &mut Session) -> bool {
     if let Some(rest) = line.strip_prefix("crash detached ") {
         let mut words = rest.split_whitespace();
         let path = path::normalize(path::ROOT, words.next().unwrap_or_default());
-        let argument = words.next().unwrap_or_default();
+        // Not an empty argument in the place of none: a Command Prompt would run that.
+        let arguments: Vec<&str> = words.next().into_iter().collect();
         let _ = env::set_folder(path::ROOT);
-        if let Err(error) = process::spawn_detached(&path, &[argument]) {
+        if let Err(error) = process::spawn_detached(&path, &arguments) {
             session.print(&format!("crash detached: {path}: {}\n", process::describe(error)));
         }
         return true;
