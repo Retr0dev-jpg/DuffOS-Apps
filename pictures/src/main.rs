@@ -39,10 +39,10 @@ use core::mem;
 
 use duffos_explorer::row::Row;
 use duffos_explorer::words;
-use duffos_picture::{Animation, Format, Picture, PictureError, Size, decode_while, probe};
+use duffos_picture::{Animation, Format, Picture, PictureError, Play, Size, decode_while, probe};
 use duffos_sdk::drag::{self, Carried, Effect};
 use duffos_sdk::files::{self as fs, FsError, Metadata, Timestamp, path};
-use duffos_sdk::gui::canvas::Rect;
+use duffos_sdk::gui::canvas::{Canvas, Rect};
 use duffos_sdk::gui::icons::Icon;
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::menu::MenuItem;
@@ -162,21 +162,6 @@ impl From<PictureError> for Why {
     }
 }
 
-/// How far a picture that moves is.
-#[derive(Default)]
-struct Play {
-    playing: bool,
-    /// The last one was shown. It stays.
-    over: bool,
-    /// When the next one is to be seen.
-    due: u64,
-    /// For the tests: how many were shown, since when, and how much of that time it
-    /// took to make them.
-    count: u32,
-    begun: u64,
-    worked: u64,
-}
-
 /// For the tests: how the window was looked after while a file was read.
 #[derive(Default)]
 struct Attended {
@@ -207,7 +192,10 @@ struct Viewer {
     /// changes of the volume when the folder was last looked at.
     seen: Option<(u64, Option<Timestamp>)>,
     generation: u64,
+    /// When the pictures of one that moves are to be seen.
     play: Play,
+    /// So long the window was looked after since the next one of them was begun.
+    away: u64,
     attended: Attended,
     /// Memory that is kept free for the window while a picture is read.
     kept_free: Vec<u8>,
@@ -261,7 +249,8 @@ impl Viewer {
             row: Row::default(),
             seen: None,
             generation: 0,
-            play: Play::default(),
+            play: Play::new(0, 0),
+            away: 0,
             attended: Attended::default(),
             kept_free: Vec::new(),
             kinds: Kinds::default(),
@@ -289,8 +278,7 @@ impl Viewer {
     fn can(&self, command: u16) -> bool {
         let is_shown = self.facts.is_some();
         match command {
-            PREVIOUS => self.row.previous(self.name()).is_some(),
-            NEXT => self.row.next(self.name()).is_some(),
+            PREVIOUS | NEXT => self.beside(command).is_some(),
             SMALLER => is_shown && self.view.smaller().is_some(),
             LARGER => is_shown && self.view.larger().is_some(),
             FIT => is_shown && self.view.zoom() != Zoom::Fit,
@@ -299,6 +287,21 @@ impl Viewer {
             OPEN_WITH | COPY | DELETE | PROPERTIES => self.path.is_some(),
             _ => true,
         }
+    }
+
+    /// The file in front of this one, or behind it. If another one is wanted already it
+    /// is counted from there: whoever presses the key twice goes two files on, also
+    /// when the first one has not been begun with.
+    fn beside(&self, command: u16) -> Option<String> {
+        let from = self.wanted.as_ref().or(self.path.as_ref())?;
+        let folder = path::parent(from);
+        // The row is that of the folder of the file that is shown.
+        if self.path.as_deref().map(path::parent) != Some(folder) {
+            return None;
+        }
+        let name = path::file_name(from)?;
+        let other = if command == NEXT { self.row.next(name) } else { self.row.previous(name) }?;
+        Some(path::join(folder, other))
     }
 
     // --- Reading a file -----------------------------------------------------------
@@ -315,19 +318,30 @@ impl Viewer {
             *said = true;
             self.stale = true;
         }
-        let mut event = self.window.poll_event();
+        let event = self.window.poll_event();
         if event.is_some() || self.stale {
-            // What was kept free for this.
-            let kept = mem::take(&mut self.kept_free).capacity();
-            while let Some(next) = event {
-                self.handle(next);
-                event = self.window.poll_event();
-            }
+            // What was kept free is for this. What the window has taken of it is not kept
+            // free once more: the reader counts on all the rest.
+            let before = memory::info().used;
+            self.kept_free = Vec::new();
+            self.handle_all(event);
             self.refresh();
-            self.kept_free = keep_free(kept).unwrap_or_default();
+            let left = before.saturating_sub(memory::info().used);
+            self.kept_free = keep_free(left as usize).unwrap_or_default();
         }
         self.attended.last = time::uptime_ms();
+        self.away += self.attended.last - now;
         self.goes_on()
+    }
+
+    /// Does what an event says, and all that have piled up behind it.
+    fn handle_all(&mut self, mut event: Option<WindowEvent>) {
+        while let Some(next) = event
+            && !self.ended
+        {
+            self.handle(next);
+            event = self.window.poll_event();
+        }
     }
 
     /// Whether the picture that is being made is still wanted.
@@ -386,9 +400,8 @@ impl Viewer {
 
     fn animation_of(&mut self, bytes: Vec<u8>, limit: Size) -> Result<Animation<Vec<u8>>, PictureError> {
         let mut animation = Animation::open_while(bytes, limit, &mut || self.attend())?;
-        let first = animation.next_picture_while(&mut || self.attend()).map(|(_, ms)| u64::from(ms));
-        let now = time::uptime_ms();
-        self.play = Play { playing: true, over: first.is_none(), due: now + first.unwrap_or(0), count: 1, begun: now, worked: 0 };
+        let first = animation.next_picture_while(&mut || self.attend()).map(|(_, ms)| ms);
+        self.play = Play::new(time::uptime_ms(), first.unwrap_or_default());
         // Later pictures keep what is below them until they go.
         let below = usize::try_from(4 * animation.picture().size().pixels()).unwrap_or(usize::MAX);
         keep_free(below).map(|_| animation).ok_or(PictureError::NoMemory)
@@ -508,57 +521,48 @@ impl Viewer {
 
     /// When the next picture of one that moves has to be there, if it has to.
     fn due(&self) -> Option<u64> {
-        let moves = matches!(self.what, What::Moving(_)) && self.play.playing && !self.play.over;
-        moves.then_some(self.play.due)
+        self.play.due().filter(|_| matches!(self.what, What::Moving(_)))
     }
 
     /// Shows the next picture of one that moves.
     fn step(&mut self) {
         let What::Moving(mut animation) = mem::replace(&mut self.what, What::Between) else { return };
         let begun = time::uptime_ms();
-        let ms = animation.next_picture_while(&mut || self.attend()).map(|(_, ms)| u64::from(ms));
+        self.away = 0;
+        let ms = animation.next_picture_while(&mut || self.attend()).map(|(_, ms)| ms);
         if !self.goes_on() {
             return;
         }
         self.what = What::Moving(animation);
         let Some(ms) = ms else {
-            self.play.over = true;
+            self.play.end();
             self.tell_play("over");
             return;
         };
-        self.play.count += 1;
         self.fresh = false;
         self.stale = true;
         self.refresh();
-        // Whatever it takes to make one, half of the time is left to others. A picture
-        // that comes a little late does not make the next one late.
-        let took = time::uptime_ms() - begun;
-        self.play.worked += took;
-        let from = if begun - self.play.due < ms { self.play.due } else { begun };
-        self.play.due = (from + ms).max(begun + 2 * took);
+        self.play.shown(begun, time::uptime_ms(), self.away, ms);
     }
 
     fn tell_play(&self, how: &str) {
-        let Play { count, begun, worked, .. } = self.play;
-        let passed = time::uptime_ms() - begun;
-        let part = 100 * worked / passed.max(1);
+        let (count, passed, part) = self.play.tally(time::uptime_ms());
         test_line!("pictures", "{how} after {count} pictures in {passed} ms; making them took {part} % of the time");
     }
 
     /// Stops a picture that moves, or lets it go on; one that is over begins again.
     fn toggle_play(&mut self) {
-        let now = time::uptime_ms();
-        if self.play.playing && !self.play.over {
-            self.play.playing = false;
+        if self.play.due().is_some() {
+            self.play.stop();
             self.tell_play("stopped");
             return;
         }
-        if self.play.over
+        if self.play.is_over()
             && let What::Moving(animation) = &mut self.what
         {
             animation.rewind();
         }
-        self.play = Play { playing: true, over: false, due: now, count: 0, begun: now, worked: 0 };
+        self.play.go_on(time::uptime_ms());
     }
 
     // --- Questions ---------------------------------------------------------------------
@@ -570,21 +574,36 @@ impl Viewer {
         self.takes = None;
     }
 
+    /// Draws what is behind a question. The window can get another size while it is asked,
+    /// and only the question hears of that.
+    fn paint_behind(&mut self, canvas: &mut Canvas<'_>) {
+        let bounds = canvas.bounds();
+        if (bounds.w, bounds.h) != self.size {
+            self.size = (bounds.w, bounds.h);
+            self.view.set_room(self.room());
+            self.fresh = false;
+        }
+        if !self.fresh && self.picture().is_some() {
+            self.render();
+        }
+        self.paint(canvas);
+    }
+
     fn ask(&mut self, mut dialog: Dialog) -> usize {
         let window = self.window.clone();
-        let chosen = dialog.run(&window, &mut |canvas| self.paint(canvas));
+        let chosen = dialog.run(&window, &mut |canvas| self.paint_behind(canvas));
         self.asked();
         chosen
     }
 
     fn pick(&mut self) {
-        let folder = match &self.path {
+        let folder = String::from(match &self.path {
             Some(file) => path::parent(file),
             None if fs::metadata(FOLDER).is_ok() => FOLDER,
             None => path::ROOT,
-        };
+        });
         let window = self.window.clone();
-        let picked = widgets::pick_file(&window, &mut |canvas| self.paint(canvas), false, folder, "");
+        let picked = widgets::pick_file(&window, &mut |canvas| self.paint_behind(canvas), false, &folder, "");
         self.asked();
         if picked.is_some() {
             self.wanted = picked;
@@ -687,9 +706,10 @@ impl Viewer {
             PREVIOUS | NEXT => {
                 // There may be other files in the folder by now.
                 self.look_at_folder();
-                let name = self.name();
-                let other = if command == NEXT { self.row.next(name) } else { self.row.previous(name) };
-                self.wanted = other.map(|other| path::join(path::parent(&file), other));
+                if let Some(other) = self.beside(command) {
+                    // Back at the one that is here, no other is wanted any more.
+                    self.wanted = (self.path.as_ref() != Some(&other)).then_some(other);
+                }
             }
             SMALLER | LARGER => {
                 let zoom = if command == LARGER { self.view.larger() } else { self.view.smaller() };
@@ -963,7 +983,7 @@ fn in_english(why: &Why) -> String {
 impl Asker for Viewer {
     fn choose(&mut self, mut chooser: Chooser) -> Option<(usize, bool)> {
         let window = self.window.clone();
-        let choice = chooser.run(&window, &mut |canvas| self.paint(canvas));
+        let choice = chooser.run(&window, &mut |canvas| self.paint_behind(canvas));
         self.asked();
         choice
     }
@@ -997,15 +1017,11 @@ fn main() -> i32 {
             continue;
         }
         viewer.refresh();
-        let mut event = match viewer.due() {
+        let event = match viewer.due() {
             Some(due) => viewer.window.next_event_timeout(due.saturating_sub(time::uptime_ms())),
             None => Some(viewer.window.next_event()),
         };
-        // Everything that has piled up, before the window is drawn again.
-        while let Some(next) = event {
-            viewer.handle(next);
-            event = viewer.window.poll_event();
-        }
+        viewer.handle_all(event);
         let is_wanted = !viewer.ended && viewer.wanted.is_none();
         if is_wanted && viewer.due().is_some_and(|due| due <= time::uptime_ms()) {
             viewer.step();
