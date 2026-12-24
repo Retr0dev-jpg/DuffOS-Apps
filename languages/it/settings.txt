@@ -155,13 +155,11 @@
 "About" = "Informazioni"
 "This system and the computer it runs on." = "Questo sistema e il computer su cui funziona."
 
-"System" = "Sistema"
 "Version before" = "Precedente"
 # These two have 37 letters at most, with the version.
 "DuffOS {version} (F8 at the start)" = "DuffOS {version} (F8 all'avvio)"
 "Last update" = "Aggiornamento"
 "{version} did not get to the desktop" = "{version} non è arrivato al desktop"
-"Processor" = "Processore"
 "Processors" = "Processori"
 "Screen" = "Schermo"
 "Running for" = "Acceso da"
