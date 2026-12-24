@@ -28,7 +28,7 @@ here are single programs, each with a version of its own
 
 | Folder | What it is |
 |---|---|
-| `notepad/`, `explorer/`, `prompt/`, `settings/`, `taskmgr/` | The five programs of the desktop. They go to `/System/Apps` on the volume, and the Menu always lists them. |
+| `notepad/`, `explorer/`, `prompt/`, `settings/`, `taskmgr/` | The five programs of the desktop. They go to `/System/Apps` on the volume, and the Menu always lists them. The Command Prompt runs files with commands too: `prompt.app <file>` in a window that stays until Enter, `prompt.app -c <commands>` in one that ends with them. Its language and its commands are in `crates/shell` of the system. |
 | `installer/` | The sixth program of the system: installs a program from its package, into the Menu and, unless the user clears the box that offers it, with a shortcut on the desktop. The File Explorer starts it for a file whose name ends with `.duff`. |
 | `desktop/` | The seventh: the icons on the background of the screen, which are the files and folders of `/Home/Desktop`. The system starts it with the desktop, behind every window, and starts it again when it ends. The Menu does not list it. |
 | `message/` | The eighth: a question of another program, or something the user has to know, in a window of its own. A program starts it with the text and the buttons, and reads the answer from the code it ends with. |
@@ -36,13 +36,14 @@ here are single programs, each with a version of its own
 | `curl/` | The tenth, and the only one of the system without a window: fetches what an address on the web names, encrypted or not, to the screen or into a file. The command `curl` of the Command Prompt starts it. What it does is in `crates/fetch` of the system; this folder is only its beginning and its end. |
 | `files/` | A library, not a program: what the File Explorer and the Desktop have in common. The kinds of files and their pictures, what opening a file means, copying, moving and deleting (to the Recycle Bin or for good), a shortcut to a thing put on the desktop, and the questions that are asked about it. |
 | `pdf/` | A library, for the PDF Viewer to come: draws the pages of PDF documents. Three folders in it are crates of others that were taken over, because they need a standard library as they are (`pdf/TAKEN-OVER.md` says which, from where and what was changed). No program uses it yet. |
-| `hello/` | The first program: says where it runs, prints the files named after it, ends with a code. With `--look` it says how the user wants things to look. It has no window. |
+| `hello/` | The first program: says where it runs, prints the files named after it, ends with a code. With `--look` it says how the user wants things to look. Its note asks for no window; with `--windows` it opens three while it runs, a main window, another one and a tool, and says what is done to each ([Several windows](#several-windows)). |
+| `threads/` | A program that does several things at the same time ([Threads](#threads)). Without a word it goes through what threads can do and says of each whether it came out right; `threads.app load <seconds>` does all of it at once; `eight` and `busy` have threads that never end, and `full-stack`, `fault` and `panic` show what becomes of the program when one of them does what it may not. It has no window. |
 | `peek/` | A small program with a window: shows any file as text or as numbers. It draws its own picture and says that it opens every kind of file. |
 | `knock/` | A small program for the network: sends a line to a port of a machine and shows the answer, over TCP or UDP, or listens on a port and answers who connects. It shows the network of the SDK, and the scenarios of the system use it to hold a connection open while the program is ended. It also fetches a page or a file from the web (`knock.app page <address> [<file>]`) and opens two encrypted connections at once (`knock.app two <machine> <machine>`), which is how a program does it with the SDK, and shows random numbers of the system and the time in universal time. It has no window. |
 | `curves/` | Three curves that move: a sine, a cosine, and a wave made of eight sines; `curves.app -1.75` says how fast, and which way. It shows how a program calculates with floating-point numbers (see "Floating-point numbers" below), and with every picture it does one calculation again whose result has to stay the same: another program uses the same registers, and the system keeps them apart. |
 | `clock/` | A program that is distributed as a package: Clock 2.0.0, which brings a text file along (`clock/files/`). Four pages: the time, alarms, a timer, and a stopwatch with laps. An alarm, and a timer that is over, are told by a notification too; the name of a page as its argument (`clock.app Timer`) opens that one. |
 | `clock-seconds/` | Clock 2.1.0: the source of `clock`, built so that the page Clock can show the seconds too. It is there so that a newer version can be installed over an older one. |
-| `faults/` | Does on purpose what a program may not do (reads kernel memory, divides by zero, asks the processor where the kernel has its tables, never ends ...), to show that the system ends it and nothing else. Some modes show what a program may do: `vector` keeps numbers in the vector registers while another program does the same, `replace` puts files in the place of others, `notify` tells the user something, and more of it than it may, `level` asks to go before other programs, and `loop-low` works without an end and says first that nobody waits for it. It also writes damaged copies of itself, and packages that are wrong, for the system and the Installer to refuse. The scenarios of the system run every mode of it but `sse`, for which QEMU does not do what a processor does. |
+| `faults/` | Does on purpose what a program may not do (reads kernel memory, divides by zero, asks the processor where the kernel has its tables, never ends ...), to show that the system ends it and nothing else. Some modes show what a program may do: `vector` keeps numbers in the vector registers while another program does the same, `replace` puts files in the place of others, `notify` tells the user something, and more of it than it may, `level` asks to go before other programs, and `loop-low` works without an end and says first that nobody waits for it. Others try what threads, further windows and disks do not give: one thread takes memory away that another one is just handing to the system, a program ends in the middle of it, windows of somebody else are drawn into, numbers at the edges of what there can be go into every call there is. It also writes damaged copies of itself, and packages that are wrong, for the system and the Installer to refuse. The scenarios of the system run every mode of it but `sse`, for which QEMU does not do what a processor does. |
 | `languages/` | The texts of the programs in other languages: a folder for each language, a file for each program ([Texts in other languages](#texts-in-other-languages)). |
 | `xtask/` | The tool of this folder (`cargo xtask ...`). |
 | `programs.txt` | The list of the programs, and where each goes on the volume of DuffOS. |
@@ -67,15 +68,16 @@ here are single programs, each with a version of its own
 | Peek | 0.6.0 | `peek/` | The package [`peek-0.6.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/peek-0.6.0); in the image of the system as `/samples/peek.app` |
 | Hello | 0.6.0 | `hello/` | In the image of the system as `/samples/hello.app`. It has no window, so there is no package of it |
 | Faults | 0.6.0 | `faults/` | In the image of the system as `/samples/faults.app`. It has no window, so there is no package of it |
+| Threads | 0.6.0 | `threads/` | In the image of the system as `/samples/threads.app`. It has no window, so there is no package of it |
 | Knock | 0.6.0 | `knock/` | In the image of the system as `/samples/knock.app`. It has no window, so there is no package of it |
 | Curves | 0.6.0 | `curves/` | In the image of the system as `/samples/curves.app` |
 
-The ten programs of the system, Peek, Hello, Faults, Knock and Curves carry the
-version of the system they belong to, which is the version of this workspace
-(`[workspace.package]` in `Cargo.toml`). Clock has a version of its own,
-in the `Cargo.toml` of its folder. `cargo test` holds this table against
-those files and against `programs.txt`: a version that is raised and a
-program that is added each want their row here.
+The ten programs of the system, Peek, Hello, Faults, Threads, Knock and Curves
+carry the version of the system they belong to, which is the version of this
+workspace (`[workspace.package]` in `Cargo.toml`). Clock has a version of its
+own, in the `Cargo.toml` of its folder. `cargo test` holds this table against
+those files and against `programs.txt`: a version that is raised and a program
+that is added each want their row here.
 
 ## Building
 
@@ -188,7 +190,7 @@ fn main() -> i32 {
   | `id` | The name the system knows the program by: small letters, digits and `-`. Its keys in the registry are under `apps/<id>/`. |
   | `name` | What people read: in the Menu, on the title bar, in the Task Manager. |
   | `version` | Usually `env!("CARGO_PKG_VERSION")`, the version in `Cargo.toml`. |
-  | `window: "640x400"` | The program has a window, of this size at first. Without this line it writes to whoever started it and gets no window. |
+  | `window: "640x400"` | The program has a window, of this size at first. Without this line it writes to whoever started it and has no window, unless it opens one while it runs ([Several windows](#several-windows)). |
   | `window_min: "320x200"` | The window cannot be made smaller than this. |
   | `icon` | The picture of the program, in the Menu, on its button of the taskbar, in the File Explorer and on a shortcut to it on the desktop: the name of one of the system's pictures (`"gear"`, `"notepad"`, `"package"` ...), or a drawing on a grid of 64 by 64, as in `clock` and `peek`: layers of one colour (`#RRGGBB`, or `tint` for the colour of text) made of `disc x y r`, `ring x y r w`, `line x1 y1 x2 y2 w`, `block x y w h r` and `outline`. Never an emoji: see the rule below the table. |
   | `single: "yes"` | There is one window of the program at a time: starting it again brings that window to the front. |
@@ -217,7 +219,8 @@ fn main() -> i32 {
   window is not in front; see "Notifications" below), `mem`, `cpu` (what the
   processor can do that not every one can), `process` (ending, starting
   another program, reading what it writes, waiting for it, and `set_level`,
-  by which a program says that nobody waits for its work), `registry` (the
+  by which a program says that nobody waits for its work), `thread` and `sync`
+  (several things at the same time; see "Threads" below), `registry` (the
   program's own keys, `apps/<id>/...`, and reading the rest), `programs`
   (what a file says about its program, the programs the system knows, the
   kind of a file), `packages` (reading, installing and removing packages:
@@ -225,42 +228,165 @@ fn main() -> i32 {
   see "The network" below). With the feature `float` also `float::math`, and
   with the feature `web` also `web`, which fetches from the web (see "From the
   web" below).
-* With the feature `gui` of the SDK: `gui::window` (the window, its
-  events, drawing into it, menus), `gui::canvas`, `painter`, `font`,
-  `theme` and `icons` (the drawing code the desktop itself draws with),
-  `gui::widgets` (buttons, text fields, scroll bars, dialogs, which can
-  carry a box to tick under their text, the file picker, the chooser of
-  "Open with"), `gui::text` (text that is being edited), `gui::keyboard` (the
-  layouts the keyboard can have), `clipboard`, `drag` (things carried from one
-  window to another with the mouse; see "Dragging" below), `files` (copying,
-  moving and deleting with a report of what was done), and `boot` (what the
-  computer starts, as its firmware has it: for the programs of the system
-  only, and nothing but a command for the tests uses it yet).
+* With the feature `gui` of the SDK: `gui::window` (the windows, their events,
+  drawing into them, menus; see "Several windows" below), `gui::canvas`,
+  `painter`, `font`, `theme` and `icons` (the drawing code the desktop itself
+  draws with), `gui::widgets` (buttons, text fields, scroll bars, dialogs,
+  which can carry a box to tick under their text, the file picker, the chooser
+  of "Open with"), `gui::text` (text that is being edited), `gui::keyboard`
+  (the layouts the keyboard can have), `clipboard`, `drag` (things carried
+  from one window to another with the mouse; see "Dragging" below), `files`
+  (copying, moving and deleting with a report of what was done), and two that
+  are for the programs of the system only: `boot` (how this system was
+  started, in safe mode for instance, and what the computer starts, as its
+  firmware has it: so far only a command for the tests asks for the second)
+  and `disk` (the disks as such: a program can read any sector, and write to
+  the part it has claimed; nothing but the tests uses it before there is a
+  program that installs DuffOS).
 * The keys a program is told of are those of the layout the user has chosen:
   `Key::Character` is the letter that came out, whatever key it is on, and
   Ctrl+Z is the key that says Z. The right Alt key, where it brings the third
   sign of a key, is no Alt for a program.
 * A path that does not begin with `/` is read from the current folder of
   the program, which is the folder the prompt was in when it started it.
-* A program has one thread, and with several programs that work each can
-  have a processor of its own. It may use the floating-point and vector
-  registers, and finds in them what it left there, whatever other programs
-  do and whichever processor it goes on with; the scenarios of the system
-  show that. The compiler does without them unless the program asks for
+* A program begins with one thread and can start more, which run on as many
+  processors as the computer has. Each may use the floating-point and vector
+  registers, and finds in them what it left there, whatever other threads and
+  programs do and whichever processor it goes on with; the scenarios of the
+  system show that. The compiler does without them unless the program asks for
   them; see "Floating-point numbers" below.
 * What a program writes to a file is on the disk some seconds later by
   itself. One that tells the user that something is safe calls `fs::sync`
   first, as Notepad does before it says "Saved".
-* A program that panics prints where and why and ends with code 101. A
-  program that does what it may not (touches memory that is not its own,
-  runs an instruction that is the kernel's) is ended by the system, which
-  writes the reason to the log and hands it to whoever started the program.
-  If the program had a window, the desktop says so in a notification.
+* A program that panics, in whichever thread, prints where and why and ends
+  with code 101. A program that does what it may not (touches memory that is
+  not its own, runs an instruction that is the kernel's) is ended by the
+  system, which writes the reason to the log and hands it to whoever started
+  the program. If the program had a window, the desktop says so in a
+  notification.
 * A program may read every file. It may change files under `/Home`, and
   elsewhere outside `/System` and `/Apps`; those two are for the programs
   of the system, which are the files in `/System/Apps`. The same holds
   for the registry: a program writes below `apps/<its id>/`, and only a
   program of the system writes `system/...` and `types/...`.
+
+### Threads
+
+```rust
+extern crate alloc;
+
+use alloc::vec::Vec;
+
+use duffos_sdk::sync::channel;
+use duffos_sdk::{println, thread};
+
+fn main() -> i32 {
+    // One thread for each processor, and a list of work for all of them.
+    let (jobs, to_do) = channel::<u64>();
+    let mut workers = Vec::new();
+    for _ in 0..thread::available() {
+        let to_do = to_do.clone();
+        match thread::spawn("adding up", move || to_do.iter().sum::<u64>()) {
+            Ok(worker) => workers.push(worker),
+            // As many as there can be: the others do the work.
+            Err(error) if workers.is_empty() => {
+                println!("no thread: {}", error.message());
+                return 1;
+            }
+            Err(_) => break,
+        }
+    }
+    for number in 1..=1000 {
+        let _ = jobs.send(number);
+    }
+    // Nothing more will come: each worker ends when the list is empty.
+    drop(jobs);
+    let sums = workers.into_iter().map(|worker| worker.join());
+    println!("{}", sums.sum::<u64>());
+    0
+}
+```
+
+* A program has 32 threads at most, the one it begins with among them, and all
+  programs together 104. A program should be able to go on without one that it
+  does not get.
+* `thread::spawn` wants a name, which stands in what is said about the thread
+  when something goes wrong, and what the thread is to do; what it uses goes
+  into the closure with `move`. `join` waits for the thread and hands out what
+  it has come to. `thread::Builder` says more: how large the stack is (64 KiB,
+  if nothing is said; 3 MiB at most) and how urgent the work is.
+* **The program is over when `main` comes back**, whatever its other threads
+  are doing, and when any of them panics or does what a program may not do. No
+  thread can be ended from outside: one that is to stop has to look whether it
+  is.
+* `sync` has what they get along with: `Mutex`, `Condvar`, `Once` for a value
+  that is made when it is first wanted, and `channel` and `bounded`, whose two
+  ends can both be cloned. Whoever waits takes no time of a processor. A
+  `static` of a program is a `Mutex` or a `Once`: there is no `thread_local!`,
+  and no thread that can borrow from the one that has started it.
+* A program that starts no thread asks the system for nothing of all this.
+* What several threads print is not mixed within a line, as long as that has no
+  more than 512 bytes.
+* `threads/` is the example.
+
+### Several windows
+
+The window that the note of a program asks for is its main window. It can open
+more while it runs, seven at most beside that one:
+
+```rust
+use duffos_sdk::gui::window::{Spec, Window, WindowEvent, next_event};
+use duffos_sdk::lang::tr;
+use duffos_sdk::thread;
+
+let Some(main) = Window::open() else { return 1 };
+let spec = Spec::new(tr("Colours"), (200, 320)).tool();
+let Ok(colours) = Window::open_new(&spec) else { return 1 };
+
+// Any thread can tell a window something: a number, which means what the
+// program wants it to.
+let done = main.poster();
+let _ = thread::spawn("reading", move || {
+    read_everything();
+    let _ = done.post(1);
+});
+
+loop {
+    match next_event(&[&main, &colours], None) {
+        // The program is to end, whichever window hears of it.
+        Some((_, WindowEvent::Close)) => return 0,
+        Some((window, event)) if window == colours.id() => {
+            // `CloseRequest` is about this window alone: let go of it.
+        }
+        Some((_, WindowEvent::Posted(what))) => { /* the thread is done */ }
+        Some((_, event)) => { /* the main window */ }
+        None => {}
+    }
+}
+```
+
+* A window is closed when the program lets go of it (`Window::open_new`
+  returns an `Rc`). The main window stays until the program ends; whoever
+  closes that one means the program.
+* `Spec` says how a window is to be: its title and its size, `min_size`, and
+  `tool` for one that belongs to the main window. A tool stands in front of
+  it, goes away and comes back with it, and has no button of its own in the
+  taskbar. Any other window is a window like all others.
+* All programs together can have 24 windows beside their main windows, so
+  `Error::TooManyWindows` is something to be ready for.
+* `next_event` hears of all windows of the program, what happened first first.
+  Whoever has a thread for each window calls `Window::next_event` in each;
+  both at once does not work, because an event is taken once. A window belongs
+  to the thread that has opened it, and the compiler sees to that; everybody
+  else has its `Poster`. 32 numbers can wait in a window, and none gets lost:
+  `post` says `Error::Busy` instead.
+* A dialog, the file picker and the chooser look after the window that they
+  are in. What happens in the others meanwhile waits, and so does what a
+  thread has posted.
+* Menus, work that is not saved (`set_unsaved`), Ctrl+C and dragging belong to
+  each window: `Window::begin_drag` and `Window::carried` are for a window what
+  `drag::begin` and `drag::carried` are for the main one.
+* `hello.app --windows` is the example (`hello/src/windows.rs`).
 
 ### Dragging
 
@@ -440,8 +566,9 @@ Explorer, Notepad, the Registry Editor, Settings, the Desktop, the Installer,
 Message, Clock, and `curl` in what it says about an address or a server. **The
 Command Prompt and the Task Manager still speak English**, but for the menu of
 a program in the Task Manager, and the errors that come from the system. Hello
-greets in Italian, which shows how it is done; Peek, Curves, Knock and Faults
-stay English, for they are there to be read and to be tested with.
+greets in Italian and has its windows in Italian, which shows how it is done;
+Peek, Curves, Knock, Threads and Faults stay English, for they are there to be
+read and to be tested with.
 
 Italian is mostly longer than English. A text that is painted into a place of a
 fixed width wants a second look at 640x480: what does not fit is cut, and
@@ -646,8 +773,8 @@ second argument names another file to write. What goes in:
 
 Nothing about the package is written down twice: its id, name, version
 and the sentence about it are read from the note of the program, which is
-why a program without `id` cannot be packed. A program without a window
-cannot be either: what is installed goes into the Menu, and the Menu
+why a program without `id` cannot be packed. A program whose note asks for no
+window cannot be either: what is installed goes into the Menu, and the Menu
 starts windows.
 
 The file is not compressed. It begins with a signature and the version of
@@ -728,15 +855,15 @@ and the version of the program, as the program says them of itself:
 
 There is a release of every program that has a window and is not part of the
 system: Clock, in both versions, and Peek. (Curves is newer than those
-releases and has none yet.) There is none of the ten programs of the
-system: they come with the system, in every image of it, and the Installer
-refuses a package whose program has the id of one of them. Hello, Faults and
-Knock have no window, and a program without one cannot be packed. The
-releases `clock-1.0.0` and `clock-1.1.0` are the clock before it had alarms,
-a timer and a stopwatch; `clock-2.0.0` and `clock-2.1.0` are the one of
-DuffOS 0.6.0. **The Clock of today has the same two numbers and more in it**
-(Italian, a notification for an alarm, the dark theme), so it needs new ones
-before it is released.
+releases and has none yet.) There is none of the ten programs of the system:
+they come with the system, in every image of it, and the Installer refuses a
+package whose program has the id of one of them. Hello, Faults, Threads and
+Knock ask for no window, and a program that asks for none cannot be packed.
+The releases `clock-1.0.0` and `clock-1.1.0` are the clock before it had
+alarms, a timer and a stopwatch; `clock-2.0.0` and `clock-2.1.0` are the one
+of DuffOS 0.6.0. **The Clock of today has the same two numbers and more in
+it** (Italian, a notification for an alarm, the dark theme), so it needs new
+ones before it is released.
 
 A package from that page has not been installed on a machine yet. The
 installations that were tried began with a package the image carried,
