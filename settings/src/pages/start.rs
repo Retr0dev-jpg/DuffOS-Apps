@@ -159,7 +159,11 @@ impl Start {
     /// The texts around the list, each in lines that fit.
     fn texts(&self, area: Rect) -> [Vec<String>; 3] {
         let wrapped = |text: &str| widgets::wrap(text, area.w as usize / font::CELL_W);
-        let [origin, about] = [wrapped(&self.origin()), wrapped(tr(about(self.next())))];
+        let origin = wrapped(&self.origin());
+        // It has the room of the longest one, so that nothing moves when another row is chosen.
+        let most = (0..self.rows()).map(|row| wrapped(tr(about(self.of_row(row)))).len()).max().unwrap_or(0);
+        let mut about = wrapped(tr(about(self.next())));
+        about.resize(most, String::new());
         let missing = self.missing().map_or(Vec::new(), |words| wrapped(tr(words)));
         // Where there is no room for all of them, the one goes that says least about what can
         // be done here.
@@ -242,7 +246,7 @@ impl page::Page for Start {
     }
 
     fn about(&self) -> &'static str {
-        t!("What the next start does, and only that.")
+        t!("What the next start does, and only that one.")
     }
 
     fn enter(&mut self, _: &mut Place<'_>) {
