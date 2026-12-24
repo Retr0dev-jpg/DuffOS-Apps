@@ -40,4 +40,5 @@ pages! {
     power::Power,
     sound::SoundPage,
     printers::PrintersPage,
+    system::System,
 }

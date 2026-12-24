@@ -259,6 +259,12 @@
 "The test cannot be played: {error}." = "La prova non si può eseguire: {error}."
 "DuffOS has found nothing here that it can play sound with." = "DuffOS non ha trovato nulla con cui riprodurre l'audio."
 
+# --- System -----------------------------------------------------------------------
+
+"What the system does by itself." = "Quello che il sistema fa da solo."
+"Open disks that are plugged in" = "Apri i dischi quando vengono collegati"
+"Nothing on them is started by itself." = "Niente di ciò che contengono parte da solo."
+
 "Settings shows itself in a window, and the system has given it none." = "Impostazioni si mostra in una finestra, e il sistema non gliene ha data nessuna."
 
 # --- Printers ---------------------------------------------------------------------
