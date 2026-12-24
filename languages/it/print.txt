@@ -1,0 +1,25 @@
+# Italian: the program Print, which brings documents to a printer. What a printer has to say,
+# and what is wrong with one, is in common.txt of the repository of the system, as is what
+# the panel says that asks where to print.
+
+"Print brings to a printer what another program has printed. That one starts it." = "Stampa porta alla stampante ciò che un altro programma ha stampato. È quello ad avviarlo."
+
+# --- How far it is ----------------------------------------------------------------
+
+"Looking for {printer}..." = "Ricerca di {printer}..."
+"Page {page} of {pages} to {printer}" = "Pagina {page} di {pages} a {printer}"
+"To {printer}" = "A {printer}"
+"{printer} is printing page {page} of {pages}" = "{printer} sta stampando la pagina {page} di {pages}"
+"{printer} is printing" = "{printer} sta stampando"
+"{printer} has another document to print first." = "{printer} ha prima un altro documento da stampare."
+"{printer} is busy. Printing begins as soon as it has time." = "{printer} è occupata. La stampa inizia appena si libera."
+"{printer} takes nothing at the moment. It should show itself why." = "{printer} al momento non accetta nulla. Dovrebbe indicare da sé il perché."
+"Printing is being cancelled..." = "Annullamento della stampa..."
+"Printed on {printer}." = "Stampato su {printer}."
+
+# --- What went wrong --------------------------------------------------------------
+
+"Try again" = "Riprova"
+"The printer is not in the list any more. Somebody has removed it in the settings." = "La stampante non è più nell'elenco. Qualcuno l'ha tolta nelle impostazioni."
+"The printer cannot be found: {why}." = "Non è possibile trovare la stampante: {why}."
+"There is not enough memory to print." = "Non c'è abbastanza memoria per stampare."
