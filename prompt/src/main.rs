@@ -256,7 +256,7 @@ impl Env for Session {
     }
 
     fn kernel_log(&mut self) -> String {
-        system::log().unwrap_or_else(|error| tf!("The log of the kernel cannot be read: {error}", error = error) + "\n")
+        system::log().unwrap_or_else(|error| tf!("The log of the kernel cannot be read: {error}", error = words(&error)) + "\n")
     }
 
     fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
@@ -398,7 +398,7 @@ impl Env for Session {
             Err(error) if registry_refused(error) => Err(registry_words(error)),
             Err(error) => Err(tf!(
                 "it is in use, but could not be written to the disk ({reason})",
-                reason = fs::error(error)
+                reason = words(&fs::error(error))
             )),
         }
     }
@@ -411,7 +411,7 @@ impl Env for Session {
             Err(error) if registry_refused(error) => Err(registry_words(error)),
             Err(error) => Err(tf!(
                 "it is gone, but that could not be written to the disk ({reason})",
-                reason = fs::error(error)
+                reason = words(&fs::error(error))
             )),
         }
     }
@@ -650,7 +650,7 @@ impl Session {
             Outcome::Shutdown => system::power_off(),
         };
         if let Err(error) = asked {
-            self.print(&(tf!("The system did not take the request: {error}.", error = error) + "\n"));
+            self.print(&(tf!("The system did not take the request: {error}.", error = words(&error)) + "\n"));
             return None;
         }
         // The rest is up to the shutdown sequence, which ends this program
