@@ -66,6 +66,24 @@ pub fn computes_with_windows() -> i32 {
     endless()
 }
 
+/// Opens a window, draws into it and closes it, again and again until it is ended: each comes to the
+/// front, and wants to have the keyboard.
+pub fn opens_and_closes() -> i32 {
+    if open(&SMALL).is_err() {
+        println!("faults: A WINDOW THAT CAN BE WAS REFUSED.");
+        return 3;
+    }
+    println!("faults: from here on a window comes and goes.");
+    let picture = [0x00FF_0000u32; 200 * 4];
+    loop {
+        if let Ok(window) = open(&SMALL) {
+            // SAFETY: the kernel only reads the picture.
+            let _ = unsafe { sys::ask(about(call::WINDOW_DRAW, window), [picture.as_ptr() as u64, 200, 0, 0, 200, 4]) };
+            let _ = close(window);
+        }
+    }
+}
+
 /// Ends while its windows are open, and while its threads wait for what happens to them, draw
 /// into them, and open and close others.
 pub fn ends_with_windows() -> i32 {

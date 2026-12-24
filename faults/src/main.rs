@@ -100,6 +100,7 @@ const MODES: [(&str, &str, Mode); 39] = [
     ("windows-leave", "ends with its windows open while threads use them", windows::ends_with_windows),
     ("many-windows", "opens as many windows as it gets", windows::opens_as_many_as_it_gets),
     ("windows-loop", "computes without a pause, with three windows", windows::computes_with_windows),
+    ("windows-flicker", "opens a window and closes it again, all the time", windows::opens_and_closes),
     ("registry", "changes keys of the registry that are not its own", registry_keys),
     ("replace", "puts files in the place of others, its own and the system's", replace),
     ("sound", "asks for sounds that cannot be", sound::asks_for_the_impossible),

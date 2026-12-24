@@ -61,6 +61,11 @@
 //!   long with what they can get into each other's way with, halts all but one `n`
 //!   times in between and starts them again; and this program says what memory is
 //!   free before and after,
+//! * `crash guard <question>`: the system asks the user this question, in the panel
+//!   in which it asks for passwords and permissions: one of [`QUESTIONS`]. The right
+//!   password is always the same (`kernel/src/gui/desktop/guard/trial.rs`),
+//! * `crash guard in <seconds> <question>`: the same after a while, in which this prompt
+//!   goes on: what it does then happens behind the panel,
 //! * `crash acpi-off`: takes power management away from the kernel again,
 //! * `crash acpi [on | off] <name>`: the kernel writes to its log what the devices
 //!   with this name in the tables of the firmware use, or switches them on or off;
@@ -100,6 +105,21 @@ const SHARES_MS: u64 = 3000;
 /// How many times `crash shares most` looks, and for how long each time, in milliseconds.
 const LOOKS: u32 = 30;
 const LOOK_MS: u64 = 1000;
+
+/// What the system can be made to ask, in the order of its numbers.
+const QUESTIONS: [&str; 11] = [
+    "sign in",
+    "lock",
+    "allow",
+    "allow others",
+    "permission",
+    "change password",
+    "new password",
+    "disk password",
+    "disk",
+    "recovery key",
+    "damaged",
+];
 
 /// An address at which no program has memory.
 const NOWHERE: usize = 0x10;
@@ -149,6 +169,10 @@ pub fn command(line: &str, session: &mut Session) -> bool {
             (Some(count), Some(path)) => start_many(session, count, path, words.next()),
             _ => session.print("crash programs: a number and a path are needed\n"),
         }
+        return true;
+    }
+    if let Some(words) = line.strip_prefix("crash guard ") {
+        ask_the_user(session, words);
         return true;
     }
     if let Some(rest) = line.strip_prefix("crash stress ") {
@@ -379,6 +403,38 @@ fn keeps_registers() -> Result<bool, Error> {
     unsafe { asm!("fxsave64 [{}]", in(reg) &raw mut found, options(nostack, preserves_flags)) };
     let same = |at: usize| found.0[at] == wanted.0[at];
     Ok((0..512).filter(|&at| is_number(at) || matches!(at, 0 | 1 | 4 | 24..28)).all(same))
+}
+
+/// Has the system ask the user something, at once or, as `in 5 lock` says it, in five
+/// seconds.
+fn ask_the_user(session: &mut Session, words: &str) {
+    let later = words.strip_prefix("in ").and_then(|rest| rest.split_once(' '));
+    let (seconds, name) = match later {
+        Some((seconds, name)) => (seconds.parse::<u64>().ok(), name),
+        None => (Some(0), words),
+    };
+    let which = QUESTIONS.iter().position(|question| *question == name.trim());
+    let (Some(seconds), Some(which)) = (seconds, which) else {
+        session.print(&format!("crash guard: one of these is needed: {}\n", QUESTIONS.join(", ")));
+        return;
+    };
+    let which = which as u64;
+    if later.is_some() {
+        // The answer is in what the system tells the tests.
+        let asks = thread::spawn("asks", move || {
+            let _ = time::sleep_ms(seconds * 1000);
+            let _ = test::ask_the_user(which);
+        });
+        if let Err(error) = asks {
+            refused(session, "crash guard", error);
+        }
+        return;
+    }
+    match test::ask_the_user(which) {
+        Ok(true) => session.print("The answer was yes.\n"),
+        Ok(false) => session.print("The answer was no.\n"),
+        Err(error) => refused(session, "crash guard", error),
+    }
 }
 
 /// Starts the program at `path` `count` times, each run after the one
