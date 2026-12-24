@@ -498,6 +498,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "duffos-power"
+version = "0.6.0"
+dependencies = [
+ "duffos-abi",
+ "duffos-lang",
+]
+
+[[package]]
 name = "duffos-print"
 version = "0.6.0"
 dependencies = [
@@ -530,6 +538,7 @@ dependencies = [
  "duffos-lang",
  "duffos-net",
  "duffos-pack",
+ "duffos-power",
  "duffos-print",
  "duffos-registry",
  "duffos-text",
@@ -547,6 +556,7 @@ dependencies = [
  "duffos-kcore",
  "duffos-lang",
  "duffos-net",
+ "duffos-power",
 ]
 
 [[package]]
