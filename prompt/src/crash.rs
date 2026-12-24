@@ -99,6 +99,9 @@ use duffos_shell::Env;
 
 use crate::{PROGRAM_WAIT_MS, Session, disks, firmware, memory, update, way};
 
+/// How long the memory of something that is over may take to come back, and how often is looked.
+const COMES_BACK_MS: u64 = 2_000;
+const COMES_BACK_LOOK_MS: u64 = 20;
 /// How long one run of `crash programs` may take, in milliseconds.
 const RUN_MS: u64 = 30_000;
 /// How long a run that was ended has for being over, in milliseconds.
@@ -635,10 +638,19 @@ pub(crate) fn free_memory() -> Result<(u64, u64), Error> {
     test::memory().map(|(free, heap)| (free + own_frames, heap))
 }
 
-/// Says what has become of the memory since `before`.
+/// Says what has become of the memory since `before`. The desktop takes the windows of a program
+/// away after the program has ended, on another processor for instance, and their pictures are
+/// memory of the kernel. So what does not come back within a moment is lost, and nothing else.
 pub(crate) fn print_lost(session: &mut Session, before: (u64, u64)) {
     let (free_before, heap_before) = before;
-    let (free_after, heap_after) = free_memory().unwrap_or(before);
+    let deadline = time::uptime_ms() + COMES_BACK_MS;
+    let (free_after, heap_after) = loop {
+        let after = free_memory().unwrap_or(before);
+        if after.0 >= free_before && after.1 <= heap_before || time::uptime_ms() >= deadline {
+            break after;
+        }
+        let _ = time::sleep_ms(COMES_BACK_LOOK_MS);
+    };
     session.print(&format!(
         "Free frames before: {free_before}, after: {free_after} ({} lost). The kernel's heap grew by {} KiB.\n",
         free_before.saturating_sub(free_after),
