@@ -238,7 +238,9 @@ impl Power {
             return;
         };
         let track = track_rect(block);
-        let percent = ((x - track.x).clamp(0, track.w) * 100 / track.w.max(1)) as u8;
+        // What moves does not leave the track at the ends, so its middle has less of a way.
+        let way = (track.w - KNOB).max(1);
+        let percent = (((x - track.x - KNOB / 2).clamp(0, way) * 100 + way / 2) / way) as u8;
         if self.asked.replace(percent) != Some(percent) {
             self.changed_brightness(place, power::set_brightness(percent));
         }
