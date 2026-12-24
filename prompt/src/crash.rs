@@ -62,7 +62,9 @@
 //! * `crash acpi-off`: takes power management away from the kernel again,
 //! * `crash acpi [on | off] <name>`: the kernel writes to its log what the devices
 //!   with this name in the tables of the firmware use, or switches them on or off;
-//!   a name like `00:1f.2` is a PCI device.
+//!   a name like `00:1f.2` is a PCI device,
+//! * `crash event <n> [<times>]`: the firmware reports its event `n`, so many times
+//!   one after the other.
 //!
 //! A program cannot bring the kernel down by itself. The ones that do it
 //! here ask the kernel to do it, with a call that only a test build of the
@@ -174,6 +176,19 @@ pub fn command(line: &str, session: &mut Session) -> bool {
         match test::acpi_resources(name.trim()) {
             Ok(count) => session.print(&format!("{count} device(s) with this name; the log says more.\n")),
             Err(error) => refused(session, "crash acpi", error),
+        }
+        return true;
+    }
+    if let Some(rest) = line.strip_prefix("crash event ") {
+        let mut numbers = rest.split_whitespace().map(str::parse::<u32>);
+        let number = numbers.next().and_then(Result::ok).and_then(|number| u8::try_from(number).ok());
+        match (number, numbers.next().unwrap_or(Ok(1))) {
+            (Some(number), Ok(times)) => match test::acpi_event(number, times) {
+                Ok(()) => session.print(&format!("Event {number} was reported.\n")),
+                Err(Error::NotFound) => session.print(&format!("The system does not listen to event {number}.\n")),
+                Err(error) => refused(session, "crash event", error),
+            },
+            _ => session.print("crash event: a number up to 255 is needed, and perhaps how many times\n"),
         }
         return true;
     }
