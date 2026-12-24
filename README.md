@@ -44,9 +44,10 @@ here are single programs, each with a version of its own
 | `peek/` | A small program with a window: shows any file as text or as numbers. It draws its own picture and says that it opens every kind of file. |
 | `knock/` | A small program for the network: sends a line to a port of a machine and shows the answer, over TCP or UDP, or listens on a port and answers who connects. It shows the network of the SDK, and the scenarios of the system use it to hold a connection open while the program is ended. It also fetches a page or a file from the web (`knock.app page <address> [<file>]`) and opens two encrypted connections at once (`knock.app two <machine> <machine>`), which is how a program does it with the SDK, and shows random numbers of the system and the time in universal time. It has no window. |
 | `curves/` | Three curves that move: a sine, a cosine, and a wave made of eight sines; `curves.app -1.75` says how fast, and which way. It shows how a program calculates with floating-point numbers (see "Floating-point numbers" below), and with every picture it does one calculation again whose result has to stay the same: another program uses the same registers, and the system keeps them apart. |
+| `beep/` | Plays tones ([Sound](#sound)): one as high, as long and as loud as its arguments say, or one until Ctrl+C. The other words show what the system does with a program that does it badly, which is late, stops, ends too soon, does what it may not or wants too many sounds at once; `beep.app list` says what plays and who. The words are at the top of `beep/src/main.rs`. It has no window. |
 | `clock/` | A program that is distributed as a package: Clock 2.0.0, which brings a text file along (`clock/files/`). Four pages: the time, alarms, a timer, and a stopwatch with laps. An alarm, and a timer that is over, are told by a notification too; the name of a page as its argument (`clock.app Timer`) opens that one. |
 | `clock-seconds/` | Clock 2.1.0: the source of `clock`, built so that the page Clock can show the seconds too. It is there so that a newer version can be installed over an older one. |
-| `faults/` | Does on purpose what a program may not do (reads kernel memory, divides by zero, asks the processor where the kernel has its tables, never ends ...), to show that the system ends it and nothing else. Some modes show what a program may do: `vector` keeps numbers in the vector registers while another program does the same, `replace` puts files in the place of others, `notify` tells the user something, and more of it than it may, `level` asks to go before other programs, and `loop-low` works without an end and says first that nobody waits for it. Others try what threads, further windows and disks do not give: one thread takes memory away that another one is just handing to the system, a program ends in the middle of it, windows of somebody else are drawn into, numbers at the edges of what there can be go into every call there is. `places` looks whether it is somewhere else each time it is started. It also writes damaged copies of itself, and packages that are wrong, for the system and the Installer to refuse. The scenarios of the system run every mode of it but `sse`, for which QEMU does not do what a processor does. |
+| `faults/` | Does on purpose what a program may not do (reads kernel memory, divides by zero, asks the processor where the kernel has its tables, never ends ...), to show that the system ends it and nothing else. Some modes show what a program may do: `vector` keeps numbers in the vector registers while another program does the same, and `registers` in all others while it calls the system, `replace` puts files in the place of others, `notify` tells the user something, and more of it than it may, `level` asks to go before other programs, and `loop-low` works without an end and says first that nobody waits for it. Others try what threads, further windows and disks do not give: one thread takes memory away that another one is just handing to the system, a program ends in the middle of it, windows of somebody else are drawn into, numbers at the edges of what there can be go into every call there is, sounds are asked for that cannot be (`sound`). Two are for what is to stay in front of every program: `windows-flicker` opens a window and closes it again all the time, and `windows-behind` wants a menu and the front although it has lost the keyboard. `read-kernel <address>` reads at a place that the test names. `places` looks whether it is somewhere else each time it is started. It also writes damaged copies of itself, and packages that are wrong, for the system and the Installer to refuse. The scenarios of the system run every mode of it but `sse`, for which QEMU does not do what a processor does. |
 | `languages/` | The texts of the programs in other languages: a folder for each language, a file for each program ([Texts in other languages](#texts-in-other-languages)). |
 | `xtask/` | The tool of this folder (`cargo xtask ...`). |
 | `programs.txt` | The list of the programs, and where each goes on the volume of DuffOS. |
@@ -77,13 +78,14 @@ here are single programs, each with a version of its own
 | Threads | 0.6.0 | `threads/` | In the image of the system as `/samples/threads.app`. It has no window, so there is no package of it |
 | Knock | 0.6.0 | `knock/` | In the image of the system as `/samples/knock.app`. It has no window, so there is no package of it |
 | Curves | 0.6.0 | `curves/` | In the image of the system as `/samples/curves.app` |
+| Beep | 0.6.0 | `beep/` | In the image of the system as `/samples/beep.app`. It has no window, so there is no package of it |
 
-The thirteen programs of the system, Peek, Hello, Faults, Threads, Knock and
-Curves carry the version of the system they belong to, which is the version of
-this workspace (`[workspace.package]` in `Cargo.toml`). Clock has a version of
-its own, in the `Cargo.toml` of its folder. `cargo test` holds this table
-against those files and against `programs.txt`: a version that is raised and a
-program that is added each want their row here.
+The thirteen programs of the system, Peek, Hello, Faults, Threads, Knock,
+Curves and Beep carry the version of the system they belong to, which is the
+version of this workspace (`[workspace.package]` in `Cargo.toml`). Clock has a
+version of its own, in the `Cargo.toml` of its folder. `cargo test` holds this
+table against those files and against `programs.txt`: a version that is raised
+and a program that is added each want their row here.
 
 ## Building
 
@@ -213,28 +215,28 @@ fn main() -> i32 {
   own, or, for a program of the system, as a new picture in
   `crates/gfx/src/icons.rs` of the DuffOS repository.
 
-* What the SDK offers: `env` (arguments, the path of the program, its
-  current folder), `io` and the macros `print!` and `println!` (the output
-  goes to whoever started the program: the window of the prompt, or the file
-  after `>`), `fs` (whole files and parts of them, folders, the volume;
-  `replace` puts a file in the place of another one in one step, so that a
-  power cut leaves the old one or the new one whole; `sync` waits until
-  everything is on the disk), `time`, `random` (see "Random numbers and
-  universal time" below), `appearance` (how the user wants things to look) and
-  `lang` (the texts in the language of the user; see "Themes" and "Texts in
-  other languages" below), `notify` (telling the user something when the
-  window is not in front; see "Notifications" below), `mem`, `cpu` (what the
-  processor can do that not every one can), `process` (ending, starting
-  another program, reading what it writes, waiting for it, and `set_level`,
-  by which a program says that nobody waits for its work), `thread` and `sync`
-  (several things at the same time; see "Threads" below), `registry` (the
-  program's own keys, `apps/<id>/...`, and reading the rest), `programs`
-  (what a file says about its program, the programs the system knows, the
-  kind of a file), `packages` (reading, installing and removing packages:
-  only a program of the system may write where they go), `net` (the network;
-  see "The network" below). With the feature `float` also `float::math`, and
-  with the feature `web` also `web`, which fetches from the web (see "From the
-  web" below).
+* What the SDK offers: `env` (arguments, the path of the program, its current
+  folder), `io` and the macros `print!` and `println!` (the output goes to
+  whoever started the program: the window of the prompt, or the file after
+  `>`), `fs` (whole files and parts of them, folders, the volume; `replace`
+  puts a file in the place of another one in one step, so that a power cut
+  leaves the old one or the new one whole; `sync` waits until everything is on
+  the disk), `time`, `random` (see "Random numbers and universal time" below),
+  `appearance` (how the user wants things to look) and `lang` (the texts in the
+  language of the user; see "Themes" and "Texts in other languages" below),
+  `notify` (telling the user something when the window is not in front; see
+  "Notifications" below), `sound` (playing; see "Sound" below), `mem`, `cpu`
+  (what the processor can do that not every one can), `process` (ending,
+  starting another program, reading what it writes, waiting for it, and
+  `set_level`, by which a program says that nobody waits for its work),
+  `thread` and `sync` (several things at the same time; see "Threads" below),
+  `registry` (the program's own keys, `apps/<id>/...`, and reading the rest),
+  `programs` (what a file says about its program, the programs the system
+  knows, the kind of a file), `packages` (reading, installing and removing
+  packages: only a program of the system may write where they go), `net` (the
+  network; see "The network" below). With the feature `float` also
+  `float::math`, and with the feature `web` also `web`, which fetches from the
+  web (see "From the web" below).
 * With the feature `gui` of the SDK: `gui::window` (the windows, their events,
   drawing into them, menus; see "Several windows" below), `gui::canvas`,
   `painter`, `font`, `theme` and `icons` (the drawing code the desktop itself
@@ -577,8 +579,9 @@ Pictures, Clock, and `curl` in what it says about an address or a server: all
 programs of the system. At the prompt that goes for what a command tells the
 user; what it finds is the same in every language, so that a script can go by
 it. Hello greets in Italian and has its windows in Italian, which shows how it
-is done; Peek, Curves, Knock, Threads and Faults stay English, for they are
-there to be read and to be tested with.
+is done, and Beep says in Italian what a user reads of it; Peek, Curves, Knock,
+Threads and Faults stay English, for they are there to be read and to be tested
+with.
 
 The names of the keys beside the items of a menu are given in English
 (`"Ctrl+Shift+S"`, `"Delete"`), and the system shows them as the keyboard of the
@@ -626,6 +629,50 @@ let told = notify::show(&Notification {
   into the window.
 * Clock and the Installer are the examples, and `faults.app notify` does
   everything that is refused.
+
+### Sound
+
+```rust
+use duffos_sdk::sound::{Output, RATE};
+use duffos_sdk::{Error, println};
+
+fn play(samples: &[i16]) -> Result<(), Error> {
+    // 44,100 numbers a second for each of two channels, left and right in turn.
+    let mut output = Output::open(44_100, 2)?;
+    output.write(samples)?;
+    // Waits until the last of it was heard.
+    output.finish()?;
+    let state = output.state()?;
+    println!("{} ms were heard.", state.heard * 1000 / u64::from(RATE));
+    Ok(())
+}
+```
+
+* An `Output` is one sound. A program can have eight at once, and what other
+  programs play is heard with them. The next one is refused with
+  `Error::TooManyOpen`.
+* It takes what a file has: any number of numbers a second from 4,000 to
+  384,000, one channel to eight, whole numbers (`write`, or `write_bytes` with
+  the form they have in the file) and floating-point ones (`write_floats`). The
+  system plays 48,000 frames a second with two channels, and `write_frames`
+  takes those as they are.
+* `write` waits while there is a third of a second still to be heard, so a
+  program can write as fast as it likes. It is heard as soon as 40 ms are
+  there. **Whoever comes too late is silent until a tenth of a second is
+  ready**, one gap instead of many, and `State::missed` counts what was
+  lacking. A program that has other things to do as well plays in a thread of
+  its own.
+* **A computer without a device is no error**: the sound takes as long as it
+  would be heard, and `State::is_heard` is for whoever wants to tell the user.
+* `pause` and `go_on`, `throw_away` for a jump to another place, and
+  `set_level` (0 to 100) below the volume of the user, which no program changes
+  with this. What is shown while something plays goes by `State::heard`.
+* An `Output` that is dropped is played to its end, also when the program ends
+  by itself meanwhile. One that is still open when a program ends fades out at
+  once.
+* `sound::tone` makes tones, and `sound::list` says which devices there are and
+  what plays: to a program of the system what all play, to any other its own.
+* Nothing can be recorded yet. `beep.app` is the example.
 
 ### Random numbers and universal time
 
@@ -871,12 +918,12 @@ There is a release of every program that has a window and is not part of the
 system: Clock, in both versions, and Peek. (Curves is newer than those releases
 and has none yet.) There is none of the thirteen programs of the system: they
 come with the system, in every image of it, and the Installer refuses a package
-whose program has the id of one of them. Hello, Faults, Threads and Knock ask
-for no window, and a program that asks for none cannot be packed. The releases
-`clock-1.0.0` and `clock-1.1.0` are the clock before it had alarms, a timer and
-a stopwatch; `clock-2.0.0` and `clock-2.1.0` are the one of DuffOS 0.6.0. **The
-Clock of today has the same two numbers and more in it** (Italian, a
-notification for an alarm, the dark theme), so it needs new ones before it is
+whose program has the id of one of them. Hello, Faults, Threads, Knock and Beep
+ask for no window, and a program that asks for none cannot be packed. The
+releases `clock-1.0.0` and `clock-1.1.0` are the clock before it had alarms, a
+timer and a stopwatch; `clock-2.0.0` and `clock-2.1.0` are the one of DuffOS
+0.6.0. **The Clock of today has the same two numbers and more in it** (Italian,
+a notification for an alarm, the dark theme), so it needs new ones before it is
 released. And no package that is built today runs on DuffOS 0.6.0, which takes
 only programs that are linked to its one address ([How a program is
 linked](#how-a-program-is-linked)).
