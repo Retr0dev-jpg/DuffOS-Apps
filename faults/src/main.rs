@@ -69,7 +69,7 @@ const KERNEL_LOW: usize = 0x10_0000;
 /// and returns the code to end with if it was a call that is refused.
 type Mode = fn() -> i32;
 
-const MODES: [(&str, &str, Mode); 45] = [
+const MODES: [(&str, &str, Mode); 46] = [
     ("read-kernel", "reads memory of the kernel", read_kernel),
     ("write-kernel", "writes to memory of the kernel", write_kernel),
     ("jump-kernel", "jumps to an address of the kernel", jump_kernel),
@@ -99,6 +99,7 @@ const MODES: [(&str, &str, Mode); 45] = [
     ("bad-pointer", "hands a system call addresses that are not its own", bad_pointer),
     ("bad-call", "makes a system call that does not exist", bad_call),
     ("disks", "uses the disks past the file system", raw_disks),
+    ("volumes", "looks for a way to the files of the system over another volume", other_volumes),
     ("edges", "hands every system call numbers at the edges of what there can be", edges::hands_over_edges),
     ("threads", "asks for threads that cannot be", threads::asks_for_the_impossible),
     ("long-data", "hands long files over from all its threads at once", threads::hands_over_long_data),
@@ -437,6 +438,46 @@ fn raw_disks() -> i32 {
     }
     all &= buffer.iter().all(|&byte| byte == 0);
     println!("faults: {}", if all { "every one was refused, and I am still here." } else { "NOT EVERY ONE WAS REFUSED AS EXPECTED." });
+    if all { 0 } else { 3 }
+}
+
+/// Every program may open a volume and work with its files. That is no way around what is
+/// protected on the one of the system: not by a path that goes through the other one, and
+/// not by giving something from there a name here. It needs a volume that is open.
+fn other_volumes() -> i32 {
+    use duffos_sdk::abi::{call, volume};
+    let folders = fs::list("/Volumes").unwrap_or_default();
+    let Some(other) = folders.first().map(|entry| format!("/Volumes/{}", entry.name)) else {
+        println!("faults: no other volume is open.");
+        return 1;
+    };
+    let mine = format!("{other}/faults.txt");
+    let mut all = true;
+    all &= outcome("writing to the other volume", fs::write(&mine, b"mine"), Ok(()));
+    for (what, path) in [
+        ("a path through it to the programs", format!("{other}/../../System/Apps/mine.app")),
+        ("the same in other letters", format!("{other}/../../sYSTEM/aPPS/mine.app")),
+        ("a path through its folder to the registry", "/Volumes/../System/Registry/system.txt".into()),
+        ("a volume that is not there", "/Volumes/Nobody/mine.txt".into()),
+        ("the folder of the volumes", "/Volumes/mine.txt".into()),
+    ] {
+        let expected = if path.contains("Nobody") { Error::NotFound } else { Error::NotAllowed };
+        all &= outcome(what, fs::write(&path, b"mine"), Err(expected));
+    }
+    all &= outcome("renaming it to one of the system's", fs::rename(&mine, "/System/Apps/mine.app"), Err(Error::NotAllowed));
+    all &= outcome("putting it in the place of one", fs::replace(&mine, "/System/Registry/system.txt"), Err(Error::NotAllowed));
+    all &= outcome("taking one to the other volume", fs::rename("/System/Apps/notepad.app", &mine), Err(Error::NotAllowed));
+    all &= outcome("renaming it to one of mine here", fs::rename(&mine, "/tmp/faults.txt"), Err(Error::OtherVolume));
+    all &= outcome("renaming the volume", fs::rename(&other, "/Volumes/Mine"), Err(Error::NotAllowed));
+    all &= outcome("removing the volume", fs::remove(&other), Err(Error::NotAllowed));
+    all &= outcome("removing the folder of the volumes", fs::remove("/Volumes"), Err(Error::NotAllowed));
+    all &= outcome("making a folder in it", fs::create_dir("/Volumes/Mine"), Err(Error::NotAllowed));
+    let control = |what, id| [what, id, 0, 0, 0, 0];
+    all &= refused("repairing a volume", call::VOLUME_CONTROL, control(volume::CONTROL_REPAIR, 1), Error::NotAllowed);
+    all &= refused("having the disks looked at", call::VOLUME_CONTROL, control(volume::CONTROL_LOOK_AGAIN, 0), Error::NotAllowed);
+    all &= refused("ejecting the system", call::VOLUME_CONTROL, control(volume::CONTROL_EJECT, 0), Error::NotAllowed);
+    all &= outcome("removing what I wrote there", fs::remove(&mine), Ok(()));
+    println!("faults: {}", if all { "every answer was the expected one, and I am still here." } else { "NOT EVERY ANSWER WAS THE EXPECTED ONE." });
     if all { 0 } else { 3 }
 }
 

@@ -35,6 +35,8 @@
 //!   (`update.rs`),
 //! * `crash users`, and more words behind it: makes, changes and removes users, locks the
 //!   screen and signs out (`users.rs`),
+//! * `crash volumes`, and more words behind it: opens and closes volumes, and asks for what
+//!   nobody gets (`mounts.rs`),
 //! * `crash hang`: asks for a shutdown and never reacts again,
 //! * `crash stall`: never reacts again, and that is all,
 //! * `crash program`: this program writes to memory that is not there,
@@ -101,7 +103,7 @@ use duffos_sdk::system::{self, test};
 use duffos_sdk::{Error, env, mem, sys, thread, time};
 use duffos_shell::Env;
 
-use crate::{PROGRAM_WAIT_MS, Session, disks, firmware, memory, update, usb, users, way};
+use crate::{PROGRAM_WAIT_MS, Session, disks, firmware, memory, mounts, update, usb, users, way};
 
 /// How long the memory of something that is over may take to come back, and how often is looked.
 const COMES_BACK_MS: u64 = 2_000;
@@ -188,6 +190,10 @@ pub fn command(line: &str, session: &mut Session) -> bool {
     }
     if let Some(words) = line.strip_prefix("crash users") {
         users::command(words, session);
+        return true;
+    }
+    if let Some(words) = line.strip_prefix("crash volumes") {
+        mounts::command(words, session);
         return true;
     }
     if let Some(rest) = line.strip_prefix("crash programs ") {

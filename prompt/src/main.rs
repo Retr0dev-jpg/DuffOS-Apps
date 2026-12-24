@@ -24,6 +24,7 @@ mod crash;
 mod disks;
 mod firmware;
 mod memory;
+mod mounts;
 mod terminal;
 mod update;
 mod usb;
