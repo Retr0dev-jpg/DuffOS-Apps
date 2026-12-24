@@ -3,6 +3,7 @@
 //! tested.
 
 use duffos_fs::VolumeKind;
+use duffos_sdk::boot::{self, SecureBoot};
 use duffos_setup::{DiskView, Plan, Reason, Way, Ways, Wish};
 
 use crate::computer::{Computer, volumes};
@@ -14,7 +15,8 @@ use crate::computer::{Computer, volumes};
 /// No partition for memory is made: this system does not move memory to a disk yet,
 /// and the plan would promise something that is not so. It is `swap` here.
 fn wish(way: Way, others: &[DiskView]) -> Wish<'_> {
-    Wish { way, kind: VolumeKind::Fat32, swap: None, others, in_use: &[] }
+    let secure_boot = boot::info().map_or(SecureBoot::NotOffered, |start| start.secure_boot);
+    Wish { way, kind: VolumeKind::Fat32, swap: None, others, in_use: &[], secure_boot }
 }
 
 /// The choices there are for a disk. They count with a system without anybody's files,

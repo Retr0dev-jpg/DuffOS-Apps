@@ -18,7 +18,8 @@ use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Choice, Chooser, Look};
 use duffos_sdk::lang::{locale, shown, t, tf, tr};
 use duffos_sdk::registry::system::Settings;
-use duffos_sdk::{boot, files as fs, system, time};
+use duffos_sdk::boot::{self, SecureBoot};
+use duffos_sdk::{files as fs, system, time};
 
 use crate::page::{self, Page};
 
@@ -56,6 +57,10 @@ pub struct About {
     processor: String,
     present: usize,
     in_use: usize,
+    /// Whether the firmware asks for signatures, and whose the kernel has. `None` for what
+    /// could not be read.
+    secure_boot: Option<SecureBoot>,
+    signer: Option<Option<String>>,
 }
 
 /// A number of bytes as mebibytes with one decimal, such as `511.4 MiB`, in
@@ -107,9 +112,25 @@ impl About {
             (tr("Memory"), of(info.memory_bytes, info.memory_free_bytes)),
             (tr("Disk"), disk),
             (tr("Screen"), screen),
-            (tr("Running for"), duration_text(time::uptime_ms())),
         ]);
+        facts.extend(self.secure_boot_words().map(|words| ("Secure Boot", tr(words).into())));
+        if let Some(Some(name)) = &self.signer {
+            facts.push((tr("Signed by"), name.clone()));
+        }
+        facts.push((tr("Running for"), duration_text(time::uptime_ms())));
         facts
+    }
+
+    /// How Secure Boot stands, and what that means for this kernel.
+    fn secure_boot_words(&self) -> Option<&'static str> {
+        Some(match (self.secure_boot?, &self.signer) {
+            (SecureBoot::NotOffered, _) => t!("not offered by this computer"),
+            (SecureBoot::On, _) => t!("on; it has accepted this kernel"),
+            (SecureBoot::SetupMode, _) => t!("without keys, it accepts everything"),
+            (SecureBoot::Off, Some(None)) => t!("off; it would refuse this kernel"),
+            (SecureBoot::Off, Some(Some(_))) => t!("off; this kernel is signed"),
+            (SecureBoot::Off, None) => t!("off"),
+        })
     }
 
     // --- The processors ---------------------------------------------------------
@@ -162,6 +183,8 @@ impl Page for About {
             processor: system::info().processor,
             present,
             in_use,
+            secure_boot: boot::info().ok().map(|start| start.secure_boot),
+            signer: boot::signer().ok(),
         }
     }
 
@@ -242,6 +265,13 @@ impl Page for About {
             for (version, what) in [(start.before, "version before"), (start.failed, "did not get to the desktop")] {
                 told.extend(version.map(|version| format!("; {what}: {version}")));
             }
+        }
+        // What every computer has without this is not worth a word.
+        if let Some(words) = self.secure_boot_words().filter(|_| self.secure_boot != Some(SecureBoot::NotOffered)) {
+            told.push_str(&format!("; Secure Boot {words}"));
+        }
+        if let Some(Some(name)) = &self.signer {
+            told.push_str(&format!("; signed by {name}"));
         }
         told
     }
