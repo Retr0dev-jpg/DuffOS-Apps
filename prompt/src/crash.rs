@@ -70,8 +70,8 @@
 //! * `crash acpi [on | off] <name>`: the kernel writes to its log what the devices
 //!   with this name in the tables of the firmware use, or switches them on or off;
 //!   a name like `00:1f.2` is a PCI device,
-//! * `crash event <n> [<times>]`: the firmware reports its event `n`, so many times
-//!   one after the other.
+//! * `crash event <n> [<times>] [in <seconds>]`: the firmware reports its event `n`, so
+//!   many times one after the other, at once or after a while.
 //!
 //! A program cannot bring the kernel down by itself. The ones that do it
 //! here ask the kernel to do it, with a call that only a test build of the
@@ -209,10 +209,14 @@ pub fn command(line: &str, session: &mut Session) -> bool {
         return true;
     }
     if let Some(rest) = line.strip_prefix("crash event ") {
+        let (rest, later) = match rest.split_once(" in ").map(|(rest, seconds)| (rest, seconds.trim().parse::<u64>())) {
+            Some((rest, Ok(seconds))) => (rest, seconds),
+            _ => (rest, 0),
+        };
         let mut numbers = rest.split_whitespace().map(str::parse::<u32>);
         let number = numbers.next().and_then(Result::ok).and_then(|number| u8::try_from(number).ok());
         match (number, numbers.next().unwrap_or(Ok(1))) {
-            (Some(number), Ok(times)) => match test::acpi_event(number, times) {
+            (Some(number), Ok(times)) => match time::sleep_ms(later * 1000).and_then(|()| test::acpi_event(number, times)) {
                 Ok(()) => session.print(&format!("Event {number} was reported.\n")),
                 Err(Error::NotFound) => session.print(&format!("The system does not listen to event {number}.\n")),
                 Err(error) => refused(session, "crash event", error),
