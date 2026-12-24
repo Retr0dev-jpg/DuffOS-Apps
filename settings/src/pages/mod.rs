@@ -41,5 +41,6 @@ pages! {
     sound::SoundPage,
     printers::PrintersPage,
     system::System,
+    start::Start,
     users::Users,
 }

@@ -382,3 +382,36 @@
 "Change where the address comes from" = "Cambiare da dove viene l'indirizzo"
 "Use the address {address}" = "Usare l'indirizzo {address}"
 "Call this computer {name}" = "Chiamare questo computer {name}"
+
+# --- Start ------------------------------------------------------------------------
+
+"Start" = "Avvio"
+"What the next start does, and only that." = "Che cosa fa il prossimo avvio, e solo lui."
+# The rows of the list. At 640x480 they have room for 38 characters.
+"As usual" = "Come sempre"
+"Recovery" = "Ripristino"
+"Show the choices" = "Mostra le scelte"
+"The version before" = "La versione precedente"
+"The settings of the computer" = "Le impostazioni del computer"
+"Check the disk" = "Controlla il disco"
+# What the marked one does, below the list.
+"The next start is one like any other." = "Il prossimo avvio è come tutti gli altri."
+"Only what is needed to put something right is started." = "Parte solo il necessario per rimettere a posto qualcosa."
+"DuffOS is put right before it is used again." = "DuffOS viene rimesso a posto prima di usarlo di nuovo."
+"The computer shows what it can start and waits for you." = "Il computer mostra che cosa può avviare e ti aspetta."
+"It runs once. The version that is used every day stays the same." = "Vale una volta. La versione che si usa ogni giorno resta la stessa."
+"The computer shows its own settings before it starts anything." = "Il computer mostra le sue impostazioni prima di avviare qualcosa."
+"The disk of the system is looked through for damage." = "Si cercano danni sul disco del sistema."
+# How this start came about, and what is missing in the list.
+"This system was started from a live medium." = "Questo sistema è partito da un supporto live."
+"The boot manager has started this system from {disk}." = "Il gestore di avvio ha avviato questo sistema da {disk}."
+"This system was started from {disk}, without the boot manager." = "Questo sistema è partito da {disk}, senza il gestore di avvio."
+"What this system was started from is not known." = "Non si sa da che cosa sia partito questo sistema."
+"This is safe mode." = "Questa è la modalità provvisoria."
+"What runs from a live medium keeps nothing for the next start." = "Da un supporto live non si conserva nulla per il prossimo avvio."
+"The disk it was started from is not there, so nothing can be kept for the next start." = "Il disco da cui è partito non c'è, quindi non si può conservare nulla per il prossimo avvio."
+"This computer cannot be asked to show its settings." = "A questo computer non si può chiedere di mostrare le sue impostazioni."
+"Only the boot manager can go back to another version." = "Solo il gestore di avvio può tornare a un'altra versione."
+# For the administrator who is asked, and what is said when it did not work.
+"Say what the next start of the computer does" = "Decidere che cosa fa il prossimo avvio del computer"
+"The next start cannot be asked for that: {why}." = "Non si può chiederlo al prossimo avvio: {why}."
