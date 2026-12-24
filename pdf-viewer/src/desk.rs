@@ -229,7 +229,8 @@ impl Desk {
             number,
         });
         let (theirs, poster) = (desk.clone(), desk.window);
-        let last_words = move || _ = poster.post(number + 1);
+        // There is room again as soon as the window looks at what it has heard by now.
+        let last_words = move || while poster.post(number + 1) == Err(Error::Busy) && time::sleep_ms(10).is_ok() {};
         let builder = Builder::new("pages").stack_bytes(STACK_BYTES);
         builder.spawn_alone(kept_for_the_window(), move || work(&theirs, &source), last_words)?;
         Ok(desk)
