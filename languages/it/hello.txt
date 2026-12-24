@@ -16,3 +16,5 @@
 "You typed {typed}" = "Hai scritto {typed}"
 "You clicked at {x}, {y}" = "Hai fatto clic a {x}, {y}"
 "A thread has counted to {count}" = "Un thread ha contato fino a {count}"
+"The user has the word" = "La parola all'utente"
+"A thread counts meanwhile. I show how far it has come when you have closed this." = "Intanto un thread conta. Ti mostro dove è arrivato quando chiudi questo messaggio."

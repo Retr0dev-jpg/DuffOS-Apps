@@ -9,9 +9,10 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use duffos_sdk::gui::canvas::Rect;
+use duffos_sdk::gui::canvas::{Canvas, Rect};
 use duffos_sdk::gui::painter::Painter;
 use duffos_sdk::gui::theme;
+use duffos_sdk::gui::widgets::Dialog;
 use duffos_sdk::gui::window::{Poster, Spec, Window, WindowEvent, next_event};
 use duffos_sdk::lang::{tf, tr};
 use duffos_sdk::{Error, println, thread, time};
@@ -61,23 +62,34 @@ impl Shown {
     }
 
     fn draw(&self) {
+        self.window.draw(|canvas| {
+            self.paint(canvas);
+            canvas.bounds()
+        });
+    }
+
+    fn paint(&self, canvas: &mut Canvas<'_>) {
         let lines = match self.kind {
             Kind::Main => [tr("N opens another window, and T another tool."), tr("When I am closed, all others are too.")],
             Kind::Another => [tr("I am a window like any other."), tr("When I am closed, the others stay.")],
             Kind::Tool => [tr("I stay in front of the main window,"), tr("and come and go with it.")],
         };
-        self.window.draw(|canvas| {
-            let area = canvas.bounds();
-            let mut painter = Painter::new(canvas);
-            painter.fill(area, theme::SURFACE);
-            for (at, line) in (0..).zip(lines) {
-                painter.text(EDGE, EDGE + at * LINE, line, theme::TEXT);
-            }
-            let below = Rect::new(EDGE, EDGE + 3 * LINE - LINE / 2, area.w - 2 * EDGE, 1);
-            painter.fill(below, theme::BORDER);
-            painter.bold(EDGE, EDGE + 3 * LINE, &self.last, theme::TEXT);
-            area
-        });
+        let area = canvas.bounds();
+        let mut painter = Painter::new(canvas);
+        painter.fill(area, theme::SURFACE);
+        for (at, line) in (0..).zip(lines) {
+            painter.text(EDGE, EDGE + at * LINE, line, theme::TEXT);
+        }
+        let below = Rect::new(EDGE, EDGE + 3 * LINE - LINE / 2, area.w - 2 * EDGE, 1);
+        painter.fill(below, theme::BORDER);
+        painter.bold(EDGE, EDGE + 3 * LINE, &self.last, theme::TEXT);
+    }
+
+    /// Tells the user something in the middle of the window, and waits until that was read.
+    fn tells(&self) {
+        let text = tr("A thread counts meanwhile. I show how far it has come when you have closed this.");
+        Dialog::message(tr("The user has the word"), text).run(&self.window, &mut |canvas| self.paint(canvas));
+        self.draw();
     }
 
     /// Something has happened to it: it shows that.
@@ -97,6 +109,7 @@ fn counts(poster: Poster) {
                 return;
             }
         }
+        println!("The thread is done.");
     });
     if let Err(error) = thread {
         println!("hello: nobody counts: {}", error.message());
@@ -128,6 +141,7 @@ pub fn show() -> i32 {
     let ids: Vec<u32> = shown.iter().map(|shown| shown.window.id()).collect();
     println!("I have three windows: {} is the main one, {} another one, and {} a tool.", ids[0], ids[1], ids[2]);
     println!("In any of them N opens another window, T another tool, and with U it says that it has work that is not saved.");
+    println!("With D a thread counts again, while the window shows a dialog.");
     counts(shown[2].window.poster());
 
     loop {
@@ -163,6 +177,11 @@ pub fn show() -> i32 {
                     'n' | 'N' => open_more(&mut shown, Kind::Another),
                     't' | 'T' => open_more(&mut shown, Kind::Tool),
                     'u' | 'U' => shown[at].window.set_unsaved(true),
+                    // What the thread posts meanwhile waits behind the dialog.
+                    'd' | 'D' => {
+                        counts(shown[at].window.poster());
+                        shown[at].tells();
+                    }
                     _ => {}
                 }
             }
