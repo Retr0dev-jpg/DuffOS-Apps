@@ -13,8 +13,8 @@ use duffos_sdk::gui::icons::{self, Icon};
 use duffos_sdk::gui::painter::Painter;
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets;
-use duffos_sdk::lang::{locale, shown, tf};
-use duffos_setup::{Owner, Room, Stripe, widths};
+use duffos_sdk::lang::{locale, shown, tf, tr};
+use duffos_setup::{Owner, Room, Run, Stripe, widths};
 
 /// Blank space around what the window shows.
 pub const INSET: i32 = 2 * theme::PADDING;
@@ -105,8 +105,10 @@ pub fn disk(painter: &mut Painter<'_, '_>, rect: Rect, stripes: &[Stripe], room:
         if stripe.is_new {
             painter.fill(Rect::new(piece.x + 1, rect.bottom() + 2, piece.w - 2, 3), theme::ACCENT_MARK);
         }
-        if let Some(room) = room.filter(|room| room.piece() == stripe.run) {
-            let taken = (piece.w as u128 * room.run().sectors as u128 / stripe.run.sectors.max(1) as u128) as i32;
+        let holds = |run: Run| stripe.run.first <= run.first && run.end() <= stripe.run.end();
+        if let Some(run) = room.map(Room::run).filter(|run| holds(*run)) {
+            // It begins where the piece does, but for less than a mebibyte.
+            let taken = (piece.w as u128 * run.sectors as u128 / stripe.run.sectors.max(1) as u128) as i32;
             let part = Rect::new(piece.x + 1, piece.y + 1, taken.clamp(4, (piece.w - 2).max(4)), piece.h - 2);
             painter.fill(part, colour(Owner::DuffOs));
             painter.fill(Rect::new(part.x, rect.bottom() + 2, part.w, 3), theme::ACCENT_MARK);
@@ -129,7 +131,7 @@ pub fn names(mut painter: Option<&mut Painter<'_, '_>>, area: Rect, stripes: &[S
         let name = name(stripe);
         let width = SQUARE + 6 + font::text_width(&name);
         let rest = stripes.len() - place;
-        let more = tf!("and {count} more", count = rest);
+        let more = if rest == 1 { tr("and 1 more").into() } else { tf!("and {count} more", count = rest) };
         // The last line keeps room for saying how many are not named.
         let keeps = if row + 1 == rows && rest > 1 { font::text_width(&more) + 2 * CELL } else { 0 };
         if x > area.x && x + width + keeps > area.right() {

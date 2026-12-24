@@ -11,13 +11,13 @@ use duffos_sdk::gui::font::{self, CELL_H, Weight};
 use duffos_sdk::gui::icons::{self, Icon};
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
-use duffos_sdk::gui::widgets::{self, Look, Scrollbar, Touch};
+use duffos_sdk::gui::widgets::{self, Look, Touch};
 use duffos_sdk::lang::{locale, shown, t, tf, tr};
 use duffos_setup::{DiskView, Stripe, Way};
 
 use crate::computer::Candidate;
 use crate::view::{self, BAR, INSET, LINE, TOP};
-use crate::ways::{self, Ways, What};
+use crate::ways::{self, Choice, Ways, What};
 use crate::work::{self, Running};
 use crate::{App, Outcome, Page, Ready, Stop};
 
@@ -26,7 +26,7 @@ const ROW: i32 = 46;
 /// Height of the line on which the size is chosen.
 const SIZE_LINE: i32 = 26;
 /// Blank space between two of the choices.
-const CHOICE_GAP: i32 = 8;
+const CHOICE_GAP: i32 = 2;
 /// Where the words of a choice begin, behind its mark.
 const CHOICE_INSET: i32 = 26;
 /// What the two boxes say on the page with the plan.
@@ -141,7 +141,7 @@ impl App {
 
     pub fn keep_disk_in_view(&mut self) {
         let rows = self.rows_in_view(self.bounds());
-        self.top = self.top.min(self.disk).max((self.disk + 1).saturating_sub(rows));
+        self.scrolled = self.scrolled.min(self.disk).max((self.disk + 1).saturating_sub(rows));
     }
 
     /// The pieces of the disk as the page shows them: as it is, or as it will be.
@@ -159,27 +159,69 @@ impl App {
         view::names(None, area, &self.stripes(), 2) + 6
     }
 
-    /// The choices for a disk, one below the other.
-    pub fn choice_rects(&self, bounds: Rect) -> Vec<Rect> {
+    /// Between the names below the picture and the buttons: where the choices are, or
+    /// as many of them as there is room for.
+    pub fn ways_rect(&self, bounds: Rect) -> Rect {
+        let content = self.content(bounds);
+        let top = self.below_picture(bounds);
+        Rect::new(content.x, top, content.w, (content.bottom() - top).max(2 * LINE))
+    }
+
+    /// How high the choices for a disk are if they are so many pixels wide.
+    fn choice_heights(&self, width: i32) -> Vec<i32> {
         let (Some(ways), Some(view)) = (&self.ways, self.view()) else {
             return Vec::new();
         };
-        let content = self.content(bounds);
-        let mut y = self.below_picture(bounds);
-        let mut rects = Vec::new();
-        for (place, choice) in ways.choices.iter().enumerate() {
+        let height = |(place, choice): (usize, &Choice)| {
             let words = match &choice.refused {
                 Some(why) => shown(why).to_string(),
                 None => meaning_of(choice.what, view),
             };
-            let mut height = 6 + LINE + view::paragraph_height(&words, content.w - CHOICE_INSET - 8) + 4;
-            if ways.chosen == Some(place) && ways.room().is_some() {
-                height += SIZE_LINE;
-            }
-            rects.push(Rect::new(content.x, y, content.w, height));
-            y += height + CHOICE_GAP - 6;
+            let has_size = ways.chosen == Some(place) && ways.room().is_some();
+            let words = view::paragraph_height(&words, width - CHOICE_INSET - 8);
+            6 + LINE + words + 4 + if has_size { SIZE_LINE } else { 0 }
+        };
+        ways.choices.iter().enumerate().map(height).collect()
+    }
+
+    /// The choices for a disk, one below the other. Where there is no room for all,
+    /// some are above or below [`Self::ways_rect`].
+    pub fn choice_rects(&self, bounds: Rect) -> Vec<Rect> {
+        let area = self.ways_rect(bounds);
+        let all = |heights: &[i32]| heights.iter().map(|height| height + CHOICE_GAP).sum::<i32>() - CHOICE_GAP;
+        let (mut width, mut heights) = (area.w, self.choice_heights(area.w));
+        if all(&heights) > area.h {
+            width -= theme::SCROLLBAR + 4;
+            heights = self.choice_heights(width);
         }
-        rects
+        let mut y = area.y - self.scrolled as i32;
+        let rect = |height: i32| {
+            let rect = Rect::new(area.x, y, width, height);
+            y += height + CHOICE_GAP;
+            rect
+        };
+        heights.into_iter().map(rect).collect()
+    }
+
+    /// The part of the page that can be longer than its room, how much there is of it,
+    /// and how much of that is in view: in disks, in pixels, or in lines of the plan.
+    pub fn scrolls(&self, bounds: Rect) -> (Rect, usize, usize) {
+        match self.page {
+            Page::Where => {
+                let count = self.computer.as_ref().map_or(0, |computer| computer.disks.len());
+                (self.content(bounds), count, self.rows_in_view(bounds))
+            }
+            Page::How => {
+                let (area, rects) = (self.ways_rect(bounds), self.choice_rects(bounds));
+                let height = rects.first().zip(rects.last()).map_or(0, |(first, last)| last.bottom() - first.y);
+                (area, height as usize, area.h as usize)
+            }
+            Page::Ready => {
+                let (lines, rows) = self.plan_lines(bounds);
+                (self.words_rect(bounds), lines.len(), rows)
+            }
+            Page::Looking | Page::Working | Page::End => (Rect::new(0, 0, 0, 0), 0, 0),
+        }
     }
 
     /// Where the size is chosen: at the foot of the choice it belongs to.
@@ -267,10 +309,7 @@ impl App {
                 stops.push((Stop::List, self.content(bounds)));
             }
             Page::How => {
-                let rects = self.choice_rects(bounds);
-                if let (Some(first), Some(last)) = (rects.first(), rects.last()) {
-                    stops.push((Stop::List, first.union(last)));
-                }
+                stops.push((Stop::List, self.ways_rect(bounds)));
                 if let Some(line) = self.size_line(bounds) {
                     let is_fixed = self.ways.as_ref().and_then(Ways::room).is_none_or(|room| room.is_fixed());
                     if !is_fixed {
@@ -299,13 +338,17 @@ impl App {
     /// What a point of the window is on, and for a list which row of it.
     pub fn at(&self, x: i32, y: i32) -> Option<(Stop, usize)> {
         let bounds = self.bounds();
+        // What there is no room for is not there for the mouse.
+        if self.page == Page::How && y >= self.ways_rect(bounds).bottom() && y < self.content(bounds).bottom() {
+            return None;
+        }
         // What lies on something else comes first.
         let (stop, rect) = self.stops(bounds).into_iter().rev().find(|(_, rect)| rect.contains(x, y))?;
         let row = match (stop, self.page) {
             (Stop::List, Page::Where) => {
-                let row = self.top + ((y - rect.y) / ROW) as usize;
+                let row = self.scrolled + ((y - rect.y) / ROW) as usize;
                 let count = self.computer.as_ref().map_or(0, |computer| computer.disks.len());
-                (row < count && row < self.top + self.rows_in_view(bounds)).then_some(row)?
+                (row < count && row < self.scrolled + self.rows_in_view(bounds)).then_some(row)?
             }
             (Stop::List, _) => self.choice_rects(bounds).iter().position(|rect| rect.contains(x, y))?,
             _ => 0,
@@ -344,6 +387,7 @@ impl App {
             Page::Working => self.paint_progress(&mut painter, bounds),
             Page::End => self.paint_end(&mut painter, bounds),
         }
+        self.scrollbar.paint(&mut painter, false);
         let is_there = |index: usize| self.focus == Stop::Button(index);
         for (index, (rect, (label, can))) in self.button_rects(bounds).into_iter().zip(self.buttons()).enumerate() {
             let look = if index == 0 && self.page != Page::Working { Look::Primary } else { Look::Plain };
@@ -367,8 +411,8 @@ impl App {
         let rows = self.rows_in_view(bounds);
         let is_long = computer.disks.len() > rows;
         let width = content.w - if is_long { theme::SCROLLBAR + 4 } else { 0 };
-        for (place, candidate) in computer.disks.iter().enumerate().skip(self.top).take(rows) {
-            let rect = Rect::new(content.x, content.y + (place - self.top) as i32 * ROW, width, ROW - 2);
+        for (place, candidate) in computer.disks.iter().enumerate().skip(self.scrolled).take(rows) {
+            let rect = Rect::new(content.x, content.y + (place - self.scrolled) as i32 * ROW, width, ROW - 2);
             let is_refused = candidate.refused().is_some();
             if place == self.disk {
                 painter.round(rect, theme::RADIUS_CONTROL, theme::SELECTION);
@@ -394,12 +438,6 @@ impl App {
             painter.text(from, y, &connection, muted);
             painter.text_fitted(left, y + LINE + 1, &about_disk(candidate), right - left, muted, Weight::Regular);
         }
-        if is_long {
-            let mut bar = Scrollbar::new(true);
-            let rect = Rect::new(content.right() - theme::SCROLLBAR, content.y, theme::SCROLLBAR, content.h);
-            bar.set(rect, computer.disks.len(), rows, self.top);
-            bar.paint(painter, false);
-        }
     }
 
     /// The picture of the disk and the names below it.
@@ -417,7 +455,9 @@ impl App {
         let (Some(ways), Some(view)) = (&self.ways, self.view()) else {
             return;
         };
-        let bottom = self.content(bounds).bottom();
+        let area = self.ways_rect(bounds);
+        let mut part = painter.canvas().region(area);
+        let painter = &mut Painter::with_origin(&mut part, area.x, area.y);
         for (place, (choice, rect)) in ways.choices.iter().zip(self.choice_rects(bounds)).enumerate() {
             let (is_chosen, can) = (ways.chosen == Some(place), choice.refused.is_none());
             if is_chosen {
@@ -437,7 +477,7 @@ impl App {
             let (x, y, width) = (rect.x + CHOICE_INSET, rect.y + 6, rect.w - CHOICE_INSET - 8);
             let color = if can { theme::TEXT } else { theme::TEXT_FAINT };
             painter.text_fitted(x, y, &title, width, color, Weight::Bold);
-            let area = Rect::new(x, y + LINE, width, (rect.h - LINE).min(bottom - y - LINE));
+            let area = Rect::new(x, y + LINE, width, rect.h - LINE);
             view::paragraph(painter, area, &words, theme::TEXT_MUTED);
         }
         if let (Some(line), Some(room)) = (self.size_line(bounds), ways.room()) {
@@ -459,9 +499,7 @@ impl App {
         self.paint_picture(painter, bounds);
         let area = self.words_rect(bounds);
         let (lines, rows) = self.plan_lines(bounds);
-        let top = self.ready.as_ref().map_or(0, |ready| ready.top);
-        view::plan(painter, area, &lines, top);
-        self.scrollbar.paint(painter, false);
+        view::plan(painter, area, &lines, self.scrolled);
         if self.focus == Stop::Words && lines.len() > rows {
             painter.stroke(area.inset(-4), theme::RADIUS_CONTROL, theme::ACCENT_MARK);
         }
@@ -521,20 +559,12 @@ impl App {
         });
     }
 
-    /// The bar beside the plan stands for the lines there are now, which changes with
-    /// the size of the window, the plan and the language.
+    /// The bar at the right stands for what there is now, which changes with the size of
+    /// the window, the disk, the plan and the language.
     fn place_scrollbar(&mut self) {
-        let bounds = self.bounds();
-        if self.page != Page::Ready {
-            self.scrollbar = Scrollbar::new(true);
-            return;
-        }
-        let (lines, rows) = self.plan_lines(bounds);
-        let area = self.words_rect(bounds);
-        if let Some(ready) = &mut self.ready {
-            ready.top = ready.top.min(lines.len().saturating_sub(rows));
-            let rect = Rect::new(area.right() - theme::SCROLLBAR, area.y, theme::SCROLLBAR, area.h);
-            self.scrollbar.set(rect, lines.len(), rows, ready.top);
-        }
+        let (area, all, in_view) = self.scrolls(self.bounds());
+        self.scrolled = self.scrolled.min(all.saturating_sub(in_view));
+        let rect = Rect::new(area.right() - theme::SCROLLBAR, area.y, theme::SCROLLBAR, area.h);
+        self.scrollbar.set(rect, all, in_view, self.scrolled);
     }
 }

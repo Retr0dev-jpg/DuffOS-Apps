@@ -59,6 +59,7 @@ use duffos_setup::{DiskView, Done, Entry, Failed, Plan, Run, Way, Why};
 
 use computer::{Candidate, Computer};
 use pages::{AGREE, ALONG, about_disk, name_of, title_of};
+use view::LINE;
 use ways::{Reason, Ways};
 use work::Running;
 
@@ -118,8 +119,6 @@ struct Ready {
     /// Why the system did not give them.
     trouble: Option<Error>,
     agreed: bool,
-    /// The first line of the plan that is in view.
-    top: usize,
 }
 
 /// What came of it.
@@ -138,9 +137,8 @@ struct App {
     page: Page,
     looking: Option<JoinHandle<Computer>>,
     computer: Option<Computer>,
-    /// The disk that is chosen, by its place in the list, and the first in view.
+    /// The disk that is chosen, by its place in the list.
     disk: usize,
-    top: usize,
     ways: Option<Ways>,
     along: bool,
     ready: Option<Ready>,
@@ -153,6 +151,9 @@ struct App {
     focus: Stop,
     hovered: Option<(Stop, usize)>,
     pressed: Option<Stop>,
+    /// How much of what a page scrolls is above what is in view: disks, pixels of the
+    /// choices, or lines of the plan.
+    scrolled: usize,
     scrollbar: Scrollbar,
     /// The window is in front, and the number of the notice that says what came of an
     /// installation to somebody who works elsewhere.
@@ -214,6 +215,7 @@ impl App {
         self.page = Page::Where;
         self.ways = None;
         self.focus = Stop::List;
+        self.scrolled = 0;
         self.keep_disk_in_view();
         if let Some(computer) = &self.computer {
             let disks: Vec<String> =
@@ -237,6 +239,8 @@ impl App {
         self.ready = None;
         self.page = Page::How;
         self.focus = Stop::List;
+        self.scrolled = 0;
+        self.keep_choice_in_view();
         let (Some(ways), Some(view)) = (&self.ways, self.view()) else {
             return;
         };
@@ -295,7 +299,8 @@ impl App {
                 }
             }
         };
-        let ready = Ready { way, plan, disk, held: writes, trouble, agreed, top: 0 };
+        self.scrolled = 0;
+        let ready = Ready { way, plan, disk, held: writes, trouble, agreed };
         match &ready.plan {
             Ok(plan) => {
                 for words in plan.in_words() {
@@ -372,11 +377,13 @@ impl App {
         if let Some(running) = &self.running {
             running.wait(true);
         }
-        let is_erased = self.view().is_some() && self.is_erasing();
-        let text = if is_erased {
-            t!("What was on the disk is gone already. The computer cannot start from it until DuffOS is installed.")
-        } else {
-            t!("Nothing that was on the disk is lost, and the new partition is not made.")
+        let had_something = self.view().is_some_and(|view| view.losses().is_some());
+        let text = match self.is_erasing() {
+            true if had_something => {
+                t!("What was on the disk is gone already. The computer cannot start from it until DuffOS is installed.")
+            }
+            true => t!("DuffOS is not on the disk yet, and the computer cannot start from it."),
+            false => t!("Nothing that was on the disk is lost, and the new partition is not made."),
         };
         let answers = [tr("Stop installing"), tr("Continue")];
         let dialog = Dialog::confirm(tr("Stop the installation?"), tr(text), &answers);
@@ -478,16 +485,28 @@ impl App {
             && ways.chosen != Some(place)
         {
             ways.chosen = Some(place);
+            self.keep_choice_in_view();
             self.tell_choice();
         }
     }
 
-    /// Moves the plan by so many lines.
+    /// The choice that was made is seen as a whole if there is room for it.
+    fn keep_choice_in_view(&mut self) {
+        let bounds = self.bounds();
+        let area = self.ways_rect(bounds);
+        let chosen = self.ways.as_ref().and_then(|ways| ways.chosen);
+        let Some(rect) = chosen.and_then(|chosen| self.choice_rects(bounds).get(chosen).copied()) else {
+            return;
+        };
+        let (above, below) = (rect.y - area.y, rect.bottom() - area.bottom());
+        self.scrolled = self.scrolled.saturating_add_signed(above.min(below.max(0)) as isize);
+    }
+
+    /// Moves what the page scrolls by so many lines or disks.
     fn scroll(&mut self, by: i32) {
-        let (lines, rows) = self.plan_lines(self.bounds());
-        if let Some(ready) = &mut self.ready {
-            ready.top = ready.top.saturating_add_signed(by as isize).min(lines.len().saturating_sub(rows));
-        }
+        let (_, all, in_view) = self.scrolls(self.bounds());
+        let by = if self.page == Page::How { by.saturating_mul(LINE) } else { by };
+        self.scrolled = self.scrolled.saturating_add_signed(by as isize).min(all.saturating_sub(in_view));
     }
 
     fn flip(&mut self, stop: Stop) {
@@ -562,7 +581,11 @@ impl App {
                 let step = if key.modifiers.shift { stops.len() - 1 } else { 1 };
                 let at = stops.iter().position(|(stop, _)| *stop == focus);
                 self.focus = stops[at.map_or(0, |at| (at + step) % stops.len())].0;
+                if matches!(self.focus, Stop::Size | Stop::Place) {
+                    self.keep_choice_in_view();
+                }
             }
+            (Key::Backspace, _) if matches!(self.page, Page::How | Page::Ready) => return self.press(1),
             (Key::Enter | Key::Character(' '), Stop::Button(index)) => {
                 return buttons.get(index).is_some_and(|(_, can)| *can) && self.press(index);
             }
@@ -594,10 +617,7 @@ impl App {
 
     fn move_in_list(&mut self, key: Key) {
         if self.page == Page::How {
-            if let (Some(ways), Key::Up | Key::Down) = (&mut self.ways, key) {
-                ways.step(key == Key::Down);
-                self.tell_choice();
-            }
+            self.move_in_ways(key);
             return;
         }
         let count = self.computer.as_ref().map_or(0, |computer| computer.disks.len());
@@ -610,6 +630,27 @@ impl App {
             _ => return,
         };
         self.choose_disk(to);
+    }
+
+    fn move_in_ways(&mut self, key: Key) {
+        let down = match key {
+            Key::Up => false,
+            Key::Down => true,
+            Key::PageUp | Key::PageDown => return self.scroll(if key == Key::PageUp { -6 } else { 6 }),
+            _ => return,
+        };
+        let Some(ways) = &mut self.ways else {
+            return;
+        };
+        let before = ways.chosen;
+        ways.step(down);
+        if ways.chosen == before {
+            // There is nothing further that can be chosen, but maybe something to read.
+            self.scroll(if down { 3 } else { -3 });
+        } else {
+            self.keep_choice_in_view();
+        }
+        self.tell_choice();
     }
 
     fn move_size(&mut self, key: Key) {
@@ -640,13 +681,8 @@ impl App {
 
     /// The left button of the mouse went down.
     fn mouse_down(&mut self, x: i32, y: i32) {
-        if self.page == Page::Ready && self.scrollbar.contains(x, y) {
-            self.focus = Stop::Words;
-            if let Some(top) = self.scrollbar.press(x, y)
-                && let Some(ready) = &mut self.ready
-            {
-                ready.top = top;
-            }
+        if self.scrollbar.contains(x, y) {
+            self.scrolled = self.scrollbar.press(x, y).unwrap_or(self.scrolled);
             return;
         }
         let Some((stop, row)) = self.at(x, y) else {
@@ -710,11 +746,7 @@ impl App {
                 if self.pressed == Some(Stop::Size) {
                     self.drag_size(x);
                 } else if self.scrollbar.dragging() {
-                    if let Some(top) = self.scrollbar.drag(x, y)
-                        && let Some(ready) = &mut self.ready
-                    {
-                        ready.top = top;
-                    }
+                    self.scrolled = self.scrollbar.drag(x, y).unwrap_or(self.scrolled);
                 } else {
                     let over = self.at(x, y);
                     if core::mem::replace(&mut self.hovered, over) == over {
@@ -729,12 +761,7 @@ impl App {
                     return true;
                 }
             }
-            WindowEvent::Wheel { delta, .. } if self.page == Page::Ready => self.scroll(delta * 3),
-            WindowEvent::Wheel { delta, .. } if self.page == Page::Where => {
-                let count = self.computer.as_ref().map_or(0, |computer| computer.disks.len());
-                let most = count.saturating_sub(self.rows_in_view(self.bounds()));
-                self.top = self.top.saturating_add_signed(delta as isize).min(most);
-            }
+            WindowEvent::Wheel { delta, .. } => self.scroll(if self.page == Page::Where { delta } else { delta * 3 }),
             _ => return false,
         }
         self.draw();
@@ -819,7 +846,6 @@ fn main() -> i32 {
         looking: None,
         computer: None,
         disk: 0,
-        top: 0,
         ways: None,
         along: !is_live,
         ready: None,
@@ -830,6 +856,7 @@ fn main() -> i32 {
         focus: Stop::List,
         hovered: None,
         pressed: None,
+        scrolled: 0,
         scrollbar: Scrollbar::new(true),
         in_front: true,
         told: None,

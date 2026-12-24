@@ -6,7 +6,7 @@ use core::fmt;
 
 use duffos_fs::VolumeKind;
 use duffos_sdk::lang::{Say, Speaker, say};
-use duffos_setup::{DiskView, Kind, MIB, NoLoad, Obstacle, Plan, Room, Run, Way, Wish, least_beside, plan};
+use duffos_setup::{Closed, DiskView, Kind, MIB, NoLoad, Obstacle, Plan, Room, Run, Way, Wish, least_beside, plan};
 
 use crate::computer::{Computer, volumes};
 
@@ -18,6 +18,8 @@ pub enum Reason {
     NoLoad(NoLoad),
     /// There is nothing to repair.
     NoDuffOs,
+    /// There is nothing that a system could go beside.
+    Empty,
 }
 
 impl Say for Reason {
@@ -26,6 +28,7 @@ impl Say for Reason {
             Reason::Obstacle(why) => why.say(to),
             Reason::NoLoad(why) => say!(to, "This system cannot be copied. {why}.", why = why),
             Reason::NoDuffOs => say!(to, "There is no DuffOS on this disk."),
+            Reason::Empty => say!(to, "There is nothing on this disk."),
         }
     }
 }
@@ -58,7 +61,11 @@ pub struct Ways {
 
 impl Ways {
     pub fn of(computer: &Computer, view: &DiskView, others: &[DiskView]) -> Self {
-        let refused = |way| planned(computer, view, others, way, false).err();
+        let refused = |way| match planned(computer, view, others, way, false).err()? {
+            // That it has to be erased for this sounds as if there were something on it.
+            Reason::Obstacle(Obstacle::Closed(Closed::Undivided)) if view.losses().is_none() => Some(Reason::Empty),
+            why => Some(why),
+        };
         let mut rooms = Vec::new();
         if let Ok(load) = &computer.bare {
             let least = least_beside(view, &wish(Way::Erase, others), load);
