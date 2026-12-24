@@ -237,4 +237,19 @@
 "There is nothing to set on this computer." = "Qui non c'è nulla da regolare."
 "The brightness could not be changed: {error}." = "La luminosità non si è potuta modificare: {error}."
 
+# --- Sound ------------------------------------------------------------------------
+
+"Sound" = "Audio"
+"How loud it is, and what it comes out of." = "Quanto è forte e da dove esce."
+"Output" = "Uscita"
+"nothing plugged in" = "nulla collegato"
+"not there now" = "ora non c'è"
+"Volume" = "Volume"
+"Mute" = "Silenzio"
+"Nothing is heard until it is switched off." = "Non si sente nulla finché resta attivo."
+"Test" = "Prova"
+"A tone left, then one right." = "Un suono a sinistra, poi uno a destra."
+"The test cannot be played: {error}." = "La prova non si può eseguire: {error}."
+"DuffOS has found nothing here that it can play sound with." = "DuffOS non ha trovato nulla con cui riprodurre l'audio."
+
 "Settings shows itself in a window, and the system has given it none." = "Impostazioni si mostra in una finestra, e il sistema non gliene ha data nessuna."

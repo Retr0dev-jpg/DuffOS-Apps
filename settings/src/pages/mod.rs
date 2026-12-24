@@ -38,4 +38,5 @@ pages! {
     notifications::Notifications,
     date_time::DateAndTime,
     power::Power,
+    sound::SoundPage,
 }

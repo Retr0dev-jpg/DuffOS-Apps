@@ -389,6 +389,9 @@ dependencies = [
 [[package]]
 name = "duffos-audio"
 version = "0.6.0"
+dependencies = [
+ "duffos-lang",
+]
 
 [[package]]
 name = "duffos-boot"
