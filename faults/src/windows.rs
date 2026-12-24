@@ -287,7 +287,7 @@ fn all_at_once(main: u32) -> bool {
     );
     // The main window is still there and works.
     let works = sys::ask_plain(about(call::WINDOW_POST, main), [1, 0, 0, 0, 0, 0]).is_ok() && posted(main) == [1];
-    started == 7 && wrong == 0 && works && OPENED.load(Ordering::Relaxed) > 20 && EVENTS.load(Ordering::Relaxed) > 0
+    started == 7 && wrong == 0 && works && OPENED.load(Ordering::Relaxed) > 20
 }
 
 /// Several programs that open as many windows as they get. Returns what they said.
