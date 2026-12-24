@@ -2496,13 +2496,12 @@ impl View {
             // A program is started; no other program opens it.
             items.push(MenuItem::new(OPEN_WITH, tr("Open with...")));
         }
-        items.push(MenuItem::separator());
-        if !entry.is_dir && archive::is_one(&entry.name) {
+        let is_archive = !entry.is_dir && archive::is_one(&entry.name);
+        if is_archive {
             let folder = archive::folder_of(&entry.name);
+            items.push(MenuItem::separator());
             items.push(MenuItem::new(EXTRACT_HERE, tr("Extract here")));
             items.push(MenuItem::new(EXTRACT_TO, &tf!("Extract to \"{folder}\"", folder = folder)));
-        } else {
-            items.push(MenuItem::new(COMPRESS, tr("Compress to ZIP")));
         }
         items.extend([
             MenuItem::separator(),
@@ -2510,6 +2509,12 @@ impl View {
             MenuItem::new(COPY, tr("Copy")).shortcut("Ctrl+C"),
             MenuItem::separator(),
             MenuItem::new(SHORTCUT, tr("Shortcut on the desktop")),
+        ]);
+        // Packed once more it would only be larger.
+        if !is_archive {
+            items.push(MenuItem::new(COMPRESS, tr("Compress to ZIP")));
+        }
+        items.extend([
             MenuItem::new(RENAME, tr("Rename...")).shortcut("F2"),
             MenuItem::new(DELETE, delete).shortcut("Del"),
             MenuItem::separator(),
@@ -2530,11 +2535,10 @@ impl View {
         alloc::vec![
             MenuItem::new(OPEN, tr("Open")).shortcut("Enter"),
             MenuItem::separator(),
-            MenuItem::new(COMPRESS, tr("Compress to ZIP")),
-            MenuItem::separator(),
             MenuItem::new(CUT, tr("Cut")).shortcut("Ctrl+X"),
             MenuItem::new(COPY, tr("Copy")).shortcut("Ctrl+C"),
             MenuItem::separator(),
+            MenuItem::new(COMPRESS, tr("Compress to ZIP")),
             MenuItem::new(DELETE, Self::delete_label(&self.model.chosen_paths())).shortcut("Del"),
             MenuItem::separator(),
             MenuItem::new(PROPERTIES, tr("Properties")).shortcut("Alt+Enter"),

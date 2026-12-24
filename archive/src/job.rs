@@ -344,7 +344,7 @@ pub fn run(window: Rc<Window>, job: &Job) -> i32 {
     let mut view = View::new(window);
     view.draw();
     let outcome = work::run(job, &mut view);
-    test_line!("archive", "{}, {} skipped, {} not", outcome.told(), outcome.done.skipped, outcome.done.failed.len());
+    test_line!("archive", "{} Skipped: {}, left out: {}", outcome.told(), outcome.done.skipped, outcome.done.failed.len());
     let Some(trouble) = outcome.trouble() else { return 0 };
     // Whoever has cancelled it knows.
     if outcome.end == Err(Failure::Cancelled) {
