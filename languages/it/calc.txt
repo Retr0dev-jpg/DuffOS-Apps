@@ -1,0 +1,20 @@
+# Italian: the Calculator. What is wrong with a term is said in the file of the
+# same name in the repository of the system.
+
+"Standard" = "Standard"
+"Scientific" = "Scientifica"
+"Programmer" = "Programmatore"
+"Degrees" = "Gradi"
+"Radians" = "Radianti"
+"Hexadecimal" = "Esadecimale"
+"Decimal" = "Decimale"
+"Octal" = "Ottale"
+"Binary" = "Binario"
+
+"History" = "Cronologia"
+"Clear" = "Cancella"
+"Bring back" = "Riprendi"
+"Copy the result" = "Copia il risultato"
+"What you calculate is kept here." = "Qui resta ciò che calcoli."
+
+"The Calculator shows itself in a window, and the system has given it none." = "La Calcolatrice si mostra in una finestra, e il sistema non gliene ha data nessuna."

@@ -13,6 +13,7 @@ knock   /samples/knock.app
 curves  float /samples/curves.app
 notepad /System/Apps/notepad.app
 prompt  /System/Apps/prompt.app
+calc    /System/Apps/calc.app
 explorer /System/Apps/explorer.app
 settings /System/Apps/settings.app
 taskmgr /System/Apps/taskmgr.app

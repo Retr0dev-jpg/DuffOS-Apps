@@ -112,6 +112,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "calc"
+version = "0.6.0"
+dependencies = [
+ "duffos-calc",
+ "duffos-sdk",
+]
+
+[[package]]
 name = "cc"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -356,6 +364,13 @@ version = "0.6.0"
 dependencies = [
  "duffos-fs",
  "duffos-pack",
+]
+
+[[package]]
+name = "duffos-calc"
+version = "0.6.0"
+dependencies = [
+ "duffos-lang",
 ]
 
 [[package]]
