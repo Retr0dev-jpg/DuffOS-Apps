@@ -20,7 +20,7 @@ use duffos_sdk::gui::window::Poster;
 use duffos_sdk::programs::types;
 use duffos_sdk::sound::{Frame, Output, RATE};
 use duffos_sdk::sync::{Mutex, NoValue, Receiver, Sender, channel};
-use duffos_sdk::{Error, thread};
+use duffos_sdk::{Error, thread, time};
 
 use super::cover::{self, Cover, Wrapped};
 
@@ -28,6 +28,8 @@ use super::cover::{self, Cover, Wrapped};
 pub const ENDINGS: &str = "wav, flac, mp3, ogg, oga";
 /// The tables of a decoder lie on the stack while a file is opened.
 const STACK_BYTES: u64 = 256 * 1024;
+/// How often the window hears how far the song is while a lot has to be read at once.
+const LEAVE_MS: u64 = 200;
 
 /// What the window wants.
 pub enum Order {
@@ -42,8 +44,9 @@ pub enum Order {
     Next,
     Previous,
     Stop,
-    /// This place of the song, in milliseconds.
-    Seek(u64),
+    /// This place, in milliseconds, in this song. If another one is heard by now, that was
+    /// not the one that was meant.
+    Seek(String, u64),
     Repeat(Repeat),
     /// So loud, 0 to 100.
     Level(u8),
@@ -148,6 +151,7 @@ struct Work {
 impl Work {
     fn run(mut self, orders: &Receiver<Order>) {
         let mut rest = None;
+        let mut told = time::uptime_ms();
         loop {
             let order = match rest {
                 Some(milliseconds) => orders.recv_for(milliseconds),
@@ -162,8 +166,10 @@ impl Work {
                 Err(NoValue::Ever) => return,
             }
             rest = self.player.work();
-            if rest != Some(0) {
+            // On a slow computer it may be long before there is enough to rest.
+            if rest != Some(0) || time::uptime_ms() >= told + LEAVE_MS {
                 self.leave(0);
+                told = time::uptime_ms();
             }
         }
     }
@@ -203,7 +209,11 @@ impl Work {
             Order::Next => self.player.next(),
             Order::Previous => self.player.previous(),
             Order::Stop => self.player.stop(),
-            Order::Seek(ms) => self.player.seek(ms),
+            Order::Seek(file, ms) => {
+                if self.player.shown().path.as_ref() == Some(&file) {
+                    self.player.seek(ms);
+                }
+            }
             Order::Repeat(repeat) => self.player.set_repeat(repeat),
             Order::Level(level) => self.player.sink_mut().set_level(level),
             Order::Look => self.look(),
@@ -219,14 +229,9 @@ impl Work {
         }
         let folder = path::parent(file);
         let file = found.map_or_else(|_| String::from(file), |found| path::join(folder, &found.name));
-        let generation = fs::generation();
-        let mut files = songs_of(folder);
+        self.folder = Some((folder.into(), fs::generation()));
         // It was opened by name, whatever that ends with; or it is not there, and he is told.
-        if !files.contains(&file) {
-            files.insert(0, file.clone());
-        }
-        self.folder = Some((folder.into(), generation));
-        self.player.set_list(files);
+        self.player.set_list(with(&file, songs_of(folder)));
         self.player.play(self.player.list().find(&file).unwrap_or(0));
     }
 
@@ -254,9 +259,23 @@ impl Work {
         let Some((folder, generation)) = &mut self.folder else { return };
         let now = fs::generation();
         if core::mem::replace(generation, now) != now {
-            self.player.set_list(songs_of(folder));
+            let mut files = songs_of(folder);
+            // The one that is played may have a name that ends otherwise than those of songs.
+            let list = self.player.list();
+            if let Some(file) = list.current().and_then(|at| list.path(at)).filter(|file| fs::metadata(file).is_ok()) {
+                files = with(file, files);
+            }
+            self.player.set_list(files);
         }
     }
+}
+
+/// The files with this one, in front if it is not among them.
+fn with(file: &str, mut files: Vec<String>) -> Vec<String> {
+    if !files.iter().any(|other| other == file) {
+        files.insert(0, file.into());
+    }
+    files
 }
 
 /// The files of a folder that are played, in the order in which the File Explorer has them.

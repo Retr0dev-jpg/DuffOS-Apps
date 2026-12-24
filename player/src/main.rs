@@ -109,14 +109,18 @@ struct Front {
     seen: Seen,
     /// How many orders were given.
     given: u64,
-    /// The order that began to open a file, as long as it is not followed, and when that was.
+    /// The order that began to open a file, as long as it is not followed, and when that was;
+    /// and whether the window says that it takes a while.
     opening: Option<(u64, u64)>,
+    says_opening: bool,
     /// The place in the song that is wanted, and the order for it, as long as that is not
     /// followed.
     sought: Option<(u64, u64)>,
     volume: u8,
     repeat: Repeat,
     place: Slider,
+    /// Where the knob in the song was when it was taken.
+    taken_at: u64,
     level: Slider,
     /// The row that the mark is on, and the first row that is seen.
     chosen: usize,
@@ -160,10 +164,12 @@ impl Front {
             seen,
             given: 0,
             opening: None,
+            says_opening: false,
             sought: None,
             volume,
             repeat,
             place: Slider::new(),
+            taken_at: 0,
             level: Slider::new(),
             chosen: 0,
             top: 0,
@@ -187,7 +193,7 @@ impl Front {
             self.opening = Some((self.given, time::uptime_ms()));
             self.sought = None;
         }
-        if let Order::Seek(ms) = order {
+        if let Order::Seek(_, ms) = order {
             self.sought = Some((self.given, ms));
         }
         self.sound.tell(order);
@@ -196,7 +202,6 @@ impl Front {
 
     /// Takes over what the thread has left.
     fn look(&mut self) {
-        let before = self.seen.list.current();
         let seen = self.sound.seen();
         self.opening = self.opening.filter(|&(order, _)| order > seen.orders);
         self.sought = self.sought.filter(|&(order, _)| order > seen.orders);
@@ -207,15 +212,16 @@ impl Front {
             || old.covers.len() != self.seen.covers.len()
             || old.covers.iter().zip(&self.seen.covers).any(|(old, new)| old.path != new.path)
             || old.list != self.seen.list;
-        // The mark goes with the song, unless the user has put it somewhere else.
-        let now = self.seen.list.current();
-        if now != before || old.list.len() != self.seen.list.len() {
-            self.stale = true;
-            if before.is_none_or(|before| before == self.chosen)
-                && let Some(now) = now
-            {
-                self.choose(now);
-            }
+        let is_slow = self.is_opening();
+        self.stale |= core::mem::replace(&mut self.says_opening, is_slow) != is_slow;
+        // The mark goes with the song. If the user has put it on another file, it stays there
+        // for as long as that is in the list.
+        let marked = old.list.path(self.chosen);
+        let is_moved = old.list.current().is_some_and(|current| current != self.chosen);
+        let kept = marked.filter(|_| is_moved).and_then(|file| self.seen.list.find(file));
+        let row = kept.or(self.seen.list.current()).unwrap_or(self.chosen);
+        if row != self.chosen || self.seen.list.path(row) != marked {
+            self.choose(row);
         }
     }
 
@@ -307,8 +313,17 @@ impl Front {
     fn skip(&mut self, forward: bool) {
         let Some(length) = self.length_ms() else { return };
         let place = self.place_ms();
-        let place = if forward { place + SKIP_MS } else { place.saturating_sub(SKIP_MS) };
-        self.tell(Order::Seek(place.min(length)));
+        self.seek(if forward { place.saturating_add(SKIP_MS).min(length) } else { place.saturating_sub(SKIP_MS) });
+    }
+
+    /// Goes to a place in the song that shows. While another one is being opened there is
+    /// none: it would be a place in that one.
+    fn seek(&mut self, ms: u64) {
+        if self.opening.is_none()
+            && let Some(file) = self.seen.shown.path.clone()
+        {
+            self.tell(Order::Seek(file, ms));
+        }
     }
 
     fn set_volume(&mut self, volume: u64) {
@@ -415,7 +430,10 @@ impl Front {
         self.pressed = Some(target);
         match target {
             // Where he puts it is heard when he lets go.
-            Target::Place => _ = self.place.press(x),
+            Target::Place => {
+                self.taken_at = self.place.value();
+                self.place.press(x);
+            }
             Target::Volume => {
                 if let Some(volume) = self.level.press(x) {
                     self.set_volume(volume);
@@ -453,8 +471,9 @@ impl Front {
         self.stale = true;
         self.scrollbar.release();
         self.level.release();
-        if self.place.release() {
-            self.tell(Order::Seek(self.place.value()));
+        // Whoever has only touched the knob does not want to hear the last moment again.
+        if self.place.release() && self.place.value() != self.taken_at {
+            self.seek(self.place.value());
         }
         self.hover = self.target_at(x, y);
         if let Target::Button(command) = pressed

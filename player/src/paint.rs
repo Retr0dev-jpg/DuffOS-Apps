@@ -186,9 +186,10 @@ impl Front {
     /// The two times at the ends of the strip, and where the knob is.
     pub(super) fn strip_now(&self) -> String {
         let length = self.length_ms().unwrap_or(0);
-        let way = u64::try_from(self.size.0).unwrap_or(0);
         let place = self.place_ms();
-        format!("{} {} {length}", place / 1000, (place * way).checked_div(length).unwrap_or(0))
+        // How long a song is, is what the file says, and that can be any number.
+        let knob = (u128::from(place) * self.size.0.unsigned_abs() as u128).checked_div(length.into()).unwrap_or(0);
+        format!("{} {knob} {length}", place / 1000)
     }
 
     // --- Drawing -------------------------------------------------------------------------
@@ -231,7 +232,7 @@ impl Front {
         let name = song.map(|song| path::file_name(song).unwrap_or(song));
         let title = tags.and_then(|tags| tags.title.as_deref()).or(name);
         lines.push((title.unwrap_or_else(|| tr("Nothing is playing")), Weight::Bold));
-        if self.is_opening() {
+        if self.says_opening {
             lines.push((tr("Opening the file..."), Weight::Regular));
         } else if let Some(tags) = tags {
             lines.extend([&tags.artist, &tags.album].into_iter().flatten().map(|line| (line.as_str(), Weight::Regular)));

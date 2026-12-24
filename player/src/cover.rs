@@ -56,6 +56,9 @@ fn run(window: Poster, seen: &Mutex<Seen>, to_do: &Receiver<Wrapped>) {
         }
         if let Some(cover) = unwrapped(wrapped) {
             let mut seen = seen.lock();
+            // A song that is opened again, because it is played again, has the same one: that
+            // of the other song would have to go for it.
+            seen.covers.retain(|known| known.path != cover.path);
             seen.covers.insert(0, Arc::new(cover));
             seen.covers.truncate(KEPT);
             drop(seen);
