@@ -3,11 +3,11 @@
 //! Each of its modes is one thing: reading memory of the kernel, dividing
 //! by zero, never ending. The system is expected to end the program, to
 //! say in the log what it did, and to go on as if nothing had happened; or,
-//! where a system call is asked something impossible, to refuse. Four modes do
+//! where a system call is asked something impossible, to refuse. Five modes do
 //! what a program may do: `vector` and `registers`, where the system is expected to
 //! keep others out of its registers, `places`, where it is expected to load the
-//! program somewhere else each time, and `shared`, where the copies of the program have the
-//! same pages for its code.
+//! program somewhere else each time, and `shared` and `libraries`, where its copies have the
+//! same pages for its code and for that of a library.
 //!
 //! ```text
 //! faults.app                 lists the modes
@@ -32,6 +32,7 @@ mod edges;
 mod general;
 mod hold;
 mod level;
+mod libraries;
 mod notices;
 mod places;
 mod reach;
@@ -73,7 +74,7 @@ const KERNEL_LOW: usize = 0x10_0000;
 /// and returns the code to end with if it was a call that is refused.
 type Mode = fn() -> i32;
 
-const MODES: [(&str, &str, Mode); 48] = [
+const MODES: [(&str, &str, Mode); 50] = [
     ("read-kernel", "reads memory of the kernel", read_kernel),
     ("write-kernel", "writes to memory of the kernel", write_kernel),
     ("jump-kernel", "jumps to an address of the kernel", jump_kernel),
@@ -96,6 +97,8 @@ const MODES: [(&str, &str, Mode); 48] = [
     ("places", "looks whether it is somewhere else each time it is started", places::compare),
     ("shared", "runs together with copies of itself, which come and go", shared::with_copies),
     ("shared-full", "starts copies of itself while the memory is full", shared::with_full_memory),
+    ("libraries", "opens a library in every way there is", libraries::in_every_way),
+    ("libraries-full", "opens a library with hardly any memory left", libraries::with_full_memory),
     ("memory", "asks for more memory than a program may have", memory),
     ("hold", "takes all the memory it gets, and uses it until the system needs it", hold::holds_all_memory),
     ("memory-kept", "takes all the memory it gets, to the last page, and keeps it", keep_memory),
@@ -903,6 +906,8 @@ fn main() -> i32 {
         ["shared", "copy", how] => shared::copy(how),
         ["shared", "leave"] => shared::leave(),
         ["shared", "alone"] => shared::alone(),
+        ["library", "older", path] => libraries::write_older(path),
+        ["library", how] => libraries::copy(how),
         [name] => match MODES.iter().find(|(mode, _, _)| mode == name) {
             Some((_, what, run)) => {
                 println!("faults: this program {what}.");

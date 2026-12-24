@@ -18,8 +18,8 @@ const ALONE: &str = "/tmp/faults-alone.app";
 /// Which copy this is: a constant that is easy to find in the file, and comes there once.
 static WHICH: [u8; 24] = *b"which one of us: number1";
 /// The line of this program's note that lets the system share it, and how that is taken back.
-const SHARED: &[u8] = b"share = yes";
-const NOT_SHARED: &[u8] = b"share = no ";
+pub const SHARED: &[u8] = b"share = yes";
+pub const NOT_SHARED: &[u8] = b"share = no ";
 
 /// How long a copy may take to say something.
 const PATIENCE_MS: u64 = 20_000;
@@ -98,7 +98,7 @@ fn start(path: &str, how: &str) -> Result<Child, String> {
 }
 
 /// The last whole line of what a copy has written since it was asked the last time.
-fn line_of(child: &Child) -> Result<String, String> {
+pub fn line_of(child: &Child) -> Result<String, String> {
     let mut said = Vec::new();
     let mut buffer = [0u8; 512];
     while !said.contains(&b'\n') {
@@ -161,13 +161,13 @@ fn pairs(mine: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn own_file() -> Result<Vec<u8>, String> {
+pub fn own_file() -> Result<Vec<u8>, String> {
     fs::read(env::path()).map_err(|error| format!("{}: {}", env::path(), fs::describe(error)))
 }
 
 /// Writes a copy of my file in which `from` is `to`, where it comes first. (My note is in front
 /// of everything else that has its words in it.)
-fn write_changed(file: &[u8], path: &str, from: &[u8], to: &[u8]) -> Result<(), String> {
+pub fn write_changed(file: &[u8], path: &str, from: &[u8], to: &[u8]) -> Result<(), String> {
     let at = file.windows(from.len()).position(|bytes| bytes == from).ok_or("I DO NOT FIND MYSELF IN MY FILE")?;
     let mut changed = file.to_vec();
     changed[at..at + to.len()].copy_from_slice(to);

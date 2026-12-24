@@ -23,7 +23,8 @@ rustflags = [
     # its texts and functions; the linker writes down where they are, and the
     # system puts them right in the file before it loads it (`relocate` in
     # crates/exe of the system). That is all it does: there is no other program
-    # that loads this one, there are no libraries, and nothing is looked up.
+    # that loads this one, there are no libraries that are linked while it starts, and
+    # nothing is looked up. (The libraries of DuffOS are opened by a system call.)
     "-C", "link-arg=--pie",
     "-C", "link-arg=--no-dynamic-linker",
     # Where the addresses are is written down with one bit for most of them, and
@@ -36,13 +37,13 @@ rustflags = [
     "-C", "link-arg=-znow",
     # Parts with different rights begin on pages of their own, of 4 KiB.
     "-C", "link-arg=-zmax-page-size=4096",
-    # Where the kernel starts the program: the SDK has it.
+    # Where the kernel starts the program: the SDK has it. (A library names something
+    # else in its `build.rs`.)
     "-C", "link-arg=--entry=_start",
-    # The crates behind encrypted connections (the SDK's `web`) have forms of
+    # The crates behind encrypted connections (the library `tls`) have forms of
     # their ciphers, sums and curves for the registers this target does not
     # have. They would leave them out when they run, but the compiler gives up
-    # on some of them, so none is even compiled. A program that uses `web` and
-    # is built somewhere else needs these lines there: the SDK says so.
+    # on some of them, so none is even compiled.
     "--cfg", "aes_backend=\"soft\"",
     "--cfg", "chacha20_backend=\"soft\"",
     "--cfg", "curve25519_dalek_backend=\"serial\"",

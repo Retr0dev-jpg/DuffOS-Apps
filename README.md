@@ -89,6 +89,7 @@ here are single programs, each with a version of its own
 | Knock | 0.6.0 | `knock/` | In the image of the system as `/samples/knock.app`. It has no window, so there is no package of it |
 | Curves | 0.6.0 | `curves/` | In the image of the system as `/samples/curves.app` |
 | Beep | 0.6.0 | `beep/` | In the image of the system as `/samples/beep.app`. It has no window, so there is no package of it |
+| Encrypted connections | 0.6.0 | `tls/` | Part of the system: `/System/Libraries/tls.dlib`, the library that programs open for `https://` |
 
 The seventeen programs of the system, Peek, Hello, Faults, Threads, Knock,
 Curves and Beep carry the version of the system they belong to, which is the

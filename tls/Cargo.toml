@@ -1,0 +1,18 @@
+[package]
+name = "tls"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "The library tls: encrypted connections, for all programs that fetch from the web. It is in memory once, however many of them run."
+
+[dependencies]
+duffos-sdk.workspace = true
+# What encrypts, and the table of functions in front of it.
+duffos-tls.workspace = true
+
+# A library runs inside DuffOS only, in the programs that open it.
+[[bin]]
+name = "tls"
+path = "src/main.rs"
+test = false
+bench = false

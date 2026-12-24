@@ -30,6 +30,9 @@ curl    /System/Apps/curl.app
 update  /System/Apps/update.app
 pdf-viewer float /System/Apps/pdf.app
 print   /System/Apps/print.app
+# A library is no program: others open it. The system looks for it by its name
+# in this folder.
+tls     /System/Libraries/tls.dlib
 # A program that is not part of the system goes on the volume as a
 # package: a path that ends with .duff stands for the program's file and
 # what lies in its folder `files`, packed for the Installer.

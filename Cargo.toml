@@ -11,7 +11,7 @@ resolver = "3"
 members = [
     "hello", "faults", "threads", "peek", "notepad", "prompt", "explorer", "settings", "taskmgr", "installer",
     "desktop", "message", "regedit", "files", "clock", "clock-seconds", "knock", "beep", "curves", "curl",
-    "pdf", "calc", "archive", "pictures", "pdf-viewer", "player", "print", "setup", "update", "xtask"]
+    "pdf", "calc", "archive", "pictures", "pdf-viewer", "player", "print", "setup", "update", "tls", "xtask"]
 # A program is built for DuffOS only, so a plain `cargo build` or
 # `cargo test` leaves the programs alone and covers what runs here: the tool,
 # and the part of the PDF Viewer that draws the pages.
@@ -49,6 +49,8 @@ duffos-archive = { path = "../DuffOS/crates/archive" }
 duffos-picture = { path = "../DuffOS/crates/picture" }
 # What a player does behind its window: the way from the files to the sound.
 duffos-player = { path = "../DuffOS/crates/player" }
+# Encrypted connections: what the library `tls` is made of.
+duffos-tls = { path = "../DuffOS/crates/tls" }
 # Fetching from the web, and the command `curl`.
 duffos-fetch = { path = "../DuffOS/crates/fetch" }
 # How printers are spoken to.
