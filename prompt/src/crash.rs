@@ -53,6 +53,8 @@
 //!   from a key, a click or a movement of the mouse to the screen,
 //! * `crash shares` and `crash shares work`: how the processors were shared out among the
 //!   programs for three seconds, in which this one sleeps or computes,
+//! * `crash shares most`: which program had the most of the processors in each second of the
+//!   next half a minute, in which the user can go to other windows,
 //! * `crash stress <seconds> <n>`: the kernel keeps all processors busy for so
 //!   long with what they can get into each other's way with, halts all but one `n`
 //!   times in between and starts them again; and this program says what memory is
@@ -87,6 +89,9 @@ const END_MS: u64 = 5000;
 
 /// For how long `crash shares` looks, in milliseconds.
 const SHARES_MS: u64 = 3000;
+/// How many times `crash shares most` looks, and for how long each time, in milliseconds.
+const LOOKS: u32 = 30;
+const LOOK_MS: u64 = 1000;
 
 /// An address at which no program has memory.
 const NOWHERE: usize = 0x10;
@@ -204,6 +209,11 @@ pub fn command(line: &str, session: &mut Session) -> bool {
                 core::hint::spin_loop();
             }
         }),
+        "crash shares most" => {
+            if let Err(error) = busiest(session) {
+                refused(session, line, error);
+            }
+        }
         // The ten that follow do not come back where they work.
         "crash" => {
             if let Err(error) = test::panic() {
@@ -472,10 +482,6 @@ fn shares(session: &mut Session, command: &str, meanwhile: impl FnOnce()) {
         Ok(looks) => looks,
         Err(error) => return refused(session, command, error),
     };
-    let had = |task: &system::Task| {
-        let earlier = before.tasks.iter().find(|earlier| (earlier.program, earlier.slot) == (task.program, task.slot));
-        task.cpu_time.saturating_sub(earlier.map_or(0, |earlier| earlier.cpu_time))
-    };
     let own = Some(env::program());
     let (mut mine, mut others, mut low) = (0, 0, 0);
     for task in after.tasks.iter().filter(|task| task.program.is_some()) {
@@ -484,13 +490,37 @@ fn shares(session: &mut Session, command: &str, meanwhile: impl FnOnce()) {
             _ if task.low_priority => &mut low,
             _ => &mut others,
         };
-        *share += had(task);
+        *share += had_since(&before, task);
     }
     let time = after.now.saturating_sub(before.now).max(1);
     let [mine, others, low] = [mine, others, low].map(|share| share.saturating_mul(100) / time);
     session.print(&format!(
         "Of the processors {mine} hundredths were for this program, {others} for others, and {low} for those of a low priority.\n"
     ));
+}
+
+/// For how long the program `task` has had a processor since the look `before`.
+fn had_since(before: &system::Tasks, task: &system::Task) -> u64 {
+    let earlier = before.tasks.iter().find(|earlier| (earlier.program, earlier.slot) == (task.program, task.slot));
+    task.cpu_time.saturating_sub(earlier.map_or(0, |earlier| earlier.cpu_time))
+}
+
+/// Says again and again which program had the most of the processors, and how many hundredths
+/// of what all of them had to give.
+fn busiest(session: &mut Session) -> Result<(), Error> {
+    let mut before = system::tasks()?;
+    for _ in 0..LOOKS {
+        time::sleep_ms(LOOK_MS)?;
+        let after = system::tasks()?;
+        let time = after.now.saturating_sub(before.now).max(1);
+        let most = after.tasks.iter().filter_map(|task| Some((had_since(&before, task), task.program?))).max();
+        if let Some((had, program)) = most {
+            let share = had.saturating_mul(100) / time;
+            session.print(&format!("Program {program} had the most of the processors, {share} hundredths.\n"));
+        }
+        before = after;
+    }
+    Ok(())
 }
 
 /// How many page frames are free, and how much of its heap the kernel uses. The
