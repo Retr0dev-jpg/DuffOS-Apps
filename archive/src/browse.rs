@@ -664,7 +664,8 @@ impl View {
     fn start(&mut self, option: &str, into: Option<&str>, names: &[String]) {
         let Some(archive) = self.archive.clone() else { return };
         // Seen from the top if it is about all of it, whatever is shown.
-        let front: &[&str] = if names.is_empty() { &[option] } else { &[option, "-f", self.folder()] };
+        let folder = if names.is_empty() { "" } else { self.folder() };
+        let front: &[&str] = if folder.is_empty() { &[option] } else { &[option, "-f", folder] };
         if let Err(why) = files::archive::start(front, &archive, into, names) {
             self.tell(tr("Archive"), &tf!("{name} was not started: {why}.", name = tr("Archive"), why = why));
         }

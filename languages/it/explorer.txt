@@ -71,8 +71,8 @@
 "Extract here" = "Estrai qui"
 "Extract to \"{folder}\"" = "Estrai in \"{folder}\""
 "Compress to ZIP" = "Comprimi in ZIP"
-"Extracting {name}..." = "Estrazione di {name}..."
-"Compressing to {name}..." = "Compressione in {name}..."
+"Archive was started to extract {name}." = "Archivio è stato avviato per estrarre {name}."
+"Archive was started to make {name}." = "Archivio è stato avviato per creare {name}."
 
 # --- Names ------------------------------------------------------------------------
 

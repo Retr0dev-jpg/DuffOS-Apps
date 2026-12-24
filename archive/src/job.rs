@@ -238,12 +238,15 @@ impl View {
         (chosen, true)
     }
 
-    /// Shows lines with these buttons until one of them is chosen, and says
-    /// which.
-    fn ask(&mut self, sign: Icon, lines: Vec<String>, buttons: Vec<&'static str>, tick: Option<&'static str>) -> usize {
+    /// Shows a name and sentences about it with these buttons until one of them is
+    /// chosen, and says which.
+    fn ask(&mut self, sign: Icon, name: String, sentences: &[String], buttons: Vec<&'static str>, tick: Option<&'static str>) -> usize {
+        let told = alloc::format!("{name} / {}", sentences.join(" / "));
+        let columns = ((WIDTH as i32 - INSET - TEXT_LEFT) / CELL_W as i32) as usize;
+        let mut lines = Vec::from([name]);
+        lines.extend(sentences.iter().flat_map(|sentence| widgets::wrap(sentence, columns)));
         let around = 2 * INSET + theme::CONTROL_HEIGHT + 10 + if tick.is_some() { TICK_LINE + 10 } else { 0 };
         let height = (lines.len() as i32 * LINE + around) as usize;
-        let told = lines.join(" / ");
         let mark = |ticked: bool| if ticked { 'x' } else { ' ' };
         match tick {
             Some(words) => test_line!("archive", "asks: {told} [{}] ( ) {words}", buttons.join(" | ")),
@@ -318,13 +321,11 @@ impl Watch for View {
             Some(_) => tf!("There is a file with this name in {folder}.", folder = path::parent(taken.path)),
             None => String::from(tr("There is a file with this name in the archive.")),
         };
-        let lines = Vec::from([
-            printable(path::file_name(taken.path).unwrap_or(taken.path)),
-            place,
-            tf!("There: {file}", file = told(taken.there)),
-            tf!("New: {file}", file = told(taken.new)),
-        ]);
-        let chosen = self.ask(Icon::Warning, lines, ANSWERS.map(|(label, _)| tr(label)).to_vec(), Some(tr("For all that follow")));
+        let name = printable(path::file_name(taken.path).unwrap_or(taken.path));
+        let there = tf!("There: {file}", file = told(taken.there));
+        let new = tf!("New: {file}", file = told(taken.new));
+        let buttons = ANSWERS.map(|(label, _)| tr(label)).to_vec();
+        let chosen = self.ask(Icon::Warning, name, &[place, there, new], buttons, Some(tr("For all that follow")));
         let answer = ANSWERS[chosen].1;
         if self.ticked {
             self.for_all = Some(answer);
@@ -344,23 +345,20 @@ pub fn run(window: Rc<Window>, job: &Job) -> i32 {
     let mut view = View::new(window);
     view.draw();
     let outcome = work::run(job, &mut view);
-    test_line!("archive", "{} Skipped: {}, left out: {}", outcome.told(), outcome.done.skipped, outcome.done.failed.len());
+    if outcome.end.is_ok() || outcome.done.files > 0 {
+        test_line!("archive", "{} Skipped: {}, left out: {}", outcome.told(), outcome.done.skipped, outcome.done.failed.len());
+    }
     let Some(trouble) = outcome.trouble() else { return 0 };
     // Whoever has cancelled it knows.
     if outcome.end == Err(Failure::Cancelled) {
         test_line!("archive", "cancelled");
         return crate::NOT_ALL;
     }
-    let columns = ((WIDTH as i32 - INSET - TEXT_LEFT) / CELL_W as i32) as usize;
-    let mut lines = Vec::new();
-    lines.push(title);
-    lines.extend(widgets::wrap(&alloc::format!("{}", shown(&trouble)), columns));
-    for line in outcome.done.told(MOST_NAMED) {
-        lines.extend(widgets::wrap(&line, columns));
-    }
+    let mut sentences = Vec::from([alloc::format!("{}", shown(&trouble))]);
+    sentences.extend(outcome.done.told(MOST_NAMED));
     if outcome.done.failed.len() > MOST_NAMED {
-        lines.push(tf!("and {count} more", count = outcome.done.failed.len() - MOST_NAMED));
+        sentences.push(tf!("and {count} more", count = outcome.done.failed.len() - MOST_NAMED));
     }
-    view.ask(Icon::Warning, lines, Vec::from([tr("OK")]), None);
+    view.ask(Icon::Warning, title, &sentences, Vec::from([tr("OK")]), None);
     crate::NOT_ALL
 }

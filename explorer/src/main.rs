@@ -2086,13 +2086,13 @@ impl View {
 
     /// Has the archive that is selected unpacked: here, or into a folder that
     /// is called like it. The program Archive does it meanwhile, and what comes
-    /// of it shows in the list by itself.
+    /// of it shows in the list by itself: nobody says here when it is done.
     fn extract(&mut self, into_folder: bool) {
         let Some((entry, target)) = self.chosen_one_or_say() else {
             return;
         };
         match archive::extract(&target, into_folder) {
-            Ok(()) => self.say(&tf!("Extracting {name}...", name = entry.name)),
+            Ok(()) => self.say(&tf!("Archive was started to extract {name}.", name = entry.name)),
             Err(why) => self.no_archive(&why),
         }
     }
@@ -2107,7 +2107,7 @@ impl View {
         }
         let folder = String::from(self.model.folder());
         match archive::compress(&mut Disk, &folder, &entries) {
-            Ok(name) => self.say(&tf!("Compressing to {name}...", name = name)),
+            Ok(name) => self.say(&tf!("Archive was started to make {name}.", name = name)),
             Err(why) => self.no_archive(&why),
         }
     }
