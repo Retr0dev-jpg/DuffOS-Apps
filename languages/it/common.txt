@@ -128,7 +128,6 @@
 
 "Print..." = "Stampa..."
 "Find..." = "Trova..."
-"Saved as {name}." = "Salvato come {name}."
 
 # --- What did not work ------------------------------------------------------------
 

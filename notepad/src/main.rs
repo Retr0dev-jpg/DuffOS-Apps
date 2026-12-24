@@ -811,7 +811,7 @@ impl Notepad {
                 return;
             }
             if widgets::show_progress(&window, &mut |canvas| self.paint(canvas), &progress) {
-                self.message = tf!("Saved as {name}.", name = progress.name());
+                self.message = progress.done();
             }
         }
         self.after_panel();

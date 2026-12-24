@@ -4,7 +4,6 @@
 //! reading. If the document ends that thread, nothing was printed, and nothing else has
 //! happened.
 
-use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_sdk::Error;
@@ -19,22 +18,34 @@ use pdf::{Cache, MOST_PIXELS, PageError, Part, Sheet, points, stretch};
 
 use crate::desk::{File, STACK_BYTES, Source, draw_what_fits, kept_for_the_window, open};
 
-/// Begins to print what was ordered.
-pub fn start(window: &Window, source: Source, file: File, order: Order) -> Result<Progress, Error> {
+/// Begins to print what was ordered of a document with so many pages.
+pub fn start(window: &Window, source: Source, file: File, pages: u32, order: Order) -> Result<Progress, Error> {
     let progress = Progress::new(window, &order);
     let (theirs, last) = (progress.clone(), progress.clone());
-    let work = move || print_all(&source, &file, &order, &theirs);
+    // A printer that reads PDF draws the pages better than anybody could draw them for it. It
+    // has no password, though, and gets all pages or none.
+    let goes_as_it_is = order.printer.pdf && order.pages == (1..=pages) && source.password.is_none();
+    let work = move || {
+        if goes_as_it_is {
+            print::run_pdf(title(&source), &order, &theirs, file.as_ref());
+        } else {
+            print_all(&source, &file, &order, &theirs);
+        }
+    };
     let builder = Builder::new("printing").stack_bytes(STACK_BYTES);
     builder.spawn_alone(kept_for_the_window(), work, move || last.abandon())?;
     Ok(progress)
 }
 
+fn title(source: &Source) -> &str {
+    path::file_name(&source.path).unwrap_or_default()
+}
+
 fn print_all(source: &Source, file: &File, order: &Order, progress: &Progress) {
-    let title = String::from(path::file_name(&source.path).unwrap_or_default());
     // It was open a moment ago, so what can be wrong now is the memory.
     let pdf = open(file, source.password.as_deref()).map_err(|_| Unfinished::Failed(FsError::NoMemory));
     let cache = Cache::new();
-    print::run(&title, order, progress, &mut |job, number| {
+    print::run(title(source), order, progress, &mut |job, number| {
         let pdf = pdf.as_ref().map_err(|why| *why)?;
         let place = Place::of(pdf, number as usize - 1, job.paper());
         let sheet = draw_what_fits(pdf, &cache, (place.page, place.scale), &|| progress.is_over()).map_err(|error| {

@@ -585,7 +585,7 @@ impl Viewer {
         let order = panel.run(&window, &mut |canvas| self.paint_behind(canvas));
         self.asked();
         let Some(order) = order else { return };
-        let progress = match printing::start(&window, source, file, order) {
+        let progress = match printing::start(&window, source, file, count, order) {
             Ok(progress) => progress,
             Err(_) => {
                 let why = widgets::explain(FsError::NoMemory);
@@ -597,7 +597,7 @@ impl Viewer {
         let is_done = widgets::show_progress(&window, &mut |canvas| self.paint_behind(canvas), &progress);
         self.asked();
         if is_done {
-            self.message = Some(tf!("Saved as {name}.", name = progress.name()));
+            self.message = Some(progress.done());
         } else if progress.result() == Some(Err(Unfinished::Cancelled)) {
             self.message = Some(String::from(tr("Nothing was printed.")));
         }
