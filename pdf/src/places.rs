@@ -8,6 +8,7 @@
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::cell::OnceCell;
 
 use hayro_interpret::hayro_syntax::Pdf;
 use hayro_interpret::hayro_syntax::object::{self, Array, Dict, MaybeRef, Name, Object, ObjectIdentifier};
@@ -19,7 +20,8 @@ use crate::text::place_of;
 /// An outline has at most so many headings, and a page so many links.
 const MOST_HEADINGS: usize = 1 << 13;
 const MOST_LINKS: usize = 1 << 12;
-/// Names of places are looked for in at most so many lists.
+/// So many names of places are known at most, out of so many lists.
+const MOST_NAMES: usize = 1 << 17;
 const MOST_LISTS: usize = 1 << 12;
 /// The title of a heading is no longer than this, in characters.
 const MOST_LETTERS: usize = 200;
@@ -63,12 +65,15 @@ pub struct Places<'a> {
     root: Option<Dict<'a>>,
     /// The number of each page, by what others call it.
     pages: BTreeMap<ObjectIdentifier, usize>,
+    /// What the names of places stand for, once somebody has asked for one. A book has
+    /// thousands of them, and as many headings and links that ask.
+    names: OnceCell<BTreeMap<Vec<u8>, Target>>,
 }
 
 impl<'a> Places<'a> {
     pub fn new(pdf: &'a Pdf) -> Self {
         let pages = pdf.pages().iter().enumerate().filter_map(|(number, page)| Some((page.raw().obj_id()?, number)));
-        Self { pdf, root: pdf.xref().get(pdf.xref().root_id()), pages: pages.collect() }
+        Self { pdf, root: pdf.xref().get(pdf.xref().root_id()), pages: pages.collect(), names: OnceCell::new() }
     }
 
     /// The headings of the document, from the first to the last. Many have none.
@@ -112,7 +117,8 @@ impl<'a> Places<'a> {
             let way = self.target_of(&note).map(Way::To).or_else(|| address().map(Way::Out))?;
             Some(Link { spot, way })
         };
-        notes.iter::<Dict<'_>>().take(MOST_LINKS).filter_map(link).collect()
+        // One that is not in the file does not hide those behind it.
+        notes.filter_iter::<Dict<'_>>().filter_map(link).take(MOST_LINKS).collect()
     }
 
     /// Where a heading or a link leads to within the document.
@@ -121,14 +127,13 @@ impl<'a> Places<'a> {
             let action = from.get::<Dict<'_>>("A")?;
             if action.get::<Name<'_>>("S")?.as_str() == "GoTo" { action.get::<Object<'_>>("D") } else { None }
         })?;
-        let place = match place {
-            Object::Array(place) => place,
+        match place {
+            Object::Array(place) => self.target_at(&place),
             // It has a name, and what that means is said somewhere else.
-            Object::Name(name) => as_place(self.named(name.as_ref())?)?,
-            Object::String(name) => as_place(self.named(name.as_bytes())?)?,
-            _ => return None,
-        };
-        self.target_at(&place)
+            Object::Name(name) => self.named(name.as_ref()),
+            Object::String(name) => self.named(name.as_bytes()),
+            _ => None,
+        }
     }
 
     /// What a place says: the page, how it is to be shown, and with that how far down.
@@ -152,23 +157,37 @@ impl<'a> Places<'a> {
         Some(Target { page, top })
     }
 
-    /// What a name of a place stands for.
-    fn named(&self, name: &[u8]) -> Option<Object<'a>> {
-        let root = self.root.as_ref()?;
+    /// Where the place with a name is.
+    fn named(&self, name: &[u8]) -> Option<Target> {
+        self.names.get_or_init(|| self.all_names()).get(name).copied()
+    }
+
+    /// All names of places. If one is there twice, the first one counts.
+    fn all_names(&self) -> BTreeMap<Vec<u8>, Target> {
+        let mut names = BTreeMap::new();
+        let Some(root) = &self.root else { return names };
+        let mut note = |name: &[u8], place: MaybeRef<Object<'a>>| {
+            if names.len() < MOST_NAMES
+                && let Some(target) = self.object(place).and_then(as_place).and_then(|place| self.target_at(&place))
+            {
+                names.entry(name.to_vec()).or_insert(target);
+            }
+        };
         // Documents of long ago have one list for all.
-        if let Some(found) = root.get::<Dict<'_>>("Dests").and_then(|all| all.get::<Object<'_>>(name)) {
-            return Some(found);
+        if let Some(all) = root.get::<Dict<'_>>("Dests") {
+            all.entries().for_each(|(name, place)| note(name.as_ref(), place));
         }
         // Later ones have a list of lists, each of which says from which name to which
-        // it goes. All of them are looked through: some say it wrongly.
-        let mut waiting = Vec::from([root.get::<Dict<'_>>("Names")?.get::<Dict<'_>>("Dests")?]);
+        // it goes. That is not looked at: some say it wrongly.
+        let first = root.get::<Dict<'_>>("Names").and_then(|names| names.get::<Dict<'_>>("Dests"));
+        let mut waiting: Vec<Dict<'_>> = first.into_iter().collect();
         let mut seen = BTreeSet::new();
         while let Some(list) = waiting.pop() {
-            if let Some(names) = list.get::<Array<'_>>("Names") {
-                let mut entries = names.iter::<Object<'_>>();
-                while let (Some(key), Some(value)) = (entries.next(), entries.next()) {
-                    if key.into_string().is_some_and(|key| key.as_bytes() == name) {
-                        return Some(value);
+            if let Some(pairs) = list.get::<Array<'_>>("Names") {
+                let mut pairs = pairs.raw_iter();
+                while let (Some(name), Some(place)) = (pairs.next(), pairs.next()) {
+                    if let Some(name) = self.object(name).and_then(Object::into_string) {
+                        note(name.as_bytes(), place);
                     }
                 }
             }
@@ -179,7 +198,15 @@ impl<'a> Places<'a> {
                 }
             }
         }
-        None
+        names
+    }
+
+    /// What stands in a list, or what it leads to there.
+    fn object(&self, entry: MaybeRef<Object<'a>>) -> Option<Object<'a>> {
+        match entry {
+            MaybeRef::Ref(place) => self.pdf.xref().get(place.into()),
+            MaybeRef::NotRef(object) => Some(object),
+        }
     }
 }
 

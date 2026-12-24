@@ -183,6 +183,14 @@ impl Reader<'_> {
         };
         // Two letters that are one on paper, like "fi", share its place.
         for (number, &letter) in letters.iter().enumerate() {
+            let part = |part: f64| area.x0 + area.width() * (number as f64 + part) / letters.len() as f64;
+            if let Some(joined) = joined(letter) {
+                let count = joined.len() as f64;
+                for (at, letter) in joined.chars().enumerate() {
+                    self.push(letter, Spot::of(Rect { x0: part(at as f64 / count), x1: part((at + 1) as f64 / count), ..area }));
+                }
+                continue;
+            }
             let letter = match letter {
                 // What says where a word may be cut is not seen.
                 '\u{AD}' => continue,
@@ -192,8 +200,7 @@ impl Reader<'_> {
             if letter == ' ' && self.after_blank() {
                 continue;
             }
-            let part = |number: usize| area.x0 + area.width() * number as f64 / letters.len() as f64;
-            self.push(letter, Spot::of(Rect { x0: part(number), x1: part(number + 1), ..area }));
+            self.push(letter, Spot::of(Rect { x0: part(0.0), x1: part(1.0), ..area }));
         }
     }
 }
@@ -204,6 +211,10 @@ impl<'a> Device<'a> for Reader<'_> {
         let begun = props.transform * first.transform() * Point::ZERO;
         let (from, last, before) = (self.text.letters.len(), self.text.letters.last().copied(), self.before);
         for glyph in run.glyphs() {
+            // A single piece of text can have more letters than a page may.
+            if self.text.letters.len() >= MOST_LETTERS {
+                break;
+            }
             let (width, meaning) = match &**glyph {
                 Glyph::Outline(outline) => (outline.advance_width(), outline.as_unicode()),
                 Glyph::Type3(drawn) => (drawn.advance_width(), drawn.as_unicode()),
@@ -248,6 +259,20 @@ impl<'a> Device<'a> for Reader<'_> {
     fn pop_transparency_group(&mut self) {}
 }
 
+/// The letters of a sign that is several of them. Many fonts have one for "fi", and nobody
+/// looks for that, or wants it in what was copied.
+fn joined(letter: char) -> Option<&'static str> {
+    Some(match letter {
+        '\u{FB00}' => "ff",
+        '\u{FB01}' => "fi",
+        '\u{FB02}' => "fl",
+        '\u{FB03}' => "ffi",
+        '\u{FB04}' => "ffl",
+        '\u{FB05}' | '\u{FB06}' => "st",
+        _ => return None,
+    })
+}
+
 /// A letter as it is compared: capitals are the same as small letters.
 fn plain(letter: char) -> char {
     match letter {
@@ -269,14 +294,14 @@ impl Text {
         self.letters.is_empty()
     }
 
-    /// All places where a word or a few are. They may go on in the next line, also if the
-    /// last word of a line is divided. `needle` is what [`needle`] makes of what is looked
-    /// for.
-    pub fn find(&self, needle: &[char]) -> Vec<Range<usize>> {
+    /// The places where a word or a few are, `most` of them. They may go on in the next line,
+    /// also if the last word of a line is divided. `needle` is what [`needle`] makes of what
+    /// is looked for.
+    pub fn find(&self, needle: &[char], most: usize) -> Vec<Range<usize>> {
         let mut found = Vec::new();
         let Some(&first) = needle.first() else { return found };
         let mut at = 0;
-        while at < self.letters.len() {
+        while at < self.letters.len() && found.len() < most {
             if plain(self.letters[at]) == first
                 && let Some(end) = self.goes_on(at, needle)
             {
@@ -292,7 +317,7 @@ impl Text {
     /// Where the needle ends if it begins at a place.
     fn goes_on(&self, at: usize, needle: &[char]) -> Option<usize> {
         let mut at = at;
-        for &wanted in needle {
+        for (number, &wanted) in needle.iter().enumerate() {
             if wanted != '-' && self.letters[at..].starts_with(&['-', '\n']) {
                 at += 2;
             }
@@ -300,6 +325,11 @@ impl Text {
                 return None;
             }
             at += 1;
+            // A hyphen that belongs to the word can be the end of a line as well.
+            let goes_on = needle.get(number + 1).is_some_and(|next| *next != ' ');
+            if wanted == '-' && goes_on && self.letters.get(at) == Some(&'\n') {
+                at += 1;
+            }
         }
         Some(at)
     }
@@ -369,7 +399,9 @@ impl Text {
 pub fn needle(words: &str) -> Vec<char> {
     let mut needle: Vec<char> = Vec::new();
     for letter in words.trim().chars() {
-        if !(letter.is_whitespace() && needle.last() == Some(&' ')) {
+        if let Some(joined) = joined(letter) {
+            needle.extend(joined.chars());
+        } else if !(letter.is_whitespace() && needle.last() == Some(&' ')) {
             needle.push(if letter.is_whitespace() { ' ' } else { plain(letter) });
         }
     }

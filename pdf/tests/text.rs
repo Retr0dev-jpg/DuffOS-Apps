@@ -28,6 +28,11 @@ fn all(text: &Text) -> String {
     text.copy(0..usize::MAX)
 }
 
+/// What is found of some words, as it stands there.
+fn found(text: &Text, words: &str) -> Vec<String> {
+    text.find(&needle(words), usize::MAX).into_iter().map(|range| text.copy(range)).collect()
+}
+
 fn sample(name: &str) -> Vec<u8> {
     fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/samples").join(name)).expect("a sample")
 }
@@ -80,7 +85,7 @@ fn words_are_found_over_the_end_of_a_line() {
     let text = page_with(
         "BT /F 10 Tf 20 150 Td (One Word and a divi-) Tj 0 -12 Td (ded word, one) Tj 0 -12 Td (more) Tj ET",
     );
-    let find = |words: &str| text.find(&needle(words)).into_iter().map(|range| text.copy(range)).collect::<Vec<_>>();
+    let find = |words: &str| found(&text, words);
     assert_eq!(find("word"), ["Word", "word"]);
     assert_eq!(find("DIVIDED"), ["divi-\nded"]);
     assert_eq!(find("divi-"), ["divi-"]);
@@ -88,10 +93,38 @@ fn words_are_found_over_the_end_of_a_line() {
     assert_eq!(find("two"), Vec::<String>::new());
     assert_eq!(find(" "), Vec::<String>::new());
     // Each line of it has a place of its own.
-    let range = text.find(&needle("divided")).remove(0);
+    let range = text.find(&needle("divided"), 1).remove(0);
     let spots = text.spots(range);
     assert_eq!(spots.len(), 2);
     assert!(spots[1].top > spots[0].top && spots[1].left < spots[0].left, "{spots:?}");
+}
+
+#[test]
+fn a_hyphen_of_a_word_can_be_the_end_of_a_line() {
+    let text = page_with("BT /F 10 Tf 20 150 Td (a well-) Tj 0 -12 Td (known one, and well-known) Tj ET");
+    assert_eq!(found(&text, "well-known"), ["well-\nknown", "well-known"]);
+    assert_eq!(found(&text, "well- known"), ["well-\nknown"]);
+}
+
+#[test]
+fn a_sign_for_two_letters_is_two_letters() {
+    let mut paper = Paper::new(300.0, 200.0, FONT);
+    paper.object("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Differences [1 /fi /fl] >> >>");
+    let text = read(paper.finish("BT /F 10 Tf 20 150 Td (\\001le \\002ow) Tj ET"), 0);
+    assert_eq!(all(&text), "file flow");
+    assert_eq!(found(&text, "FILE"), ["file"]);
+    assert_eq!(found(&text, "\u{FB02}ow"), ["flow"]);
+    // They share the place of the sign: one half each.
+    let (first, second) = (text.spots(0..1)[0], text.spots(1..2)[0]);
+    assert!(first.left < first.right && first.right == second.left && second.left < second.right, "{first:?} {second:?}");
+}
+
+#[test]
+fn a_page_with_too_many_letters_has_some_of_them() {
+    // All in one piece, which nobody can stop in the middle.
+    let text = page_with(&format!("BT /F 10 Tf 0 Tz 20 150 Td ({}) Tj ET", "a".repeat(400_000)));
+    assert_eq!(text.count(), 1 << 18);
+    assert_eq!(text.find(&needle("a"), 100).len(), 100);
 }
 
 #[test]
@@ -125,7 +158,7 @@ fn real_documents_say_what_is_in_them() {
         let text = read(sample(name), 0);
         println!("--- {name}: {} characters\n{}", text.count(), all(&text));
         if !words.is_empty() {
-            assert!(!text.find(&needle(words)).is_empty(), "{name} has no {words:?}: {}", all(&text));
+            assert!(!found(&text, words).is_empty(), "{name} has no {words:?}: {}", all(&text));
         }
     }
 }
@@ -216,4 +249,41 @@ fn links_lead_to_pages_and_out() {
     assert_eq!((spot.left, spot.top, spot.right, spot.bottom), (10.0, 30.0, 60.0, 50.0));
     assert_eq!(places.links(1), []);
     assert_eq!(places.links(9), []);
+}
+
+#[test]
+fn what_is_missing_does_not_hide_what_is_behind_it() {
+    let mut paper = Paper::new(300.0, 200.0, "/Annots [99 0 R null 5 0 R 6 0 R]");
+    paper.object("<< /Kids [99 0 R 7 0 R] >>");
+    for (left, name) in [(10, "one"), (20, "two")] {
+        paper.object(&format!("<< /Type /Annot /Subtype /Link /Rect [{left} 10 {} 20] /Dest ({name}) >>", left + 5));
+    }
+    paper.object("<< /Names [(gone) 99 0 R (nothing) null (one) [3 0 R /FitH 150] (two) [3 0 R /FitH 50] (two) [3 0 R /Fit]] >>");
+    let file = String::from_utf8(paper.finish("")).expect("nothing but letters");
+    let more = "<< /Type /Catalog /Pages 2 0 R /Names << /Dests 4 0 R >> /Dests << /gone 99 0 R >> >>";
+    let pdf = Pdf::new(file.replace("<< /Type /Catalog /Pages 2 0 R >>", more).into_bytes()).expect("a document");
+    let ways: Vec<Way> = Places::new(&pdf).links(0).into_iter().map(|link| link.way).collect();
+    assert_eq!(ways, [50.0, 150.0].map(|top| Way::To(Target { page: 0, top: Some(top) })));
+}
+
+#[test]
+fn a_book_with_many_names_is_read_in_a_moment() {
+    // Each heading asks for a name, and all names were looked through each time.
+    const NAMES: usize = 20_000;
+    const HEADINGS: usize = 2_000;
+    let mut paper = Paper::new(300.0, 200.0, "");
+    let names: String = (0..NAMES).map(|name| format!("(equation.{name}) [3 0 R /FitH {}] ", name % 200)).collect();
+    paper.object(&format!("<< /Names [{names}] >>"));
+    paper.object("<< /Type /Outlines /First 6 0 R >>");
+    for heading in 0..HEADINGS {
+        paper.object(&format!("<< /Title (T) /Dest (equation.{}) /Next {} 0 R >>", NAMES - 1 - heading, heading + 7));
+    }
+    let file = String::from_utf8(paper.finish("")).expect("nothing but letters");
+    let more = "<< /Type /Catalog /Pages 2 0 R /Outlines 5 0 R /Names << /Dests 4 0 R >> >>";
+    let pdf = Pdf::new(file.replace("<< /Type /Catalog /Pages 2 0 R >>", more).into_bytes()).expect("a document");
+    let begun = Instant::now();
+    let outline = Places::new(&pdf).outline();
+    assert!(outline.len() >= HEADINGS && outline[..HEADINGS].iter().all(|heading| heading.target.is_some()));
+    println!("{NAMES} names, {HEADINGS} headings: {:?}", begun.elapsed());
+    assert!(begun.elapsed() < Duration::from_secs(5), "{:?}", begun.elapsed());
 }
