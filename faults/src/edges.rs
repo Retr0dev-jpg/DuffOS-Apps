@@ -5,12 +5,12 @@
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use duffos_sdk::abi::contract::CALLS;
-use duffos_sdk::abi::{FOREVER, ThreadSpec, call};
+use duffos_sdk::abi::{FOREVER, ThreadSpec, WindowSpec, call};
 use duffos_sdk::process::{self, Exit};
 use duffos_sdk::thread::{self, JoinHandle, MAX_THREADS};
 use duffos_sdk::{Error, env, mem, println, sys, time};
 
-use crate::{KERNEL_HIGH, KERNEL_LOW};
+use crate::{KERNEL_HIGH, KERNEL_LOW, windows};
 
 /// How long it goes on.
 const FOR_MS: u64 = 3000;
@@ -39,8 +39,10 @@ const APART: [u64; 8] = [
 ];
 /// Calls that mostly do not come back with numbers like these. They are made less often than
 /// the others, or soon there would be no thread left to make any.
-const RARELY: [u64; 7] = [
+const RARELY: [u64; 9] = [
     call::SLEEP,
+    call::WINDOW_EVENT,
+    call::WINDOW_EVENT_ANY,
     call::WAIT,
     call::OUTPUT_READ,
     call::REGISTRY_WATCH,
@@ -81,7 +83,10 @@ fn number(chance: &mut Chance, room: u64, child: u64) -> u64 {
         // Where the sign is, in numbers of 64 and of 32 bits, and where those are at their end.
         4 => (1u64 << [31, 32, 63][chance.below(3)]).wrapping_add(beside).wrapping_sub(8),
         // Sizes, and what is just no such size any more.
-        5 => [size_of::<ThreadSpec>() as u64, 512, 4096, 65536][chance.below(4)] + beside % 2,
+        5 => {
+            let records = [size_of::<ThreadSpec>() as u64, size_of::<WindowSpec>() as u64];
+            [records[0], records[1], 512, 4096, 65536][chance.below(5)] + beside % 2
+        }
         // The memory: somewhere in it, and so close to its end that not everything fits.
         6 | 7 => room + (chance.below(ROOM / 16) * 16) as u64,
         8 => room + ROOM as u64 - beside,
@@ -103,8 +108,9 @@ fn room() -> Result<u64, Error> {
 }
 
 /// Makes calls until the program ends, or until one of them does not come back. `apart` is the
-/// memory for those of [`APART`], `room` that for all others.
-fn calls(mut chance: Chance, apart: u64, room: u64, child: u64) {
+/// memory for those of [`APART`], `room` that for all others. `window` is the number of a window
+/// of this program.
+fn calls(mut chance: Chance, apart: u64, room: u64, child: u64, window: u64) {
     loop {
         let call = CALLS[chance.below(CALLS.len())].number;
         if NOT_THESE.contains(&call) || RARELY.contains(&call) && chance.below(16) != 0 {
@@ -115,6 +121,13 @@ fn calls(mut chance: Chance, apart: u64, room: u64, child: u64) {
         // A call with fewer arguments mostly wants the rest to be zero.
         let used = chance.below(7);
         let arguments = core::array::from_fn(|index| if index < used { arguments[index] } else { 0 });
+        // The upper half of the register can say which window a call is about.
+        let upper = match chance.below(8) {
+            0 => window,
+            1 => number(&mut chance, memory, child),
+            _ => 0,
+        };
+        let call = call | upper << 32;
         // SAFETY: a call can write into the room, which nobody relies on; into memory that another
         // of these calls has just asked for; or nowhere. The stacks of the threads and the memory
         // of the heap are at none of the numbers but by a chance of one in millions, and the worst
@@ -187,13 +200,14 @@ pub fn hands_over_edges() -> i32 {
     let seed = seed.into_inner() | 1;
     println!("faults: numbers from the edges for every call, beginning with {seed:#x}.");
     let child_number = u64::from(child.id());
+    let window = windows::open_some();
     let start = time::uptime_ms();
     let mut started = 0u64;
     while time::uptime_ms() - start < FOR_MS {
         // Sooner or later each of them waits for something that never comes. Others take over, as
         // long as there is room for them; whoever ends is waited for by the others, if at all.
         let chance = Chance(seed.wrapping_add(started.wrapping_mul(0x9E37_79B9_7F4A_7C15)) | 1);
-        if let Ok(handle) = thread::spawn("edges", move || calls(chance, apart, room, child_number)) {
+        if let Ok(handle) = thread::spawn("edges", move || calls(chance, apart, room, child_number, window)) {
             started += 1;
             core::mem::forget::<JoinHandle<()>>(handle);
         }

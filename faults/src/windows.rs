@@ -1,0 +1,360 @@
+//! What a program can ask of windows that there cannot be, or that are not its own. This program
+//! has none from its start: the first one that it opens becomes its main window.
+
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+
+use duffos_sdk::abi::{Error, FOREVER, WindowSpec, call, event, window as limits};
+use duffos_sdk::{env, println, process, sys, thread, time};
+
+use crate::{KERNEL_HIGH, refused};
+
+/// An address of the kernel, as a call takes one.
+const KERNEL: u64 = KERNEL_HIGH as u64;
+/// The bytes of an event.
+const EVENT_BYTES: usize = 24;
+/// What a small window of these tests is like.
+const SMALL: WindowSpec =
+    WindowSpec { title: 0, title_len: 0, flags: 0, width: 200, height: 100, min_width: 0, min_height: 0 };
+
+/// The number for a call about the window `window`.
+const fn about(call: u64, window: u32) -> u64 {
+    call | (window as u64) << 32
+}
+
+/// Opens a window. Returns its number.
+fn open(spec: &WindowSpec) -> Result<u32, Error> {
+    let arguments = [core::ptr::from_ref(spec) as u64, size_of::<WindowSpec>() as u64, 0, 0, 0, 0];
+    // SAFETY: the kernel only reads the record, and the title it names.
+    unsafe { sys::ask(call::WINDOW_OPEN, arguments) }.map(|number| number as u32)
+}
+
+fn close(window: u32) -> Result<u64, Error> {
+    sys::ask_plain(about(call::WINDOW_CLOSE, window), [0; 6])
+}
+
+/// Opens a few windows for a program that is about to hand numbers to every call. Returns the
+/// number of the last one.
+pub fn open_some() -> u64 {
+    (0..3).fold(0, |last, _| open(&SMALL).unwrap_or(last)).into()
+}
+
+/// Opens as many windows as it gets, says how many those were, and stays until it is ended.
+pub fn opens_as_many_as_it_gets() -> i32 {
+    let mut windows = 0;
+    let refusal = loop {
+        match open(&SMALL) {
+            Ok(_) => windows += 1,
+            Err(error) => break error,
+        }
+    };
+    println!("{windows} windows, then: {}", refusal.message());
+    while time::sleep_ms(1000).is_ok() {}
+    0
+}
+
+/// Ends while its windows are open, and while its threads wait for what happens to them and draw
+/// into them.
+pub fn ends_with_windows() -> i32 {
+    static WAITING: AtomicU32 = AtomicU32::new(0);
+    let window = open_some() as u32;
+    let waits = |call: u64| {
+        let mut record = [0u8; EVENT_BYTES];
+        let (at, _) = sys::span_mut(&mut record);
+        WAITING.fetch_add(1, Ordering::Relaxed);
+        // SAFETY: the kernel writes one event to the address, which is that of the record.
+        while unsafe { sys::ask(call, [at, FOREVER, 0, 0, 0, 0]) }.is_ok() {}
+    };
+    let draws = move || {
+        let picture = [0u32; 64 * 4];
+        WAITING.fetch_add(1, Ordering::Relaxed);
+        // SAFETY: the kernel only reads the picture.
+        while unsafe { sys::ask(about(call::WINDOW_DRAW, window), [picture.as_ptr() as u64, 64, 0, 0, 64, 4]) }.is_ok() {}
+    };
+    let threads = [
+        thread::spawn("waits for any", move || waits(call::WINDOW_EVENT_ANY)),
+        thread::spawn("waits for one", move || waits(about(call::WINDOW_EVENT, window))),
+        thread::spawn("draws", draws),
+    ];
+    if window == 0 || threads.iter().any(Result::is_err) {
+        println!("faults: THERE IS NO WINDOW OR NO THREAD FOR ME.");
+        return 3;
+    }
+    while WAITING.load(Ordering::Relaxed) < 3 {
+        time::yield_now();
+    }
+    0
+}
+
+/// Every call about a window, with arguments that would be right.
+fn is_no_window(what: &str, window: u32) -> bool {
+    let mut event = [0u8; EVENT_BYTES];
+    let (at, _) = sys::span_mut(&mut event);
+    let calls = [
+        ("asking about", call::WINDOW_INFO, [at, 0, 0, 0, 0, 0]),
+        ("naming", call::WINDOW_SET_TITLE, [at, 0, 0, 0, 0, 0]),
+        ("changing", call::WINDOW_SET, [limits::UNSAVED, 0, 0, 0, 0, 0]),
+        ("waiting for an event of", call::WINDOW_EVENT, [at, 0, 0, 0, 0, 0]),
+        ("drawing into", call::WINDOW_DRAW, [at, 1, 0, 0, 1, 1]),
+        ("drawing a part of", call::WINDOW_DRAW_PART, [at, 0, 0, 1, 1, 0]),
+        ("a menu for", call::WINDOW_MENU, [0, 0, at, 0, 0, 0]),
+        ("looking for Ctrl+C in", call::WINDOW_INTERRUPT, [0; 6]),
+        ("carrying something from", call::DRAG_BEGIN, [2, at, 8, 0, at, 0]),
+        ("reading what is carried over", call::DRAG_READ, [at, 8, 0, 0, 0, 0]),
+        ("posting to", call::WINDOW_POST, [1, 0, 0, 0, 0, 0]),
+        ("closing", call::WINDOW_CLOSE, [0; 6]),
+    ];
+    let mut all = true;
+    for (does, call, arguments) in calls {
+        all &= refused(&format!("{does} {what}"), about(call, window), arguments, Error::NoWindow);
+    }
+    all
+}
+
+/// Windows that cannot be.
+fn wrong_windows() -> bool {
+    let no_text = [0xFFu8; 4];
+    let wrong = [
+        ("a window of no size", WindowSpec { width: 0, height: 0, ..SMALL }, Error::BadArgument),
+        ("a window with one side", WindowSpec { height: 0, ..SMALL }, Error::BadArgument),
+        ("a window as wide as no screen", WindowSpec { width: 1 << 20, ..SMALL }, Error::BadArgument),
+        ("a window that must be higher than any screen", WindowSpec { min_width: 1, min_height: u32::MAX, ..SMALL }, Error::BadArgument),
+        ("a window with a flag that does not exist", WindowSpec { flags: 1 << 31, ..SMALL }, Error::BadArgument),
+        ("a tool of a window that is not there", WindowSpec { flags: limits::OPEN_TOOL, ..SMALL }, Error::BadArgument),
+        ("a window with a title in the kernel", WindowSpec { title: KERNEL, title_len: 8, ..SMALL }, Error::BadAddress),
+        (
+            "a window with a title that is no text",
+            WindowSpec { title: no_text.as_ptr() as u64, title_len: 4, ..SMALL },
+            Error::BadText,
+        ),
+        ("a window with a title of a gigabyte", WindowSpec { title: KERNEL, title_len: 1 << 30, ..SMALL }, Error::BadArgument),
+    ];
+    let spec_len = size_of::<WindowSpec>() as u64;
+    let mut all = true;
+    for (what, spec, expected) in &wrong {
+        all &= refused(what, call::WINDOW_OPEN, [core::ptr::from_ref(spec) as u64, spec_len, 0, 0, 0, 0], *expected);
+    }
+    let good = core::ptr::from_ref(&SMALL) as u64;
+    all &= refused("a window as the kernel says", call::WINDOW_OPEN, [KERNEL, spec_len, 0, 0, 0, 0], Error::BadAddress);
+    all &= refused("a window with half a record", call::WINDOW_OPEN, [good, spec_len / 2, 0, 0, 0, 0], Error::BadArgument);
+    all &= refused("a window with more than there is", call::WINDOW_OPEN, [good, spec_len, 1, 0, 0, 0], Error::BadArgument);
+    all
+}
+
+/// Takes the events that wait in a window, and returns the values among them that were posted.
+fn posted(window: u32) -> Vec<u64> {
+    let mut values = Vec::new();
+    loop {
+        let mut record = [0u32; EVENT_BYTES / 4];
+        // SAFETY: the kernel writes one event to the address, which is that of the record.
+        let answer = unsafe { sys::ask(about(call::WINDOW_EVENT, window), [record.as_mut_ptr() as u64, 0, 0, 0, 0, 0]) };
+        if answer.is_err() {
+            return values;
+        }
+        if record[0] == event::POSTED {
+            values.push(u64::from(record[5]) << 32 | u64::from(record[1]));
+        }
+    }
+}
+
+/// Posts more values to a window than can wait there. None is to get lost, and none to change.
+fn posts_too_much(window: u32) -> bool {
+    let value = |index: usize| u64::MAX - (index as u64 * 0x1_0001_0001);
+    let mut taken = 0;
+    let refusal = loop {
+        match sys::ask_plain(about(call::WINDOW_POST, window), [value(taken), 0, 0, 0, 0, 0]) {
+            Ok(_) => taken += 1,
+            Err(error) => break error,
+        }
+        if taken > 1000 {
+            println!("faults: THE SYSTEM KEEPS WHATEVER I POST.");
+            return false;
+        }
+    };
+    let came = posted(window);
+    let all_came = came.iter().copied().eq((0..taken).map(value));
+    println!(
+        "faults: {taken} values posted, then: refused ({}); {}.",
+        refusal.message(),
+        if all_came { "all of them came, each as it was" } else { "THEY DID NOT COME AS THEY WERE" }
+    );
+    refusal == Error::Busy && taken == limits::MAX_POSTED && all_came
+}
+
+/// How long threads open and close windows at the same time.
+const FOR_MS: u64 = 2000;
+
+/// Threads that open windows, draw into them, post to them and close them, all at the same time,
+/// while others use windows whose numbers may have gone. Returns whether nothing went wrong.
+fn all_at_once(main: u32) -> bool {
+    static ENDS: AtomicBool = AtomicBool::new(false);
+    /// The number of a window that was there a moment ago.
+    static LAST: AtomicU32 = AtomicU32::new(0);
+    static OPENED: AtomicU32 = AtomicU32::new(0);
+    static EVENTS: AtomicU32 = AtomicU32::new(0);
+    static WRONG: AtomicU64 = AtomicU64::new(0);
+    let opens = || {
+        let picture = [0u32; 64 * 4];
+        while !ENDS.load(Ordering::Relaxed) {
+            match open(&SMALL) {
+                Ok(window) => {
+                    OPENED.fetch_add(1, Ordering::Relaxed);
+                    LAST.store(window, Ordering::Relaxed);
+                    let draws = [picture.as_ptr() as u64, 64, 0, 0, 64, 4];
+                    // SAFETY: the kernel only reads the picture.
+                    let drawn = unsafe { sys::ask(about(call::WINDOW_DRAW, window), draws) };
+                    if drawn.is_err() || close(window).is_err() {
+                        WRONG.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+                // The others have as many as there can be. Or the pictures of those that were just
+                // closed are still there.
+                Err(Error::TooManyWindows | Error::NoMemory) => time::yield_now(),
+                Err(_) => {
+                    WRONG.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        }
+    };
+    let uses = || {
+        while !ENDS.load(Ordering::Relaxed) {
+            let window = LAST.load(Ordering::Relaxed);
+            for (call, arguments) in [
+                (call::WINDOW_POST, [7, 0, 0, 0, 0, 0]),
+                (call::WINDOW_SET, [limits::UNSAVED, 1, 0, 0, 0, 0]),
+                (call::WINDOW_INTERRUPT, [0; 6]),
+            ] {
+                match sys::ask_plain(about(call, window), arguments) {
+                    Ok(_) | Err(Error::NoWindow | Error::Busy) => {}
+                    Err(_) => {
+                        WRONG.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+            }
+        }
+    };
+    let waits = || {
+        while !ENDS.load(Ordering::Relaxed) {
+            let mut record = [0u8; EVENT_BYTES];
+            let (at, _) = sys::span_mut(&mut record);
+            // SAFETY: the kernel writes one event to the address, which is that of the record.
+            match unsafe { sys::ask(call::WINDOW_EVENT_ANY, [at, 50, 0, 0, 0, 0]) } {
+                Ok(_) => {
+                    EVENTS.fetch_add(1, Ordering::Relaxed);
+                }
+                Err(Error::TimedOut) => {}
+                Err(_) => {
+                    WRONG.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        }
+    };
+    let threads: Vec<_> = [
+        thread::spawn("opens", opens),
+        thread::spawn("opens", opens),
+        thread::spawn("opens", opens),
+        thread::spawn("uses", uses),
+        thread::spawn("waits", waits),
+        thread::spawn("waits", waits),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let started = threads.len();
+    let _ = time::sleep_ms(FOR_MS);
+    ENDS.store(true, Ordering::Relaxed);
+    threads.into_iter().for_each(|thread| thread.join());
+    let wrong = WRONG.load(Ordering::Relaxed);
+    println!(
+        "faults: {started} threads opened and closed {} windows and took {} events; {wrong} calls had another answer.",
+        OPENED.load(Ordering::Relaxed),
+        EVENTS.load(Ordering::Relaxed)
+    );
+    // The main window is still there and works.
+    let works = sys::ask_plain(about(call::WINDOW_POST, main), [1, 0, 0, 0, 0, 0]).is_ok() && posted(main) == [1];
+    started == 6 && wrong == 0 && works && OPENED.load(Ordering::Relaxed) > 20 && EVENTS.load(Ordering::Relaxed) > 0
+}
+
+/// Several programs that open as many windows as they get. Returns what they said.
+fn from_several_programs() -> Vec<String> {
+    let children: Vec<_> = (0..4).filter_map(|_| process::spawn(env::path(), &["many-windows"], true).ok()).collect();
+    let mut said = Vec::new();
+    for child in &children {
+        let mut words = [0; 128];
+        // The first line is what every mode begins with.
+        let mut text = String::new();
+        while text.lines().count() < 2 {
+            match child.read_output(&mut words, 10_000) {
+                Ok(Some(length)) if length > 0 => text.push_str(core::str::from_utf8(&words[..length]).unwrap_or("?")),
+                _ => break,
+            }
+        }
+        said.extend(text.lines().nth(1).map(String::from));
+    }
+    for child in children {
+        let _ = child.kill();
+        let _ = child.wait_timeout(5000);
+    }
+    said
+}
+
+/// Asks for windows in ways that cannot be, and uses windows that are not there.
+pub fn asks_for_the_impossible() -> i32 {
+    let mut all = is_no_window("a window, and I have none", 0);
+    let mut record = [0u8; EVENT_BYTES];
+    let (at, _) = sys::span_mut(&mut record);
+    all &= refused("waiting for an event of any window", call::WINDOW_EVENT_ANY, [at, 0, 0, 0, 0, 0], Error::NoWindow);
+    all &= wrong_windows();
+
+    let main = match open(&SMALL) {
+        Ok(number) => number,
+        Err(error) => {
+            println!("faults: A WINDOW THAT CAN BE WAS REFUSED ({}).", error.message());
+            return 3;
+        }
+    };
+    // Whose number that is does not matter, only that it is not one of mine. The Desktop and the
+    // prompt that has started me came first.
+    all &= is_no_window("the window of somebody else", main - 1);
+    all &= refused("closing my main window", about(call::WINDOW_CLOSE, main), [0; 6], Error::BadArgument);
+    all &= refused("closing it by zero", call::WINDOW_CLOSE, [0; 6], Error::BadArgument);
+    all &= refused("a window for a call that is about none", about(call::CLIPBOARD_KIND, main), [0; 6], Error::BadCall);
+    all &= refused("a window for opening another one", about(call::WINDOW_OPEN, main), [0; 6], Error::BadCall);
+    all &= refused(
+        "an event of any window, written into the kernel",
+        call::WINDOW_EVENT_ANY,
+        [KERNEL, FOREVER, 0, 0, 0, 0],
+        Error::BadAddress,
+    );
+
+    // As many as there can be.
+    let mut windows: Vec<u32> = Vec::new();
+    let refusal = loop {
+        match open(&SMALL) {
+            Ok(number) => windows.push(number),
+            Err(error) => break error,
+        }
+    };
+    println!("faults: {} more windows, then: refused ({}).", windows.len(), refusal.message());
+    all &= refusal == Error::TooManyWindows && windows.len() + 1 == limits::MAX_WINDOWS;
+    all &= windows.iter().all(|window| sys::ask_plain(about(call::WINDOW_POST, *window), [0; 6]).is_ok());
+    let closed = windows.pop().unwrap_or(0);
+    all &= close(closed).is_ok() && is_no_window("a window that I have closed", closed);
+    all &= posts_too_much(windows[0]) && posts_too_much(main);
+    all &= windows.into_iter().all(|window| close(window).is_ok());
+    all &= all_at_once(main);
+
+    let said = from_several_programs();
+    println!("faults: four programs opened as many as they got: {}.", said.join("; "));
+    let count = |said: &String| said.split(' ').next().and_then(|count| count.parse::<usize>().ok()).unwrap_or(0);
+    // Each has a main window, and those do not count among the 24 that all of them share.
+    all &= said.len() == 4 && said.iter().map(count).sum::<usize>() == 24 + 4;
+
+    println!(
+        "faults: {}",
+        if all { "every one was refused, and I am still here." } else { "NOT EVERYTHING WENT AS EXPECTED." }
+    );
+    if all { 0 } else { 3 }
+}
