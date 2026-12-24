@@ -538,9 +538,7 @@ impl Calculator {
                 Key::Character('v') => self.paste(),
                 // With nothing chosen, the result is meant.
                 Key::Character('c') | Key::Insert if self.field.selected().is_empty() => self.copy_result(),
-                _ => {
-                    self.field.key(&key);
-                }
+                _ => self.edit(&key),
             }
             return;
         }
@@ -563,10 +561,15 @@ impl Calculator {
                 Some(ch) if !ch.is_control() => self.press(Press::Typed(ch)),
                 _ => {}
             },
-            _ => {
-                self.field.key(&key);
-            }
+            _ => self.edit(&key),
         }
+    }
+
+    /// Gives a key to the field: those that move in the line, and those that take
+    /// something away from it.
+    fn edit(&mut self, key: &KeyEvent) {
+        self.field.key(key);
+        self.pad.changed(&self.field.text());
     }
 
     fn mouse_down(&mut self, x: i32, y: i32, clicks: u8, shift: bool) {
