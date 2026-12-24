@@ -18,8 +18,9 @@ const FOR_MS: u64 = 3000;
 /// none any more.
 const ROOM: usize = 4 * mem::PAGE_BYTES;
 /// What stands in it at the beginning, again and again: something that can be a path, and that
-/// nobody misses.
-const TEXT: &[u8; 16] = b"/tmp/faults/any\0";
+/// nobody misses. That holds for each beginning of it as well, since a call can be told any
+/// length: one that begins with "/tmp" would sooner or later rename that folder.
+const TEXT: &[u8; 16] = b"/faults/any/one\0";
 /// Calls that are left out: the end of this program; the start of another one, which ends up in
 /// the log each time it fails; and two that would mix what is in the memory into what this
 /// program says.
