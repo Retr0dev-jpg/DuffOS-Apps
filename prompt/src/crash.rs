@@ -8,6 +8,8 @@
 //! * `crash memory`: the kernel takes a megabyte of memory, and then all
 //!   that is left; with more words behind it, it looks at the memory of the kernel
 //!   (`memory.rs`),
+//! * `crash free`: nothing at all: how many page frames are free, and how much of its heap
+//!   the kernel uses, for a test that does something else between two of these,
 //! * `crash lock`, `crash mutex`: the kernel takes a lock that it holds, of
 //!   the one kind and of the other,
 //! * `crash lock order`: the kernel takes two locks in one order and then in
@@ -373,6 +375,12 @@ pub fn command(line: &str, session: &mut Session) -> bool {
                 Err(error) => refused(session, line, error),
             }
         }
+        "crash free" => match free_memory() {
+            Ok((frames, heap)) => {
+                session.print(&format!("Free frames: {frames}. The kernel's heap: {} KiB.\n", heap.div_ceil(1024)));
+            }
+            Err(error) => refused(session, line, error),
+        },
         "crash stall" => stall(),
         "crash program" => {
             // What a mistake in a program looks like to the system. It
