@@ -78,6 +78,9 @@ pub struct Seen {
     pub is_heard: bool,
     /// A folder that was opened, and nothing in it can be played.
     pub nothing_in: Option<String>,
+    /// The file that is being opened just now, be it because the user wants it or ahead of
+    /// time.
+    pub opening: Option<String>,
     /// The covers of the last songs that have one.
     pub covers: Vec<Arc<Cover>>,
     /// How many orders were followed.
@@ -110,13 +113,14 @@ impl Sound {
             shown: Shown::default(),
             is_heard: true,
             nothing_in: None,
+            opening: None,
             covers: Vec::new(),
             orders: 0,
         };
         let (seen, calls) = (Arc::new(Mutex::new(nothing)), Arc::new(Calls::default()));
         // Without it there is no cover, and that is all.
         let covers = cover::start(window, seen.clone()).ok();
-        let disk = Disk { calls: calls.clone(), trouble: Arc::default(), covers };
+        let disk = Disk { calls: calls.clone(), trouble: Arc::default(), seen: seen.clone(), covers };
         let mut player = Player::new(Stream { output: None, level }, disk);
         player.set_repeat(repeat);
         let work = Work { player, seen: seen.clone(), calls: calls.clone(), window, folder: None };
@@ -345,6 +349,8 @@ struct Disk {
     calls: Arc<Calls>,
     /// Why the last file could not be read any further.
     trouble: Arc<Mutex<Option<FsError>>>,
+    /// Where the window looks for what is being opened.
+    seen: Arc<Mutex<Seen>>,
     /// Whoever unwraps the covers.
     covers: Option<Sender<Wrapped>>,
 }
@@ -359,9 +365,11 @@ impl Files for Disk {
         }
         *self.trouble.lock() = None;
         let file = File { path: path.into(), size: found.size, calls: self.calls.clone(), trouble: self.trouble.clone() };
+        self.seen.lock().opening = Some(path.into());
         self.calls.is_opening.store(true, Ordering::Release);
         let result = duffos_player::open(Box::new(file));
         self.calls.is_opening.store(false, Ordering::Release);
+        self.seen.lock().opening = None;
         match result {
             Ok(mut source) => {
                 if let Some(covers) = &self.covers

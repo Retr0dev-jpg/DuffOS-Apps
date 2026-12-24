@@ -211,9 +211,15 @@ impl Front {
             || old.is_heard != self.seen.is_heard
             || old.covers.len() != self.seen.covers.len()
             || old.covers.iter().zip(&self.seen.covers).any(|(old, new)| old.path != new.path)
-            || old.list != self.seen.list;
+            || old.list != self.seen.list
+            || (self.says_opening && old.opening != self.seen.opening);
         let is_slow = self.is_opening();
-        self.stale |= core::mem::replace(&mut self.says_opening, is_slow) != is_slow;
+        if core::mem::replace(&mut self.says_opening, is_slow) != is_slow {
+            self.stale = true;
+            if is_slow {
+                test_line!("player", "the opening takes long, and the window says so");
+            }
+        }
         // The mark goes with the song. If the user has put it on another file, it stays there
         // for as long as that is in the list.
         let marked = old.list.path(self.chosen);
@@ -244,9 +250,9 @@ impl Front {
         self.sought.map_or(self.seen.shown.ms, |(_, ms)| ms)
     }
 
-    /// How long the song is, if that is known.
+    /// How long the song is, if that is known. Of one that is being opened it is not.
     fn length_ms(&self) -> Option<u64> {
-        self.seen.shown.info.as_ref().and_then(length)
+        self.seen.shown.info.as_ref().filter(|_| !self.says_opening).and_then(length)
     }
 
     // --- What the user does ----------------------------------------------------------

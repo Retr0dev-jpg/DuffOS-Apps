@@ -31,8 +31,11 @@ const COVER: i32 = SIDE as i32;
 const HEAD: i32 = COVER + 2 * EDGE;
 /// Height of the strip with the place in the song.
 const STRIP: i32 = 34;
-/// Room for a time of an hour and more in it.
+/// Room for a time of an hour and more in it, and for one of a thousand hours. Longer than
+/// that is only what a file says that lies.
 const TIME: i32 = 7 * CELL;
+const MOST_TIME: i32 = 10 * CELL;
+const GAP: i32 = 6;
 /// Height of a row of the list.
 const ROW: i32 = theme::ROW_HEIGHT;
 /// Height of the bar at the bottom, and side of a button in it.
@@ -52,8 +55,9 @@ pub(super) struct Layout {
     /// Where the words about the song are.
     words: Rect,
     pub(super) strip: Rect,
-    /// The slider in the strip.
+    /// The slider in the strip, and room for a time on each side of it.
     place: Rect,
+    time: i32,
     list: Rect,
     /// How many rows the list shows.
     pub(super) rows: usize,
@@ -72,7 +76,9 @@ impl Front {
         let left = EDGE + COVER + EDGE;
         let words = Rect::new(left, EDGE, open.x - EDGE - left, COVER);
         let strip = Rect::new(0, HEAD, width, STRIP);
-        let place = Rect::new(EDGE + TIME, strip.y + 4, width - 2 * (EDGE + TIME), Slider::HEIGHT);
+        let time = self.length_ms().map_or(0, |length| font::text_width(&clock(length))).clamp(TIME, MOST_TIME);
+        let ends = EDGE + time + GAP;
+        let place = Rect::new(ends, strip.y + 4, width - 2 * ends, Slider::HEIGHT);
         let bar = Rect::new(0, height - BAR, width, BAR);
         let lines = self.status_lines(width).len().max(1) as i32;
         let status = Rect::new(0, bar.y - lines * LINE - 8, width, lines * LINE + 8);
@@ -89,6 +95,7 @@ impl Front {
             words,
             strip,
             place,
+            time,
             list,
             rows: (list.h / ROW).max(1) as usize,
             status,
@@ -211,7 +218,9 @@ impl Front {
 
     /// The cover, what the song is called and whose it is.
     fn paint_head(&self, painter: &mut Painter<'_, '_>, layout: &Layout) {
-        let song = self.seen.shown.path.as_deref();
+        let shown = &self.seen.shown;
+        // While the user waits for a file, this is about that one.
+        let song = if self.says_opening { &self.seen.opening } else { &shown.path }.as_deref();
         let cover = self.seen.covers.iter().find(|cover| Some(cover.path.as_str()) == song);
         match cover {
             Some(cover) => {
@@ -228,13 +237,17 @@ impl Front {
         widgets::icon_button(painter, layout.open, Icon::Folder, self.touch(Target::Button(OPEN)));
 
         let mut lines: Vec<(&str, Weight)> = Vec::new();
-        let tags = self.seen.shown.info.as_ref().map(|info| &info.tags);
+        let tags = shown.info.as_ref().filter(|_| !self.says_opening).map(|info| &info.tags);
         let name = song.map(|song| path::file_name(song).unwrap_or(song));
         let title = tags.and_then(|tags| tags.title.as_deref()).or(name);
-        lines.push((title.unwrap_or_else(|| tr("Nothing is playing")), Weight::Bold));
         if self.says_opening {
+            // Before that it is looked for, and its folder is read.
+            lines.extend(title.map(|title| (title, Weight::Bold)));
             lines.push((tr("Opening the file..."), Weight::Regular));
-        } else if let Some(tags) = tags {
+        } else {
+            lines.push((title.unwrap_or_else(|| tr("Nothing is playing")), Weight::Bold));
+        }
+        if let Some(tags) = tags {
             lines.extend([&tags.artist, &tags.album].into_iter().flatten().map(|line| (line.as_str(), Weight::Regular)));
         }
         let mut y = layout.words.y + (layout.words.h - lines.len() as i32 * LINE) / 2;
@@ -250,16 +263,17 @@ impl Front {
         painter.fill(layout.strip, theme::CHROME);
         painter.fill(Rect::new(0, layout.strip.bottom() - 1, layout.strip.w, 1), theme::DIVIDER);
         self.place.paint(painter, self.touch(Target::Place));
-        if self.seen.shown.info.is_none() {
+        if self.says_opening || self.seen.shown.info.is_none() {
             return;
         }
         // While the knob is held, where letting go of it leads.
         let place = if self.place.is_held() { self.place.value() } else { self.place_ms() };
         let y = text_y(layout.place);
-        painter.text(EDGE, y, &clock(place), theme::TEXT_MUTED);
+        painter.text_fitted(EDGE, y, &clock(place), layout.time, theme::TEXT_MUTED, Weight::Regular);
         if let Some(length) = self.length_ms() {
             let length = clock(length);
-            painter.text(layout.strip.w - EDGE - font::text_width(&length), y, &length, theme::TEXT_MUTED);
+            let x = layout.strip.w - EDGE - font::text_width(&length).min(layout.time);
+            painter.text_fitted(x, y, &length, layout.time, theme::TEXT_MUTED, Weight::Regular);
         }
     }
 
