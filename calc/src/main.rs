@@ -177,6 +177,8 @@ struct Calculator {
     /// The term a menu was opened on.
     asked: usize,
     focused: bool,
+    /// Where the pointer is in the window, and what is below it.
+    pointer: Option<(i32, i32)>,
     hover: Part,
     pressed: Part,
     /// The window shows something else than what is here.
@@ -208,6 +210,7 @@ impl Calculator {
             top: 0,
             asked: 0,
             focused: true,
+            pointer: None,
             hover: Part::Nothing,
             pressed: Part::Nothing,
             stale: true,
@@ -328,6 +331,8 @@ impl Calculator {
         self.top = self.top.min(count.saturating_sub(visible));
         let bar = Rect::new(terms.right() - theme::SCROLLBAR, terms.y, theme::SCROLLBAR, terms.h);
         self.scroll.set(bar, count, visible, self.top);
+        // Other keys can have come to where the pointer rests.
+        self.point_at(self.pointer);
     }
 
     // --- Doing things -------------------------------------------------------------------
@@ -585,10 +590,12 @@ impl Calculator {
             self.stale = true;
             return;
         }
-        self.point_at(self.part_at(x, y));
+        self.point_at(Some((x, y)));
     }
 
-    fn point_at(&mut self, part: Part) {
+    fn point_at(&mut self, pointer: Option<(i32, i32)>) {
+        self.pointer = pointer;
+        let part = pointer.map_or(Part::Nothing, |(x, y)| self.part_at(x, y));
         if part != self.hover {
             self.window.set_cursor(if part == Part::Term { Cursor::Text } else { Cursor::Arrow });
             self.hover = part;
@@ -624,7 +631,7 @@ impl Calculator {
             Part::Nothing | Part::Term | Part::Result | Part::Scroll => {}
         }
         // Another calculator has other keys at the same place.
-        self.point_at(self.part_at(x, y));
+        self.point_at(Some((x, y)));
     }
 
     /// The right button of the mouse.
@@ -657,7 +664,7 @@ impl Calculator {
             WindowEvent::MouseDown { x, y, button: MouseButton::Right, .. } => self.menu_at(x, y),
             WindowEvent::MouseMove { x, y } => self.mouse_move(x, y),
             WindowEvent::MouseUp { x, y, button: MouseButton::Left } => self.mouse_up(x, y),
-            WindowEvent::MouseLeave => self.point_at(Part::Nothing),
+            WindowEvent::MouseLeave => self.point_at(None),
             WindowEvent::Wheel { x, y, delta } => {
                 if self.shows_list() && self.list_rect().contains(x, y) {
                     let last = self.pad.terms().count().saturating_sub(self.visible_terms());
@@ -689,8 +696,8 @@ impl Calculator {
         if !self.stale {
             return;
         }
-        self.stale = false;
         self.arrange();
+        self.stale = false;
         self.window.draw(|canvas| {
             self.paint(canvas);
             canvas.bounds()
