@@ -63,7 +63,6 @@
 "Ctrl+V beside Paste, in every program." = "Ctrl+V accanto a Incolla, ovunque."
 "Layouts" = "Disposizioni"
 "System+Space: the second one" = "Sistema+Spazio: la seconda"
-"Add..." = "Aggiungi..."
 "Add" = "Aggiungi"
 "Remove" = "Rimuovi"
 "Up" = "Su"

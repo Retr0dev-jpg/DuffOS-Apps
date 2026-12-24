@@ -11,7 +11,7 @@ resolver = "3"
 members = [
     "hello", "faults", "threads", "peek", "notepad", "prompt", "explorer", "settings", "taskmgr", "installer",
     "desktop", "message", "regedit", "files", "clock", "clock-seconds", "knock", "curves", "curl", "pdf",
-    "calc", "xtask"]
+    "calc", "archive", "xtask"]
 # A program is built for DuffOS only, so a plain `cargo build` or
 # `cargo test` leaves the programs alone and covers what runs here: the tool,
 # and the part of the PDF Viewer that draws the pages.
@@ -41,6 +41,8 @@ duffos-desk = { path = "../DuffOS/crates/desk" }
 files = { path = "files" }
 # Decimal numbers, terms, and what the keys of a calculator do.
 duffos-calc = { path = "../DuffOS/crates/calc" }
+# Archives: ZIP, tar and gzip, and what is done with one on a volume.
+duffos-archive = { path = "../DuffOS/crates/archive" }
 # Fetching from the web, and the command `curl`.
 duffos-fetch = { path = "../DuffOS/crates/fetch" }
 # What a package is: the tool of this folder makes packages with it, and

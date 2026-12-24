@@ -8,7 +8,6 @@
 
 "File|menu" = "File"
 "Edit" = "Modifica"
-"Open..." = "Apri..."
 "Save as..." = "Salva con nome..."
 "Find..." = "Trova..."
 "Find next" = "Trova successivo"

@@ -37,4 +37,8 @@ impl Files for Disk {
     fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError> {
         fs::rename(from, to)
     }
+
+    fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
+        fs::replace(from, to)
+    }
 }

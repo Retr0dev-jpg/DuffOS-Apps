@@ -1,0 +1,67 @@
+# Italian: the program Archive. What is wrong with an archive is said in the file
+# of the same name in the repository of the system, and the name of the program is
+# in common.txt.
+
+# --- What is in an archive --------------------------------------------------------
+
+"No archive" = "Nessun archivio"
+"Changed" = "Modificato"
+# The bytes a file has in the archive.
+"Packed" = "Compresso"
+"Open an archive to see what is in it, or make a new one." = "Apri un archivio per vedere cosa contiene, o creane uno nuovo."
+"This archive is made when something is added to it. Drop files here, or press Add." = "Questo archivio viene creato quando vi si aggiunge qualcosa. Trascina qui dei file, o premi Aggiungi."
+"This archive is empty." = "Questo archivio è vuoto."
+"{path} cannot be opened: {why}." = "{path} non si può aprire: {why}."
+"Opening {name}..." = "Apertura di {name}..."
+"Escape stops it." = "Esc la interrompe."
+"Links and devices that are not listed: {count}." = "Collegamenti e dispositivi non elencati: {count}."
+"Names that cannot be used, and are not extracted: {count}." = "Nomi che non si possono usare, e non vengono estratti: {count}."
+"Files: {files}, folders: {folders}, {size}; the archive has {packed}." = "File: {files}, cartelle: {folders}, {size}; l'archivio occupa {packed}."
+
+# --- Buttons and menus ------------------------------------------------------------
+
+"New..." = "Nuovo..."
+"Extract all..." = "Estrai tutto..."
+"Extract..." = "Estrai..."
+"Extract all" = "Estrai tutto"
+"Extract" = "Estrai"
+"Into which folder? It is made if it is not there." = "In quale cartella? Se non c'è, viene creata."
+
+# --- Opening a file out of an archive ---------------------------------------------
+
+"Extract it first" = "Prima va estratto"
+"{name} is not opened out of an archive. Extract it, and open it then." = "{name} non si apre da dentro un archivio. Estrailo, e poi aprilo."
+"A copy of {name} is open in {program}." = "Una copia di {name} è aperta in {program}."
+"{name} could not be started: {why}." = "{name} non si è potuto avviare: {why}."
+"No program is set for files like {name}. Extract it, and choose one in the File Explorer." = "Per i file come {name} non è impostato nessun programma. Estrailo, e scegline uno in Esplora file."
+
+# --- While it works, and what came of it ------------------------------------------
+
+"Compressing to {name}" = "Compressione in {name}"
+"Extracting {name}" = "Estrazione di {name}"
+"{done} of {total}" = "{done} di {total}"
+"1 file extracted into {folder}." = "1 file estratto in {folder}."
+"{count} files extracted into {folder}." = "{count} file estratti in {folder}."
+"1 file put into {name}." = "1 file messo in {name}."
+"{count} files put into {name}." = "{count} file messi in {name}."
+"{name} could not be extracted: {why}." = "{name} non si è potuto estrarre: {why}."
+"{name} could not be made: {why}." = "{name} non si è potuto creare: {why}."
+"Nothing was added to {name}: {why}." = "A {name} non è stato aggiunto nulla: {why}."
+# Behind these four, one on each line, what it is and why not.
+"One thing in {name} could not be extracted:" = "Un elemento di {name} non si è potuto estrarre:"
+"{count} things in {name} could not be extracted:" = "{count} elementi di {name} non si sono potuti estrarre:"
+"One thing could not be put into {name}:" = "Un elemento non si è potuto mettere in {name}:"
+"{count} things could not be put into {name}:" = "{count} elementi non si sono potuti mettere in {name}:"
+"and {count} more" = "e altri {count}"
+
+# --- A name that is taken ---------------------------------------------------------
+# The buttons are "Replace", "Skip", "Keep both" and "Cancel", next to each other.
+
+"Skip" = "Salta"
+"There is a file with this name in {folder}." = "In {folder} c'è già un file con questo nome."
+"There is a file with this name in the archive." = "Nell'archivio c'è già un file con questo nome."
+"There: {file}" = "Esistente: {file}"
+"New: {file}" = "Nuovo: {file}"
+# One line with a box to tick.
+"For all that follow" = "Per tutti i successivi"
+"{path} is there already and was left as it is." = "{path} c'è già ed è rimasto com'era."

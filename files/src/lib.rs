@@ -8,6 +8,7 @@
 //! * [`disk`]: the volume, the way every program reaches it;
 //! * [`kinds`]: the kinds of files and their pictures;
 //! * [`open`]: what opening a file or a folder does, shortcuts included;
+//! * [`archive`]: having an archive unpacked, or made;
 //! * [`ask`]: a question in a window of its own, for a program that has no
 //!   window to ask in.
 
@@ -16,6 +17,7 @@
 extern crate alloc;
 
 pub mod act;
+pub mod archive;
 pub mod ask;
 pub mod disk;
 pub mod kinds;
