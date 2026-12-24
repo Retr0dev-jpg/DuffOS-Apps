@@ -84,6 +84,55 @@ pub fn opens_and_closes() -> i32 {
     }
 }
 
+/// Opens a window, and as soon as something else has the keyboard, asks for a menu and to be brought
+/// to the front. Says what became of the menu, and when its window has the keyboard again, how many
+/// keys and movements of the mouse it was told of in between.
+pub fn asks_from_behind() -> i32 {
+    /// What an event is, as the crate `duffos-gfx` writes it: the first of its numbers.
+    const KEYS_AND_MOUSE: [u32; 5] = [1, 2, 3, 4, 6];
+    const FOCUS: u32 = 8;
+    const MENU: u32 = 9;
+    /// A menu with one item, which has the number 1 and is called "X".
+    const ITEMS: [u8; 7] = [1, 0, 1, 0, 1, b'X', 0];
+
+    let Ok(window) = open(&SMALL) else {
+        println!("faults: A WINDOW THAT CAN BE WAS REFUSED.");
+        return 3;
+    };
+    let next = || {
+        let mut record = [0u32; EVENT_BYTES / 4];
+        // SAFETY: the kernel writes one event to the address, which is that of the record.
+        let answer =
+            unsafe { sys::ask(about(call::WINDOW_EVENT, window), [record.as_mut_ptr() as u64, FOREVER, 0, 0, 0, 0]) };
+        answer.map(|_| record)
+    };
+    let mut told = None;
+    while let Ok([what, about_it, ..]) = next() {
+        match (what, about_it, &mut told) {
+            (FOCUS, 0, None) => {
+                told = Some(0);
+                // SAFETY: the kernel only reads the items.
+                let asked = unsafe {
+                    sys::ask(about(call::WINDOW_MENU, window), [0, 0, ITEMS.as_ptr() as u64, ITEMS.len() as u64, 0, 0])
+                };
+                if asked.is_err() || sys::ask_plain(call::WINDOW_RAISE, [window.into(), 0, 0, 0, 0, 0]).is_err() {
+                    println!("faults: WHAT CAN BE ASKED FROM BEHIND WAS REFUSED.");
+                    return 3;
+                }
+            }
+            (MENU, 0, _) => println!("faults: nothing was chosen in my menu."),
+            (MENU, ..) => println!("faults: something was chosen in my menu."),
+            (FOCUS, 1, Some(told)) => {
+                println!("faults: I have the keyboard again, and was told of {told} keys and movements.");
+                return 0;
+            }
+            (what, _, Some(told)) if KEYS_AND_MOUSE.contains(&what) => *told += 1,
+            _ => {}
+        }
+    }
+    3
+}
+
 /// Ends while its windows are open, and while its threads wait for what happens to them, draw
 /// into them, and open and close others.
 pub fn ends_with_windows() -> i32 {
