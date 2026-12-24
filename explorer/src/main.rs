@@ -60,7 +60,7 @@ use duffos_sdk::programs::{Content, types};
 use duffos_sdk::registry;
 use duffos_sdk::{clipboard, env, println, process, test_line, time};
 use files::act::{self, Back, Pasted};
-use files::{Asker, Disk, Kinds, Opening, archive};
+use files::{Asker, Asking, Disk, Kinds, Opening, archive};
 
 // The size of the client area of a new window, and the smallest the
 // program can work with.
@@ -213,7 +213,10 @@ type Things = Rc<RefCell<Vec<Thing>>>;
 ///
 /// "Computer" is no folder at all: what is listed there are the disks,
 /// and there is one, called as its volume is.
-struct Shown(Things);
+struct Shown {
+    things: Things,
+    disk: Asking,
+}
 
 /// What a disk is called: as its volume, if that has a name.
 fn disk_name(disk: Option<&fs::VolumeInfo>) -> String {
@@ -230,7 +233,7 @@ fn disk_room(disk: &fs::VolumeInfo) -> Said {
 
 impl Files for Shown {
     fn list(&mut self, folder: &str) -> Result<Vec<Metadata>, FsError> {
-        let mut things = self.0.borrow_mut();
+        let mut things = self.things.borrow_mut();
         things.clear();
         if folder == COMPUTER {
             let disk = fs::info().ok();
@@ -242,9 +245,9 @@ impl Files for Shown {
             }]);
         }
         if Place::of(folder) != Some(Place::Bin) {
-            return Files::list(&mut Disk, folder);
+            return self.disk.list(folder);
         }
-        *things = bin::list(&mut Disk)?;
+        *things = bin::list(&mut self.disk)?;
         Ok(things
             .iter()
             .map(|thing| Metadata {
@@ -257,27 +260,37 @@ impl Files for Shown {
     }
 
     fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {
-        Files::metadata(&mut Disk, path)
+        self.disk.metadata(path)
     }
 
     fn read_at(&mut self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, FsError> {
-        Files::read_at(&mut Disk, path, offset, buffer)
+        self.disk.read_at(path, offset, buffer)
     }
 
     fn write(&mut self, path: &str, data: &[u8], mode: WriteMode) -> Result<(), FsError> {
-        Files::write(&mut Disk, path, data, mode)
+        self.disk.write(path, data, mode)
     }
 
     fn create_dir(&mut self, path: &str) -> Result<(), FsError> {
-        Files::create_dir(&mut Disk, path)
+        self.disk.create_dir(path)
     }
 
     fn remove(&mut self, path: &str) -> Result<(), FsError> {
-        Files::remove(&mut Disk, path)
+        self.disk.remove(path)
     }
 
     fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError> {
-        Files::rename(&mut Disk, from, to)
+        self.disk.rename(from, to)
+    }
+}
+
+/// What an administrator is asked for before things come into a folder.
+fn bringing(paths: &[String], moves: bool, folder: &str) -> Said {
+    let what = several::called(&act::names_in(paths));
+    if moves {
+        said!("Move {what} to {folder}", what = what, folder = Plain(folder))
+    } else {
+        said!("Copy {what} to {folder}", what = what, folder = Plain(folder))
     }
 
     fn sync(&mut self, path: &str) -> Result<(), FsError> {
@@ -551,7 +564,7 @@ impl View {
         let kinds_watch = registry::Watch::new(types::BRANCH).ok();
         let kinds = Rc::new(RefCell::new(Kinds::default()));
         let things: Things = Rc::new(RefCell::new(Vec::new()));
-        let mut model = Explorer::new(folder, 1, &mut Shown(things.clone()));
+        let mut model = Explorer::new(folder, 1, &mut Shown { things: things.clone(), disk: Asking::nobody() });
         let namer = kinds.clone();
         let binned = things.clone();
         // The column of the kinds says, in the bin, where a thing was, and
@@ -1312,10 +1325,10 @@ impl View {
     // --- The disk ----------------------------------------------------------
 
     /// Does something with the list that reads the disk.
-    fn with_disk(&mut self, read: impl FnOnce(&mut Explorer, &mut Shown)) {
+    fn with_disk(&mut self, disk: Asking, read: impl FnOnce(&mut Explorer, &mut Shown)) {
         // Asked first: a change that comes in the middle must not be missed.
         self.generation = fs::generation();
-        read(&mut self.model, &mut Shown(self.things.clone()));
+        read(&mut self.model, &mut Shown { things: self.things.clone(), disk });
         // Among the disks, how full the disk is shows as well.
         if self.in_computer() {
             self.disk = fs::info().ok();
@@ -1336,7 +1349,7 @@ impl View {
 
     /// Reads the folder again.
     fn sync(&mut self) {
-        self.with_disk(|model, disk| model.refresh(disk));
+        self.with_disk(Asking::nobody(), |model, disk| model.refresh(disk));
     }
 
     /// Looks whether something else changed the disk, or the day, and shows
@@ -1370,7 +1383,12 @@ impl View {
     /// Does something that can take a while: the status bar says what, and
     /// what the user types and clicks in the meantime is not kept for
     /// later. The work is told to stop when the window has to close.
-    fn busy<R>(&mut self, what: &str, work: impl FnOnce(&mut dyn Files, &mut dyn FnMut() -> bool) -> R) -> R {
+    fn busy<R>(
+        &mut self,
+        what: &str,
+        disk: &mut Asking,
+        work: impl FnOnce(&mut dyn Files, &mut dyn FnMut() -> bool) -> R,
+    ) -> R {
         self.message = String::from(what);
         self.stale = true;
         self.refresh();
@@ -1394,7 +1412,7 @@ impl View {
             }
             !stopped
         };
-        let result = work(&mut Disk, &mut go_on);
+        let result = work(disk, &mut go_on);
         for event in kept.into_iter().rev() {
             window.unread(event);
         }
@@ -1426,6 +1444,17 @@ impl View {
 
     fn tell(&mut self, title: &str, text: &str) {
         self.ask(Dialog::message(title, text).warning());
+    }
+
+    /// Tells why something could not be done. Whoever was just asked for an administrator and
+    /// has left the question knows why, and the status bar says what came of it.
+    fn tell_why(&mut self, disk: &Asking, title: &str, text: &str) {
+        if disk.was_left() {
+            test_line!("explorer", "no administrator has allowed it");
+            self.say(&tf!("{what}: no administrator has allowed it.", what = title));
+        } else {
+            self.tell(title, text);
+        }
     }
 
     /// Asks for a name until the user gives one that can be used, or gives
@@ -1462,16 +1491,22 @@ impl View {
         self.message.clear();
     }
 
+    /// Shows another folder. Where only an administrator may look, one is asked: the user wants
+    /// to go there. For what the window reads by itself nobody is asked, nor for going back.
     fn go_to(&mut self, folder: &str) {
-        self.with_disk(|model, disk| model.go_to(folder, disk));
+        self.with_disk(Self::looking_into(folder), |model, disk| model.go_to(folder, disk));
         self.moved();
+    }
+
+    fn looking_into(folder: &str) -> Asking {
+        Asking::to(said!("Open {folder}", folder = Plain(folder)))
     }
 
     fn go_back(&mut self) {
         if self.model.can_go_back() {
             // Coming back out of a disk, that disk is the selected one.
             let out_of_disk = self.model.folder() == path::ROOT;
-            self.with_disk(|model, disk| {
+            self.with_disk(Asking::nobody(), |model, disk| {
                 model.go_back(disk);
             });
             if out_of_disk && self.in_computer() {
@@ -1489,13 +1524,14 @@ impl View {
             return;
         }
         if self.model.folder() == path::ROOT {
-            self.with_disk(|model, disk| {
+            self.with_disk(Asking::nobody(), |model, disk| {
                 model.go_to(COMPUTER, disk);
                 model.select(Some(0));
             });
             self.moved();
         } else if self.model.can_go_up() {
-            self.with_disk(|model, disk| {
+            let above = Self::looking_into(path::parent(self.model.folder()));
+            self.with_disk(above, |model, disk| {
                 model.go_up(disk);
             });
             self.moved();
@@ -1749,7 +1785,8 @@ impl View {
                 offered = name;
                 continue;
             }
-            let made = if folder { fs::create_dir(&target) } else { fs::write(&target, &[], WriteMode::Replace) };
+            let mut disk = Asking::to(said!("Make {name} in {folder}", name = Plain(&name), folder = Plain(&here)));
+            let made = if folder { disk.create_dir(&target) } else { disk.write(&target, &[], WriteMode::Replace) };
             match made {
                 Ok(()) => {
                     test_line!("explorer", "made {target}");
@@ -1763,7 +1800,8 @@ impl View {
                 Err(error) => {
                     self.sync();
                     let why = widgets::explain(error);
-                    self.tell(tr("That did not work"), &tf!("{name} could not be made. {why}", name = name, why = why));
+                    let text = tf!("{name} could not be made. {why}", name = name, why = why);
+                    self.tell_why(&disk, tr("That did not work"), &text);
                 }
             }
             return;
@@ -1795,7 +1833,8 @@ impl View {
                 offered = name;
                 continue;
             }
-            let renamed = fs::rename(&source, &target);
+            let mut disk = Asking::to(said!("Rename {name}", name = Plain(&entry.name)));
+            let renamed = disk.rename(&source, &target);
             self.sync();
             match renamed {
                 Ok(()) => {
@@ -1803,7 +1842,8 @@ impl View {
                     self.model.select_name(&name);
                     self.message = tf!("{name} is called {now} now.", name = entry.name, now = name);
                 }
-                Err(error) => self.tell(
+                Err(error) => self.tell_why(
+                    &disk,
                     tr("The name was not changed"),
                     &tf!("{name} could not be renamed. {why}", name = entry.name, why = widgets::explain(error)),
                 ),
@@ -1846,9 +1886,10 @@ impl View {
         if self.ask(asked).0 != 0 {
             return;
         }
-        let names: Vec<&str> = targets.iter().map(|target| path::file_name(target).unwrap_or(target)).collect();
-        let what = tf!("Deleting {what}...", what = lang::shown(&several::called(&names)));
-        let deleted = self.busy(&what, |files, go_on| act::delete(files, targets, go_on));
+        let called = several::called(&act::names_in(targets));
+        let what = tf!("Deleting {what}...", what = lang::shown(&called));
+        let mut disk = Asking::to(said!("Delete {what}", what = called));
+        let deleted = self.busy(&what, &mut disk, |files, go_on| act::delete(files, targets, go_on));
         self.sync();
         for target in &deleted.gone {
             test_line!("explorer", "deleted {target}");
@@ -1857,7 +1898,7 @@ impl View {
             self.message = lang::shown(&said).to_string();
         }
         if let Some(words) = deleted.failure() {
-            self.tell(&words.title, &words.text);
+            self.tell_why(&disk, &words.title, &words.text);
         }
     }
 
@@ -1865,7 +1906,8 @@ impl View {
     /// without room for what the bin writes down, it asks whether they are
     /// to be deleted for good.
     fn bin_now(&mut self, targets: &[String]) {
-        let binned = act::bin(&mut Disk, targets);
+        let mut disk = Asking::to(said!("Delete {what}", what = several::called(&act::names_in(targets))));
+        let binned = act::bin(&mut disk, targets);
         self.sync();
         for target in &binned.gone {
             test_line!("explorer", "binned {target}");
@@ -1876,7 +1918,7 @@ impl View {
         if let Some(question) = binned.full_question() {
             self.delete_after(&question, &binned.full);
         } else if let Some(words) = binned.failure() {
-            self.tell(&words.title, &words.text);
+            self.tell_why(&disk, &words.title, &words.text);
         }
     }
 
@@ -1894,7 +1936,7 @@ impl View {
         }
         let names: Vec<&str> = things.iter().map(|thing| thing.name.as_str()).collect();
         let what = tf!("Deleting {what}...", what = lang::shown(&several::called(&names)));
-        let deleted = self.busy(&what, |files, go_on| act::remove(files, &things, go_on));
+        let deleted = self.busy(&what, &mut Asking::nobody(), |files, go_on| act::remove(files, &things, go_on));
         self.sync();
         for target in &deleted.gone {
             test_line!("explorer", "deleted {target}");
@@ -1914,7 +1956,9 @@ impl View {
         let things = self.chosen_things_or_say();
         let mut back: Vec<String> = Vec::new();
         for thing in &things {
-            let mut result = act::restore(&mut Disk, thing, false);
+            // Where it lay may be a place that is not the user's.
+            let mut disk = Asking::to(said!("Restore {name}", name = Plain(&thing.name)));
+            let mut result = act::restore(&mut disk, thing, false);
             if let Back::Taken(question) = &result {
                 // The list as it is now stands behind the question.
                 self.sync();
@@ -1923,7 +1967,7 @@ impl View {
                     test_line!("explorer", "left {} in the Recycle Bin", thing.entry());
                     continue;
                 }
-                result = act::restore(&mut Disk, thing, true);
+                result = act::restore(&mut disk, thing, true);
             }
             match result {
                 Back::Done(now) => {
@@ -1932,7 +1976,7 @@ impl View {
                 }
                 Back::Taken(words) | Back::Failed(words) => {
                     self.sync();
-                    self.tell(&words.title, &words.text);
+                    self.tell_why(&disk, &words.title, &words.text);
                     break;
                 }
             }
@@ -1954,7 +1998,7 @@ impl View {
         if self.ask(asked).0 != 0 {
             return;
         }
-        let emptied = self.busy(tr("Emptying the Recycle Bin..."), |files, go_on| bin::empty(files, go_on));
+        let emptied = self.busy(tr("Emptying the Recycle Bin..."), &mut Asking::nobody(), |files, go_on| bin::empty(files, go_on));
         self.sync();
         test_line!("explorer", "emptied the Recycle Bin: {} gone", emptied.gone);
         if emptied.gone > 0 {
@@ -2038,7 +2082,12 @@ impl View {
             return;
         }
         let here = String::from(self.model.folder());
-        let result = self.busy(act::pasting(), |files, go_on| act::paste(files, &here, IN_THIS_FOLDER, go_on));
+        let mut disk = match clipboard::files() {
+            Some((paths, cut)) => Asking::to(bringing(&paths, cut, &here)),
+            None => Asking::nobody(),
+        };
+        let result =
+            self.busy(act::pasting(), &mut disk, |files, go_on| act::paste(files, &here, IN_THIS_FOLDER, go_on));
         self.search.set_text("");
         self.model.set_search("");
         self.sync();
@@ -2052,7 +2101,7 @@ impl View {
                 self.message = lang::shown(&several::pasted(&names, cut)).to_string();
             }
             Pasted::Stopped => {}
-            Pasted::Failed(words) => self.tell(&words.title, &words.text),
+            Pasted::Failed(words) => self.tell_why(&disk, &words.title, &words.text),
         }
     }
 
@@ -2253,7 +2302,9 @@ impl View {
         let shown = folder.eq_ignore_ascii_case(self.model.folder());
         let place = if shown { IN_THIS_FOLDER } else { IN_THAT_FOLDER };
         let what = if copy { tr("Copying...") } else { tr("Moving...") };
-        let result = self.busy(what, |files, go_on| act::drop_into(files, &paths, copy, &folder, place, go_on));
+        let mut disk = Asking::to(bringing(&paths, !copy, &folder));
+        let result =
+            self.busy(what, &mut disk, |files, go_on| act::drop_into(files, &paths, copy, &folder, place, go_on));
         if shown {
             // What came is to be seen, whatever was searched for.
             self.search.set_text("");
@@ -2273,7 +2324,7 @@ impl View {
                 self.message = lang::shown(&several::dropped(&said, cut, (!shown).then_some(into.as_str()))).to_string();
             }
             Pasted::Nothing | Pasted::Stopped => {}
-            Pasted::Failed(words) => self.tell(&words.title, &words.text),
+            Pasted::Failed(words) => self.tell_why(&disk, &words.title, &words.text),
         }
     }
 
@@ -2303,12 +2354,12 @@ impl View {
             // The things in the bin that are selected, or the bin.
             let things = self.chosen_things();
             let facts: Vec<(&str, String)> = match things.as_slice() {
-                [] => self.busy(tr("Counting..."), |files, _| act::properties_of_bin(files)),
+                [] => self.busy(tr("Counting..."), &mut Asking::nobody(), |files, _| act::properties_of_bin(files)),
                 [one] if !one.is_dir => act::properties_of_thing(&mut kinds.borrow_mut(), &mut Disk, one),
-                [one] => self.busy(tr("Counting..."), |files, _| {
+                [one] => self.busy(tr("Counting..."), &mut Asking::nobody(), |files, _| {
                     act::properties_of_thing(&mut kinds.borrow_mut(), files, one)
                 }),
-                many => self.busy(tr("Counting..."), |files, _| act::properties_of_things(files, many)),
+                many => self.busy(tr("Counting..."), &mut Asking::nobody(), |files, _| act::properties_of_things(files, many)),
             };
             self.ask(Dialog::facts(tr("Properties"), &facts));
             return;
@@ -2318,7 +2369,7 @@ impl View {
         let facts: Vec<(&str, String)> = if !entries.is_empty() {
             let work = |files: &mut dyn Files| act::properties(&mut kinds.borrow_mut(), files, &here, &entries);
             if act::properties_take_time(&entries) {
-                self.busy(tr("Counting..."), |files, _| work(files))
+                self.busy(tr("Counting..."), &mut Asking::nobody(), |files, _| work(files))
             } else {
                 work(&mut Disk)
             }
@@ -2328,7 +2379,7 @@ impl View {
         } else {
             // The folder that is shown.
             match fs::metadata(&here) {
-                Ok(found) => self.busy(tr("Counting..."), |files, _| {
+                Ok(found) => self.busy(tr("Counting..."), &mut Asking::nobody(), |files, _| {
                     act::properties_of_one(&mut kinds.borrow_mut(), files, &here, &found)
                 }),
                 Err(error) => {
@@ -2346,7 +2397,7 @@ impl View {
         let mut facts: Vec<(&'static str, String)> = Vec::new();
         facts.push((tr("Name"), self.disk_name()));
         facts.push((tr("Kind"), String::from(tr("Disk"))));
-        match self.busy(tr("Counting..."), |files, _| ops::measure(files, path::ROOT)) {
+        match self.busy(tr("Counting..."), &mut Asking::nobody(), |files, _| ops::measure(files, path::ROOT)) {
             Ok(measure) => facts.push((tr("Contains"), several::contents(measure))),
             Err(error) => facts.push((tr("Contains"), String::from(widgets::explain(error)))),
         }
@@ -2990,6 +3041,11 @@ fn run(window: Rc<Window>, open: Option<String>) {
         None => FIRST_FOLDER,
     };
     let mut view = View::new(window, folder);
+    if view.model.error().is_some_and(fs::needs_administrator) {
+        // The question for one is to stand over a window that shows something.
+        view.refresh();
+        view.go_to(folder);
+    }
     loop {
         view.follow_disk();
         view.refresh();

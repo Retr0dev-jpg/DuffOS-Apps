@@ -5,7 +5,8 @@
 //! stands for it, what opening it means and what is said when it cannot be
 //! opened is the same in both, because it is this code in both:
 //!
-//! * [`disk`]: the volume, the way every program reaches it;
+//! * [`disk`]: the volume, the way every program reaches it, and with an administrator who is
+//!   asked where only he may;
 //! * [`kinds`]: the kinds of files and their pictures;
 //! * [`open`]: what opening a file or a folder does, shortcuts included;
 //! * [`with`]: letting the user choose the program a file is opened with;
@@ -25,7 +26,7 @@ pub mod kinds;
 pub mod open;
 pub mod with;
 
-pub use disk::Disk;
+pub use disk::{Asking, Disk};
 pub use kinds::{Kinds, SAMPLE_BYTES, Shown, holds};
 pub use open::{Opening, Refusal, folder_of, launch, opening_of, program_of};
 pub use with::{Asker, ask_program};

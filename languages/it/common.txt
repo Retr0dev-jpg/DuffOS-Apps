@@ -143,3 +143,7 @@
 "{name} could not be renamed. {why}" = "{name} non si è potuto rinominare. {why}"
 "{name} could not be started" = "{name} non si è potuto avviare"
 "{name} was not opened: {why}." = "{name} non è stato aperto: {why}."
+
+# --- What an administrator is asked for ---------------------------------------------
+# Below "{program} wants to change this computer", in the panel of the system.
+"Delete {what}" = "Eliminare {what}"

@@ -83,3 +83,14 @@
 
 # When it is started where there is no desktop.
 "The File Explorer shows itself in a window, and the system has given it none." = "Esplora file si mostra in una finestra, e il sistema non gliene ha data nessuna."
+
+# --- What an administrator is asked for ---------------------------------------------
+# Below "{program} wants to change this computer", in the panel of the system.
+"Open {folder}" = "Aprire {folder}"
+"Make {name} in {folder}" = "Creare {name} in {folder}"
+"Rename {name}" = "Rinominare {name}"
+"Restore {name}" = "Ripristinare {name}"
+"Move {what} to {folder}" = "Spostare {what} in {folder}"
+"Copy {what} to {folder}" = "Copiare {what} in {folder}"
+# At the bottom of the window, behind "Nothing was moved" and the like.
+"{what}: no administrator has allowed it." = "{what}: nessun amministratore lo ha consentito."
