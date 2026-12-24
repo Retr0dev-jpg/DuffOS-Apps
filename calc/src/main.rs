@@ -687,6 +687,7 @@ impl Calculator {
             | WindowEvent::Drop { .. }
             | WindowEvent::DragEnd { .. }
             | WindowEvent::Again
+            | WindowEvent::Posted(_)
             | WindowEvent::Appearance => {}
         }
         true
