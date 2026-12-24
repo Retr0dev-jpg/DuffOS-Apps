@@ -9,7 +9,9 @@
 //! * `crash disks hold <disk> <first> <sectors>`: claims them and keeps them until this
 //!   program ends,
 //! * `crash disks busy <disk> <first> <sectors>`: claims them and writes to them without
-//!   an end, until the disk is gone or this program is.
+//!   an end, until the disk is gone or this program is,
+//! * `crash disks exchanged <disk> <folder>`: reads the disk until it is gone, and again by
+//!   the same number when the folder is there, which is on the disk that comes after it.
 
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -21,7 +23,7 @@ use duffos_fs::gpt::Table;
 use duffos_sdk::abi::{call, disk as abi};
 use duffos_sdk::boot::{self, SecureBoot};
 use duffos_sdk::disk::{self, Bus, Disk, MAX_CLAIMS, OpenDisk};
-use duffos_sdk::{Error, sys};
+use duffos_sdk::{Error, fs, sys, time};
 use duffos_shell::Env;
 
 use crate::Session;
@@ -32,6 +34,7 @@ pub fn command(words: &str, session: &mut Session) {
     let numbers: Option<Vec<u64>> = words.iter().skip(1).map(|word| word.parse().ok()).collect();
     let answer = match (words.first().copied(), numbers.as_deref()) {
         (None, _) => list(),
+        (Some("exchanged"), _) => exchanged(&words[1..], session),
         (Some("refused"), Some(&[number])) => find(number).and_then(|disk| refused(&disk)),
         (Some("write"), Some(&[number, first, sectors])) => find(number).and_then(|disk| write(&disk, first, sectors)),
         (Some("hold"), Some(&[number, first, sectors])) => find(number).and_then(|disk| hold(&disk, first, sectors)),
@@ -156,6 +159,40 @@ fn busy(disk: &Disk, first: u64, sectors: u64) -> Result<String, String> {
     Ok(format!(
         "It ended with: {error}. Claiming it again: {}.\n",
         again.err().unwrap_or_else(|| "IT WAS GIVEN TO ME TWICE".into())
+    ))
+}
+
+/// The number of a disk is given to another one. This program means the one that it has seen
+/// in the list until it looks at that again.
+fn exchanged(words: &[&str], session: &mut Session) -> Result<String, String> {
+    const PAUSE_MS: u64 = 50;
+    let &[number, folder] = words else {
+        return Err("this needs a disk and a folder".into());
+    };
+    let number = number.parse().map_err(|_| "the disk is a number")?;
+    let mut disk = OpenDisk::new(&find(number)?);
+    let mut sector = [0; SECTOR_SIZE];
+    let pause = || time::sleep_ms(PAUSE_MS).map_err(self::words);
+    session.print("Reading until it is gone.\n");
+    let gone = loop {
+        if let Err(error) = disk.read(0, &mut sector) {
+            break error;
+        }
+        pause()?;
+    };
+    session.print(&format!("It ended with: {gone}.\n"));
+    while !fs::exists(folder) {
+        pause()?;
+    }
+    let mut read = |disk: &mut OpenDisk| match disk.read(0, &mut sector) {
+        Ok(()) => "it is read".into(),
+        Err(error) => disk_words(error),
+    };
+    let unasked = read(&mut disk);
+    let claimed = disk.claim(0, 8).map_or_else(self::words, |()| "IT WAS GIVEN TO ME".into());
+    let asked = read(&mut OpenDisk::new(&find(number)?));
+    Ok(format!(
+        "Another one has the number {number}. Reading: {unasked}. Claiming: {claimed}. After looking at the list: {asked}.\n"
     ))
 }
 
