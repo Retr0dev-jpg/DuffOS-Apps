@@ -36,6 +36,7 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use duffos_sdk::boot::{self, NextStart};
 use duffos_sdk::drag::{self, Carried, Effect};
 use duffos_sdk::files::{self as fs, FsError, Metadata, Timestamp, WriteMode};
 use duffos_sdk::gui::grid;
@@ -191,6 +192,9 @@ struct Session {
     takes: Option<bool>,
     /// The program that was started at the prompt and is not over yet.
     program: Option<Child>,
+    /// What the next start was asked for before a command asked for something else. `None`
+    /// if none has.
+    next_before: Option<Option<NextStart>>,
 }
 
 /// An error of the network as the commands tell them apart.
@@ -521,6 +525,13 @@ impl Env for Session {
         power::set_brightness(percent).map_err(|error| words(&error))
     }
 
+    fn ask_next_start(&mut self, next: NextStart) -> Result<(), String> {
+        let before = boot::info().ok().and_then(|info| info.next);
+        boot::set_next_start(Some(next)).map_err(|failure| words(&failure))?;
+        self.next_before = Some(before);
+        Ok(())
+    }
+
     fn wait_ms(&mut self, milliseconds: u64) {
         let _ = time::sleep_ms(milliseconds);
         self.terminal.render_if_due();
@@ -564,6 +575,7 @@ impl Session {
             closing: false,
             takes: None,
             program: None,
+            next_before: None,
         }
     }
 
@@ -735,8 +747,10 @@ impl Session {
             Outcome::Reboot => system::restart(),
             Outcome::Shutdown => system::power_off(),
         };
+        let next_before = self.next_before.take();
         if let Err(error) = asked {
             self.print(&(tf!("The system did not take the request: {error}.", error = words(&error)) + "\n"));
+            self.ask_as_before(next_before);
             return None;
         }
         // The rest is up to the shutdown sequence, which ends this program
@@ -748,7 +762,18 @@ impl Session {
         }
         self.print(tr("The shutdown was called off."));
         self.print("\n");
+        self.ask_as_before(next_before);
         None
+    }
+
+    /// The computer is not restarted after all: what the command has asked the next start for
+    /// was meant for now, and not for whenever that comes.
+    fn ask_as_before(&mut self, before: Option<Option<NextStart>>) {
+        if let Some(before) = before
+            && let Err(failure) = boot::set_next_start(before)
+        {
+            self.print(&(tf!("The next start still does what it was asked for: {reason}.", reason = words(&failure)) + "\n"));
+        }
     }
 
     /// The script `name` has ended with this code. What it wrote stays in

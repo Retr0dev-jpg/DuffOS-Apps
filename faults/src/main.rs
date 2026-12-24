@@ -441,6 +441,7 @@ fn raw_disks() -> i32 {
         ("flushing a disk", call::DISK_FLUSH, [1, 0, 0, 0]),
         ("giving a part of a disk back", call::DISK_RELEASE, [1, 0, 0, 0]),
         ("where the system was started from", call::BOOT_INFO, [at, len, 0, 0]),
+        ("what the next start does", call::BOOT_NEXT, [1, 0, 0, 0]),
     ] {
         let [a, b, c, d] = arguments;
         all &= refused(what, number, [a, b, c, d, 0, 0], Error::NotAllowed);

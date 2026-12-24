@@ -22,3 +22,5 @@
 "The commands that are typed into this window" = "I comandi scritti in questa finestra"
 "Uninstall {name} {version}" = "Disinstallare {name} {version}"
 "no administrator has allowed it" = "nessun amministratore lo ha consentito"
+
+"The next start still does what it was asked for: {reason}." = "Il prossimo avvio farà comunque quello che gli è stato chiesto: {reason}."

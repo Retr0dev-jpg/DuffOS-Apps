@@ -276,6 +276,10 @@ fn ask_for_no_sectors(answers: &mut Answers, disk: &Disk) {
     answers.expect("the list into the kernel", ask(call::DISK_LIST, [OF_THE_KERNEL, 1 << 16, 0, 0, 0, 0]), Err(Error::BadAddress));
     answers.expect("the start into the kernel", ask(call::BOOT_INFO, [OF_THE_KERNEL, 8, 0, 0, 0, 0]), Err(Error::BadAddress));
     let record = size_of::<duffos_sdk::abi::BootInfo>() as u64;
+    answers.expect("the next start with a second value", ask(call::BOOT_NEXT, [0, 1, 0, 0, 0, 0]), Err(Error::BadArgument));
+    for what in [7, 1 << 32, u64::MAX] {
+        answers.expect("the next start does what nobody knows", ask(call::BOOT_NEXT, [what, 0, 0, 0, 0, 0]), Err(Error::BadArgument));
+    }
     answers.expect("the first bytes about the start", ask(call::BOOT_INFO, [little_at, little_len, 0, 0, 0, 0]), Ok(record));
 }
 
