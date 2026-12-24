@@ -1,7 +1,33 @@
-# Italian: Task Manager. Its window is still in English; these are the texts of
-# the menu of a program.
+# Italian: Task Manager.
+#
+# The columns of the table are as wide as their longest word, and what they need
+# is taken from the names of the programs: the shorter, the better.
 
+# The state of a program or of a task. "Attivo" is one on the processor.
+"Running" = "Attivo"
+"Waiting" = "In attesa"
+"Not responding" = "Non risponde"
+"Ending" = "In chiusura"
+"Ended" = "Terminato"
+
+# The four boxes at the top, 11 characters wide in a window of the usual size.
+# What the one about the network says has two lines there.
+"Tasks" = "Attività"
+"{used} of {total} MiB" = "{used} di {total} MiB"
+"{count} of {most}" = "{count} di {most}"
+"off in safe mode" = "modalità provvisoria"
+
+# Below the table.
+"1 program" = "1 programma"
+"{count} programs" = "{count} programmi"
+"1 system task" = "1 attività di sistema"
+"{count} system tasks" = "{count} attività di sistema"
+"Switch to" = "Passa a"
 "End task" = "Termina attività"
+
+# The menu of a program.
 "Low priority" = "Priorità bassa"
 "Normal priority" = "Priorità normale"
-"Switch to" = "Passa a"
+
+"\"{name}\" holds work that is not saved. If the program is ended now, that work is lost." = "\"{name}\" contiene lavoro non salvato. Se il programma viene terminato adesso, quel lavoro va perso."
+"The Task Manager shows itself in a window, and the system has given it none." = "Gestione attività si mostra in una finestra, e il sistema non gliene ha data nessuna."

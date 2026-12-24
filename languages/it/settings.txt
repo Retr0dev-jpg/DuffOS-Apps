@@ -71,11 +71,9 @@
 
 # --- Network ----------------------------------------------------------------------
 
-"Network" = "Rete"
 "The cable, the address, the name of the computer." = "Il cavo, l'indirizzo, il nome del computer."
 "Connection" = "Connessione"
 # These stand in a column that is ten letters wide.
-"State" = "Stato"
 "Adapter" = "Scheda"
 "MAC" = "MAC"
 "Address" = "Indirizzo"
@@ -156,10 +154,7 @@
 
 "About" = "Informazioni"
 "This system and the computer it runs on." = "Questo sistema e il computer su cui funziona."
-"System" = "Sistema"
-"Processor" = "Processore"
 "Processors" = "Processori"
-"Memory" = "Memoria"
 "Screen" = "Schermo"
 "Running for" = "Acceso da"
 "{size}, {free} free" = "{size}, {free} liberi"

@@ -32,6 +32,16 @@
 "Empty" = "Svuota"
 "Disk" = "Disco"
 
+# --- The computer -----------------------------------------------------------------
+# Settings has "State" in a column of ten letters. The columns and the boxes of
+# Task Manager are narrow, too.
+
+"System" = "Sistema"
+"Processor" = "Processore"
+"Memory" = "Memoria"
+"Network" = "Rete"
+"State" = "Stato"
+
 # --- Properties -------------------------------------------------------------------
 # What a fact is called, in front of it. Ten characters at most: the room is that
 # of the fact.

@@ -34,7 +34,7 @@ use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Dialog, Look, Scrollbar, Touch};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
-use duffos_sdk::lang::{shown, tr};
+use duffos_sdk::lang::{english, locale, shown, t, tf, tr, tr_name};
 use duffos_sdk::net::{self, words};
 use duffos_sdk::process::Level;
 use duffos_sdk::system::{self, Activity, Task, Tasks};
@@ -80,12 +80,14 @@ const HEADING: i32 = 26;
 const ROW: i32 = theme::ROW_HEIGHT;
 /// Room below the table, for the buttons.
 const FOOTER: i32 = 12 + theme::CONTROL_HEIGHT + MARGIN;
-/// Widths of the columns at the right of the name: what it is, what it is
-/// doing, the memory it has and its share of the processor.
-const KIND_WIDTH: i32 = 68;
-const STATE_WIDTH: i32 = 120;
-const MEMORY_WIDTH: i32 = 76;
-const SHARE_WIDTH: i32 = 84;
+/// Room between two columns of the table, and less of it where the longest text
+/// in a column is a rare one.
+const COLUMN_GAP: i32 = 12;
+const STATE_GAP: i32 = 8;
+const SMALL_GAP: i32 = 4;
+/// The longest amount of memory, and the largest share of the processor.
+const LONGEST_MEMORY: &str = "123.4 MiB";
+const LONGEST_SHARE: &str = "100.0 %";
 /// Rows the table moves by for one notch of the mouse wheel.
 const WHEEL_ROWS: isize = 3;
 
@@ -111,14 +113,17 @@ enum State {
 }
 
 impl State {
+    const ALL: [Self; 5] = [Self::Running, Self::Waiting, Self::NotResponding, Self::Ending, Self::Ended];
+
+    /// What it is called, in the language of the user.
     fn text(self) -> &'static str {
-        match self {
-            State::Running => "Running",
-            State::Waiting => "Waiting",
-            State::NotResponding => "Not responding",
-            State::Ending => "Ending",
-            State::Ended => "Ended",
-        }
+        tr(match self {
+            State::Running => t!("Running"),
+            State::Waiting => t!("Waiting"),
+            State::NotResponding => t!("Not responding"),
+            State::Ending => t!("Ending"),
+            State::Ended => t!("Ended"),
+        })
     }
 
     fn of(activity: Activity) -> Self {
@@ -190,13 +195,19 @@ fn memory_text(bytes: u64) -> String {
     if bytes < MIB {
         format!("{} KiB", bytes / 1024)
     } else {
-        format!("{}.{} MiB", bytes / MIB, bytes % MIB * 10 / MIB)
+        format!("{} MiB", locale().decimal(bytes * 10 / MIB))
     }
 }
 
-/// What the box about the network says where the system uses no adapter.
+/// What a row of the table is called where it says what it is.
+fn kind_text(program: bool) -> &'static str {
+    if program { tr("Program") } else { tr("System") }
+}
+
+/// What the box about the network says where the system uses no adapter: in
+/// English, for `tr`.
 fn no_adapter(network: &net::Status) -> &'static str {
-    if network.safe_mode { "off in safe mode" } else { "no adapter" }
+    if network.safe_mode { t!("off in safe mode") } else { t!("no adapter") }
 }
 
 /// Where the keyboard is.
@@ -445,13 +456,17 @@ impl TaskManager {
         let body = self.body_rect();
         let bar = if self.scroll.needed() { theme::SCROLLBAR } else { 0 };
         let right = body.right() - bar - 12;
-        let memory = right - SHARE_WIDTH;
-        let state = memory - MEMORY_WIDTH - STATE_WIDTH;
-        (body.x + 10, state - KIND_WIDTH, state, memory, right)
+        // Each is as wide as its longest word, in any language. What is left
+        // over is for the names.
+        let widest = |words: &[&str]| words.iter().map(|word| font::text_width(word)).max().unwrap_or(0);
+        let memory = right - widest(&[tr("Processor"), LONGEST_SHARE]) - COLUMN_GAP;
+        let state = memory - widest(&[tr("Memory"), LONGEST_MEMORY]) - SMALL_GAP - widest(&State::ALL.map(State::text)) - STATE_GAP;
+        let kind = state - widest(&[tr("Kind"), kind_text(true), kind_text(false)]) - COLUMN_GAP;
+        (body.x + 10, kind, state, memory, right)
     }
 
     fn end_rect(&self) -> Rect {
-        let width = widgets::button_width("End task");
+        let width = widgets::button_width(tr("End task"));
         Rect::new(
             self.size.0 - MARGIN - width,
             self.size.1 - MARGIN - theme::CONTROL_HEIGHT,
@@ -461,7 +476,7 @@ impl TaskManager {
     }
 
     fn switch_rect(&self) -> Rect {
-        let width = widgets::button_width("Switch to");
+        let width = widgets::button_width(tr("Switch to"));
         let end = self.end_rect();
         Rect::new(end.x - 8 - width, end.y, width, end.h)
     }
@@ -535,9 +550,14 @@ impl TaskManager {
     fn paint_network(&self, painter: &mut Painter<'_, '_>, index: i32) {
         let tile = self.tile_rect(index);
         painter.round(tile, theme::RADIUS_PANEL, theme::CHROME);
-        painter.text_fitted(tile.x + 12, tile.y + 9, "Network", tile.w - 24, theme::TEXT_MUTED, Weight::Regular);
+        let room = tile.w - 24;
+        painter.text_fitted(tile.x + 12, tile.y + 9, tr("Network"), room, theme::TEXT_MUTED, Weight::Regular);
         if self.network.state == net::State::NoAdapter {
-            painter.text_fitted(tile.x + 12, tile.y + 27, no_adapter(&self.network), tile.w - 24, theme::TEXT_MUTED, Weight::Regular);
+            // In two lines where the box is too narrow for one.
+            let lines = widgets::wrap(tr(no_adapter(&self.network)), (room / font::CELL_W as i32) as usize);
+            for (row, line) in lines.iter().take(2).enumerate() {
+                painter.text_fitted(tile.x + 12, tile.y + 27 + row as i32 * 16, line, room, theme::TEXT_MUTED, Weight::Regular);
+            }
             return;
         }
         let side = icons::SMALL as i32;
@@ -547,7 +567,7 @@ impl TaskManager {
             let y = tile.y + 26 + row as i32 * 17;
             painter.icon(arrow, icons::SMALL, tile.x + 12, y, theme::TEXT_MUTED);
             let amount = shown(&words::Amount(bytes)).to_string();
-            painter.text_fitted(tile.x + 12 + side + 4, y, &amount, tile.w - 24 - side - 4, theme::TEXT, Weight::Bold);
+            painter.text_fitted(tile.x + 12 + side + 4, y, &amount, room - side - 4, theme::TEXT, Weight::Bold);
         }
     }
 
@@ -556,16 +576,16 @@ impl TaskManager {
         let mut painter = Painter::new(canvas);
 
         let busy = format!("{} %", (self.busy + 5) / 10);
-        self.paint_tile(&mut painter, 0, "Processor", &busy, Some(self.busy as u64));
+        self.paint_tile(&mut painter, 0, tr("Processor"), &busy, Some(self.busy as u64));
         let info = system::info();
         let used = info.memory_bytes.saturating_sub(info.memory_free_bytes);
         let mib = |bytes: u64| bytes / (1024 * 1024);
-        let memory = format!("{} of {} MiB", mib(used), mib(info.memory_bytes));
-        self.paint_tile(&mut painter, 1, "Memory", &memory, Some(used * 1000 / info.memory_bytes.max(1)));
+        let memory = tf!("{used} of {total} MiB", used = mib(used), total = mib(info.memory_bytes));
+        self.paint_tile(&mut painter, 1, tr("Memory"), &memory, Some(used * 1000 / info.memory_bytes.max(1)));
         let count = self.rows.len() as u64;
         let most = self.before.max_tasks.max(1) as u64;
-        let tasks = format!("{count} of {most}");
-        self.paint_tile(&mut painter, 2, "Tasks", &tasks, Some(count * 1000 / most));
+        let tasks = tf!("{count} of {most}", count = count, most = most);
+        self.paint_tile(&mut painter, 2, tr("Tasks"), &tasks, Some(count * 1000 / most));
         self.paint_network(&mut painter, 3);
 
         let table = self.table_rect();
@@ -576,11 +596,12 @@ impl TaskManager {
         painter.round_corners(heading, theme::RADIUS_CONTROL - 1, theme::CHROME, Corners::TOP);
         painter.fill(Rect::new(heading.x, heading.bottom() - 1, heading.w, 1), theme::DIVIDER);
         let (name_x, kind_x, state_x, memory_right, right) = self.columns();
-        painter.text(name_x, text_y(heading), "Name", theme::TEXT_MUTED);
-        painter.text(kind_x, text_y(heading), "Kind", theme::TEXT_MUTED);
-        painter.text(state_x, text_y(heading), "State", theme::TEXT_MUTED);
-        painter.text(memory_right - font::text_width("Memory"), text_y(heading), "Memory", theme::TEXT_MUTED);
-        painter.text(right - font::text_width("Processor"), text_y(heading), "Processor", theme::TEXT_MUTED);
+        for (x, name) in [(name_x, tr("Name")), (kind_x, tr("Kind")), (state_x, tr("State"))] {
+            painter.text(x, text_y(heading), name, theme::TEXT_MUTED);
+        }
+        for (right, name) in [(memory_right, tr("Memory")), (right, tr("Processor"))] {
+            painter.text(right - font::text_width(name), text_y(heading), name, theme::TEXT_MUTED);
+        }
 
         let side = icons::SMALL as i32;
         for index in self.top..(self.top + self.visible_rows()).min(self.rows.len()) {
@@ -595,8 +616,11 @@ impl TaskManager {
             let tint = if program { theme::TEXT } else { theme::TEXT_MUTED };
             painter.icon(row.icon, icons::SMALL, name_x, area.y + (area.h - side) / 2, tint);
             let text_x = name_x + side + 8;
-            painter.text_fitted(text_x, text_y(area), &row.name, kind_x - 10 - text_x, theme::TEXT, Weight::Regular);
-            painter.text(kind_x, text_y(area), if program { "Program" } else { "System" }, theme::TEXT_MUTED);
+            // A window has its title in the language it is in. The name of a
+            // program without one is the English one in its file.
+            let name = if program && row.window.is_none() { tr_name(&row.name) } else { &row.name };
+            painter.text_fitted(text_x, text_y(area), name, kind_x - 10 - text_x, theme::TEXT, Weight::Regular);
+            painter.text(kind_x, text_y(area), kind_text(program), theme::TEXT_MUTED);
             let color = match row.state {
                 State::NotResponding => theme::DANGER,
                 State::Running => theme::TEXT,
@@ -609,7 +633,7 @@ impl TaskManager {
                 let memory = memory_text(row.memory);
                 painter.text(memory_right - font::text_width(&memory), text_y(area), &memory, theme::TEXT);
             }
-            let share = format!("{}.{} %", row.share / 10, row.share % 10);
+            let share = format!("{} %", locale().decimal(row.share.into()));
             painter.text(right - font::text_width(&share), text_y(area), &share, theme::TEXT);
         }
         if self.scroll.needed() {
@@ -618,22 +642,29 @@ impl TaskManager {
 
         let switch = self.switch_rect();
         let end = self.end_rect();
-        let programs = self.rows.iter().filter(|row| row.window.is_some()).count();
+        let programs = self.rows.iter().filter(|row| row.is_program()).count();
         let system = self.rows.len() - programs;
-        let summary = format!(
-            "{programs} {}, {system} system {}",
-            if programs == 1 { "program" } else { "programs" },
-            if system == 1 { "task" } else { "tasks" }
-        );
-        painter.text_fitted(MARGIN, text_y(switch), &summary, switch.x - 12 - MARGIN, theme::TEXT_MUTED, Weight::Regular);
+        let programs = match programs {
+            1 => String::from(tr("1 program")),
+            count => tf!("{count} programs", count = count),
+        };
+        let system = match system {
+            1 => String::from(tr("1 system task")),
+            count => tf!("{count} system tasks", count = count),
+        };
+        // Where there is no room for both, the programs are what matters.
+        let room = switch.x - 12 - MARGIN;
+        let both = format!("{programs}, {system}");
+        let summary = if font::text_width(&both) <= room { &both } else { &programs };
+        painter.text_fitted(MARGIN, text_y(switch), summary, room, theme::TEXT_MUTED, Weight::Regular);
         let touch = Touch::new(self.hover == Part::SwitchTo, self.pressed == Part::SwitchTo)
             .disabled(!self.can_switch())
             .focused(self.focused && self.focus == Focus::SwitchTo);
-        widgets::button(&mut painter, switch, "Switch to", Look::Plain, touch);
+        widgets::button(&mut painter, switch, tr("Switch to"), Look::Plain, touch);
         let touch = Touch::new(self.hover == Part::EndTask, self.pressed == Part::EndTask)
             .disabled(!self.can_end())
             .focused(self.focused && self.focus == Focus::EndTask);
-        widgets::button(&mut painter, end, "End task", Look::Plain, touch);
+        widgets::button(&mut painter, end, tr("End task"), Look::Plain, touch);
     }
 
     /// Draws the window again if something changed.
@@ -685,7 +716,7 @@ impl TaskManager {
             }
             // The box about the network, whenever it shows other amounts.
             let network = match self.network.state {
-                net::State::NoAdapter => String::from(no_adapter(&self.network)),
+                net::State::NoAdapter => String::from(english(no_adapter(&self.network))),
                 state => format!(
                     "{}, sent {}, received {}",
                     state.words(),
@@ -738,11 +769,11 @@ impl TaskManager {
         if row.unsaved {
             // Without the mark for unsaved work some programs put in front
             // of their titles: the sentence says it.
-            let text = format!(
-                "\"{}\" holds work that is not saved. If the program is ended now, that work is lost.",
-                row.name.trim_start_matches('*')
+            let text = tf!(
+                "\"{name}\" holds work that is not saved. If the program is ended now, that work is lost.",
+                name = row.name.trim_start_matches('*')
             );
-            let mut dialog = Dialog::confirm("End task", &text, &["End task", "Cancel"]).warning();
+            let mut dialog = Dialog::confirm(tr("End task"), &text, &[tr("End task"), tr("Cancel")]).warning();
             self.arrange();
             let own = self.window.clone();
             let answer = dialog.run(&own, &mut |canvas| self.paint(canvas));
@@ -1015,7 +1046,7 @@ fn run(window: Rc<Window>) {
 /// Where the program begins: with its window.
 fn main() -> i32 {
     let Some(window) = Window::open() else {
-        println!("The Task Manager shows itself in a window, and the system has given it none.");
+        println!("{}", tr("The Task Manager shows itself in a window, and the system has given it none."));
         return 1;
     };
     run(window);
