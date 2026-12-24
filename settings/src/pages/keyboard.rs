@@ -12,11 +12,11 @@ use alloc::vec::Vec;
 use duffos_sdk::gui::canvas::Rect;
 use duffos_sdk::gui::font;
 use duffos_sdk::gui::icons::Icon;
-use duffos_sdk::gui::keyboard::layout::Layout;
+use duffos_sdk::gui::keyboard::layout::{Choice, Layout, MOST};
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
-use duffos_sdk::gui::widgets::{self, Choice, Chooser, Look, TextField};
+use duffos_sdk::gui::widgets::{self, Chooser, Look, TextField};
 use duffos_sdk::lang::{t, tr};
 use duffos_sdk::registry::system::Settings;
 
@@ -90,7 +90,7 @@ impl Keyboard {
         let above = SWITCH_ROW + HEADING;
         let below = 2 * (GAP + theme::CONTROL_HEIGHT);
         // Whole rows, and no more than there can be layouts.
-        let rows = ((area.h - above - below - 2) / ROW).clamp(1, layouts::MOST as i32);
+        let rows = ((area.h - above - below - 2) / ROW).clamp(1, MOST as i32);
         Rect::new(area.x, area.y + above, area.w, List::height_of(rows as usize))
     }
 
@@ -116,7 +116,7 @@ impl Keyboard {
     /// Whether a button can be used now.
     fn can(&self, button: Part) -> bool {
         match button {
-            Part::Add => self.layouts.len() < layouts::MOST && !layouts::beside(&self.layouts).is_empty(),
+            Part::Add => self.layouts.len() < MOST && !layouts::beside(&self.layouts).is_empty(),
             Part::Remove => self.layouts.len() > 1,
             Part::Up => self.list.cursor > 0,
             _ => false,
@@ -125,7 +125,7 @@ impl Keyboard {
 
     /// Keeps the layouts as they are in the list now, and marks one of them.
     fn keep(&mut self, place: &mut Place<'_>, wanted: &[&'static Layout], cursor: usize) {
-        if let Some(choice) = layouts::choice(wanted) {
+        if let Some(choice) = Choice::of(wanted.iter().copied()) {
             place.change(self, |settings| settings.keyboard = choice);
         }
         self.layouts = layouts::chosen(place.settings());
@@ -138,7 +138,7 @@ impl Keyboard {
     /// one in use stays the one in use.
     fn add(&mut self, place: &mut Place<'_>) {
         let offered = layouts::beside(&self.layouts);
-        let choices = offered.iter().map(|layout| Choice {
+        let choices = offered.iter().map(|layout| widgets::Choice {
             icon: self.picture(),
             label: String::from(layouts::name(layout)),
         });

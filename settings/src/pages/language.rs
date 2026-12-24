@@ -134,7 +134,7 @@ impl Language {
         let question = tf!("Use the {layout} keyboard too?", layout = layouts::name(layout));
         let answers = [tr("Use it"), tr("Leave it as it is")];
         if place.tell(self, Dialog::confirm(tr("Keyboard"), &question, &answers)) == 0 {
-            place.change(self, |settings| layouts::put_to_use(layout, settings));
+            place.change(self, |settings| settings.keyboard = settings.keyboard.with(layout));
         }
     }
 }
