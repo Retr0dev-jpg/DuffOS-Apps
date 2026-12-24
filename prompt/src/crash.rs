@@ -16,6 +16,8 @@
 //! * `crash disk`: a panic in the kernel in the middle of a request to the disk,
 //! * `crash writing`: a panic in the kernel while another of its tasks writes a
 //!   file,
+//! * `crash scheduler`: a panic in the kernel while a processor has its scheduler to
+//!   itself, another one than the one that panics if there are several,
 //! * `crash report damaged`, `crash report misplaced`: spoils what the kernel has
 //!   noted about the place on the disk where the report of a panic goes, for the
 //!   panic that comes next,
@@ -176,7 +178,7 @@ pub fn command(line: &str, session: &mut Session) -> bool {
                 core::hint::spin_loop();
             }
         }),
-        // The nine that follow do not come back where they work.
+        // The ten that follow do not come back where they work.
         "crash" => {
             if let Err(error) = test::panic() {
                 refused(session, line, error);
@@ -194,6 +196,11 @@ pub fn command(line: &str, session: &mut Session) -> bool {
         }
         "crash writing" => {
             if let Err(error) = test::panic_while_writing() {
+                refused(session, line, error);
+            }
+        }
+        "crash scheduler" => {
+            if let Err(error) = test::panic_in_the_scheduler() {
                 refused(session, line, error);
             }
         }
