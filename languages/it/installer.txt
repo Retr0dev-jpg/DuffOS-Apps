@@ -36,7 +36,7 @@
 
 "Trust this maker from now on" = "Fidati di questo autore d'ora in poi"
 "Trust a maker" = "Fidarsi di un autore"
-"What is the maker with the key {key} to be called on this computer?" = "Che nome dare su questo computer all'autore con la chiave {key}?"
+"What is this maker to be called on this computer?\nThe key is {key}." = "Che nome dare a questo autore su questo computer?\nLa sua chiave è {key}."
 # What an administrator is asked for.
 "Install {name} {version}" = "Installare {name} {version}"
 "Install {name} {version}, and trust its maker from now on" = "Installare {name} {version} e fidarsi d'ora in poi del suo autore"

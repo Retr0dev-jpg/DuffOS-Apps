@@ -529,7 +529,7 @@ impl View {
         let window = self.window.clone();
         let mut offered = String::new();
         loop {
-            let text = tf!("What is the maker with the key {key} to be called on this computer?", key = key);
+            let text = tf!("What is this maker to be called on this computer?\nThe key is {key}.", key = key);
             let mut dialog = Dialog::prompt(tr("Trust a maker"), &text, &offered, tr(action));
             if dialog.run(&window, &mut |canvas| self.paint_behind(canvas)) != 0 {
                 return None;
