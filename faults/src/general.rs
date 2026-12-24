@@ -15,7 +15,8 @@ const TURNS: u64 = 2000;
 
 /// Puts numbers that belong to `seed` into all registers but the stack pointer, waits for `turns`
 /// turns of a loop, calls the system, and looks at all of them again. Returns zero if each has its
-/// number, and otherwise some bits.
+/// number, and otherwise some bits. RAX counts the turns, and R15 counts them once more, so an
+/// interrupt that changes RAX shows as well.
 fn keeps(seed: u64, turns: u64) -> u64 {
     let wrong: u64;
     // SAFETY: the call reads no memory of this program and writes none. The two registers that the
@@ -42,6 +43,7 @@ fn keeps(seed: u64, turns: u64) -> u64 {
             "lea r15, [rax + 14]",
             "mov rax, [rsp]",
             "2:",
+            "lea r15, [r15 + 1]",
             "dec rax",
             "jnz 2b",
             "mov eax, {uptime}",
@@ -63,6 +65,7 @@ fn keeps(seed: u64, turns: u64) -> u64 {
             "lea r13, [r13 + rax - 12]",
             "lea r14, [r14 + rax - 13]",
             "lea r15, [r15 + rax - 14]",
+            "sub r15, [rsp]",
             "mov rax, rbx",
             "or rax, rcx",
             "or rax, rdx",
