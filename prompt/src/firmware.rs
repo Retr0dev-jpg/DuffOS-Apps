@@ -5,8 +5,9 @@
 //!   came from and which one comes next,
 //! * `crash firmware next <number>`: the next start takes this entry, once;
 //!   `crash firmware next none` takes the wish back,
-//! * `crash firmware install <GUID> <first sector> <sectors> <file>`: makes an entry
-//!   for a file on the first partition of a disk and puts it first,
+//! * `crash firmware install <GUID> <first sector> <sectors> <file> [<name>]`: makes an
+//!   entry for a file on the first partition of a disk and puts it first; it is called
+//!   DuffOS if there is no other name for it,
 //! * `crash firmware remove <GUID>`: takes away what DuffOS has there for that
 //!   partition,
 //! * `crash firmware wrong`: asks for what no program may have,
@@ -19,6 +20,7 @@
 
 use alloc::format;
 use alloc::string::{String, ToString};
+use alloc::vec::Vec;
 
 use duffos_sdk::Error;
 use duffos_sdk::boot::{self, Failure, HardDrive, LoadOption};
@@ -43,7 +45,9 @@ pub fn command(words: &str, session: &mut Session) {
             match (place, words.next()) {
                 ((Some(guid), Some(first), Some(sectors)), Some(file)) => {
                     let partition = HardDrive { number: 1, first, sectors, guid: Some(guid) };
-                    boot::install_entry(&LoadOption::file(&partition, file, "DuffOS"))
+                    let name = words.collect::<Vec<_>>().join(" ");
+                    let name = if name.is_empty() { "DuffOS" } else { &name };
+                    boot::install_entry(&LoadOption::file(&partition, file, name))
                         .map(|number| format!("The entry is Boot{number:04X}, and it is the first.\n"))
                         .map_err(|error| error.to_string())
                 }
