@@ -339,7 +339,10 @@ pub fn asks_for_the_impossible() -> i32 {
     };
     println!("faults: {} more windows, then: refused ({}).", windows.len(), refusal.message());
     all &= refusal == Error::TooManyWindows && windows.len() + 1 == limits::MAX_WINDOWS;
-    all &= windows.iter().all(|window| sys::ask_plain(about(call::WINDOW_POST, *window), [0; 6]).is_ok());
+    // Each has events of its own.
+    let post = |window: u32| sys::ask_plain(about(call::WINDOW_POST, window), [window.into(), 0, 0, 0, 0, 0]);
+    all &= windows.iter().all(|window| post(*window).is_ok());
+    all &= windows.iter().all(|window| posted(*window) == [u64::from(*window)]);
     let closed = windows.pop().unwrap_or(0);
     all &= close(closed).is_ok() && is_no_window("a window that I have closed", closed);
     all &= posts_too_much(windows[0]) && posts_too_much(main);

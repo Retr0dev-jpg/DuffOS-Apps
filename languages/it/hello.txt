@@ -2,3 +2,17 @@
 # which is for whoever tests the system, in English.
 
 "Hello from outside the kernel!" = "Ciao da fuori dal kernel!"
+
+# The windows of `hello --windows`.
+"Hello, the main window" = "Ciao, la finestra principale"
+"Hello, another window" = "Ciao, un'altra finestra"
+"Hello, a tool" = "Ciao, uno strumento"
+"N opens another window, and T another tool." = "N apre un'altra finestra, T un altro strumento."
+"When I am closed, all others are too." = "Se mi chiudi, si chiudono anche le altre."
+"I am a window like any other." = "Sono una finestra come le altre."
+"When I am closed, the others stay." = "Se mi chiudi, le altre restano."
+"I stay in front of the main window," = "Sto davanti alla finestra principale"
+"and come and go with it." = "e vado e vengo con lei."
+"You typed {typed}" = "Hai scritto {typed}"
+"You clicked at {x}, {y}" = "Hai fatto clic a {x}, {y}"
+"A thread has counted to {count}" = "Un thread ha contato fino a {count}"

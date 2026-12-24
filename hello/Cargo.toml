@@ -6,7 +6,7 @@ publish.workspace = true
 description = "The first DuffOS program: says hello from outside the kernel."
 
 [dependencies]
-duffos-sdk.workspace = true
+duffos-sdk = { workspace = true, features = ["gui"] }
 
 # A program runs inside DuffOS only: there is nothing in it that the test
 # runner of the build machine could start.

@@ -12,12 +12,15 @@
 //! hello.app --watch          follows its branch of the registry while a
 //!                            second copy of itself changes a value there
 //! hello.app --look           says how the user wants things to look
+//! hello.app --windows        opens three windows and says what happens to them
 //! ```
 
 #![no_std]
 #![no_main]
 
 extern crate alloc;
+
+mod windows;
 
 use alloc::format;
 use alloc::string::String;
@@ -330,6 +333,7 @@ fn main() -> i32 {
         ["--watch"] => return watch(),
         ["--touch"] => return touch(),
         ["--look"] => return look(),
+        ["--windows"] => return windows::show(),
         ["--hold", number, address] => {
             return match (number.parse(), address.parse()) {
                 (Ok(number), Ok(address)) => hold(number, address),
