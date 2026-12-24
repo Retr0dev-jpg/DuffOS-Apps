@@ -399,6 +399,7 @@ name = "duffos-boot"
 version = "0.6.0"
 dependencies = [
  "duffos-fs",
+ "duffos-kcore",
  "duffos-lang",
  "duffos-pack",
 ]
