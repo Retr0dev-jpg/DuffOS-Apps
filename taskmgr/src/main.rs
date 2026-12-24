@@ -194,6 +194,11 @@ fn memory_text(bytes: u64) -> String {
     }
 }
 
+/// What the box about the network says where the system uses no adapter.
+fn no_adapter(network: &net::Status) -> &'static str {
+    if network.safe_mode { "off in safe mode" } else { "no adapter" }
+}
+
 /// Where the keyboard is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Focus {
@@ -526,13 +531,13 @@ impl TaskManager {
 
     /// The box about the network: what was sent, with an arrow up, and
     /// what was received, with an arrow down. In words where the computer
-    /// has no adapter.
+    /// has no adapter, or nobody has looked for one.
     fn paint_network(&self, painter: &mut Painter<'_, '_>, index: i32) {
         let tile = self.tile_rect(index);
         painter.round(tile, theme::RADIUS_PANEL, theme::CHROME);
         painter.text_fitted(tile.x + 12, tile.y + 9, "Network", tile.w - 24, theme::TEXT_MUTED, Weight::Regular);
         if self.network.state == net::State::NoAdapter {
-            painter.text_fitted(tile.x + 12, tile.y + 27, "no adapter", tile.w - 24, theme::TEXT_MUTED, Weight::Regular);
+            painter.text_fitted(tile.x + 12, tile.y + 27, no_adapter(&self.network), tile.w - 24, theme::TEXT_MUTED, Weight::Regular);
             return;
         }
         let side = icons::SMALL as i32;
@@ -680,7 +685,7 @@ impl TaskManager {
             }
             // The box about the network, whenever it shows other amounts.
             let network = match self.network.state {
-                net::State::NoAdapter => String::from("no adapter"),
+                net::State::NoAdapter => String::from(no_adapter(&self.network)),
                 state => format!(
                     "{}, sent {}, received {}",
                     state.words(),

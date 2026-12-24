@@ -127,15 +127,22 @@ fn state_words(status: &Status) -> &'static str {
         State::NoAddress if status.automatic => t!("no address yet: asking a DHCP server"),
         State::NoAddress => t!("no address yet"),
         State::NoCable => t!("the cable is out"),
+        State::NoAdapter if status.safe_mode => t!("not started in safe mode"),
         State::NoAdapter => t!("no network adapter that DuffOS knows"),
     }
 }
 
 /// What stands in the place of the adapter where the system uses none. A
 /// laptop without a socket for a cable is told why: it does have an adapter.
-/// In English.
+/// In safe mode nobody has looked for one. In English.
 fn no_adapter(status: &Status) -> &'static str {
-    if status.wifi_unused { t!("none: DuffOS has no driver for Wi-Fi") } else { t!("none|adapter") }
+    if status.safe_mode {
+        t!("not looked for in safe mode")
+    } else if status.wifi_unused {
+        t!("none: DuffOS has no driver for Wi-Fi")
+    } else {
+        t!("none|adapter")
+    }
 }
 
 /// Paints `words` in the middle of `row`, in one line or, if they need

@@ -61,7 +61,7 @@ use duffos_sdk::lang::{locale, shown, t, tf, tr, tr_name};
 use duffos_sdk::notify::{self, Kind, Notification};
 use duffos_sdk::packages::{self, Description, Head, Here, Plan, Recovered};
 use duffos_sdk::system::{self, LogLevel};
-use duffos_sdk::{env, println, test_line};
+use duffos_sdk::{boot, env, println, test_line};
 use files::Disk;
 
 duffos_sdk::program! {
@@ -769,11 +769,18 @@ fn main() -> i32 {
             let placed = on_desktop.then(|| {
                 shortcut::place(&mut Disk, standard::FOLDER, &description.name, &Shortcut::to_program(&description.id))
             });
+            // The Menu of safe mode has the programs of the system alone.
+            let is_safe = boot::info().is_ok_and(|info| info.safe);
+            let in_menu = if is_safe { t!("Safe mode does not show it in the Menu.") } else { t!("It is in the Menu now.") };
             let (found, told): (Words, String) = match placed {
                 Some(Ok(link)) => {
                     test_line!("installer", "put {} on the desktop as {link}", description.id);
-                    const BOTH: &str = t!("It is in the Menu and on the desktop now.");
-                    (text(BOTH), String::from(BOTH))
+                    let both = if is_safe {
+                        t!("It is on the desktop now. Safe mode does not show it in the Menu.")
+                    } else {
+                        t!("It is in the Menu and on the desktop now.")
+                    };
+                    (text(both), String::from(both))
                 }
                 Some(Err(error)) => {
                     let logged = widgets::explain_in_english(error);
@@ -785,17 +792,15 @@ fn main() -> i32 {
                     (
                         Box::new(move || {
                             tf!(
-                                "It is in the Menu now. A shortcut could not be put on the desktop. {why}",
+                                "{menu} A shortcut could not be put on the desktop. {why}",
+                                menu = tr(in_menu),
                                 why = widgets::explain(error)
                             )
                         }),
-                        format!("It is in the Menu now. A shortcut could not be put on the desktop. {logged}"),
+                        format!("{in_menu} A shortcut could not be put on the desktop. {logged}"),
                     )
                 }
-                None => {
-                    const MENU: &str = t!("It is in the Menu now.");
-                    (text(MENU), String::from(MENU))
-                }
+                None => (text(in_menu), String::from(in_menu)),
             };
             let heading = {
                 let package = package.clone();
@@ -807,7 +812,7 @@ fn main() -> i32 {
             let title = heading();
             view.heading = Box::new(heading);
             let told = format!("{} {} is installed. {told}", description.name, description.version);
-            view.end(found, &told, false, (title, String::from(tr("It is in the Menu now."))));
+            view.end(found, &told, false, (title, String::from(tr(in_menu))));
             0
         }
         Err(error) => {
