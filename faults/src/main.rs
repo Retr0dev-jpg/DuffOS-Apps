@@ -3,10 +3,11 @@
 //! Each of its modes is one thing: reading memory of the kernel, dividing
 //! by zero, never ending. The system is expected to end the program, to
 //! say in the log what it did, and to go on as if nothing had happened; or,
-//! where a system call is asked something impossible, to refuse. Three modes do
+//! where a system call is asked something impossible, to refuse. Four modes do
 //! what a program may do: `vector` and `registers`, where the system is expected to
-//! keep others out of its registers, and `places`, where it is expected to load the
-//! program somewhere else each time.
+//! keep others out of its registers, `places`, where it is expected to load the
+//! program somewhere else each time, and `shared`, where the copies of the program have the
+//! same pages for its code.
 //!
 //! ```text
 //! faults.app                 lists the modes
@@ -35,6 +36,7 @@ mod notices;
 mod places;
 mod reach;
 mod registers;
+mod shared;
 mod sound;
 mod threads;
 mod usb;
@@ -56,6 +58,8 @@ duffos_sdk::program! {
     id: "faults",
     name: "Faults",
     version: env!("CARGO_PKG_VERSION"),
+    // So it is without this line too. `shared` makes a copy with another word here.
+    share: "yes",
 }
 
 /// An address in the half of the address space that is the kernel's: the
@@ -69,7 +73,7 @@ const KERNEL_LOW: usize = 0x10_0000;
 /// and returns the code to end with if it was a call that is refused.
 type Mode = fn() -> i32;
 
-const MODES: [(&str, &str, Mode); 46] = [
+const MODES: [(&str, &str, Mode); 48] = [
     ("read-kernel", "reads memory of the kernel", read_kernel),
     ("write-kernel", "writes to memory of the kernel", write_kernel),
     ("jump-kernel", "jumps to an address of the kernel", jump_kernel),
@@ -90,6 +94,8 @@ const MODES: [(&str, &str, Mode); 46] = [
     ("loop-low", "the same, after saying that nobody waits for it", level::endless_in_the_background),
     ("level", "asks to go before other programs", level::choose),
     ("places", "looks whether it is somewhere else each time it is started", places::compare),
+    ("shared", "runs together with copies of itself, which come and go", shared::with_copies),
+    ("shared-full", "starts copies of itself while the memory is full", shared::with_full_memory),
     ("memory", "asks for more memory than a program may have", memory),
     ("hold", "takes all the memory it gets, and uses it until the system needs it", hold::holds_all_memory),
     ("memory-kept", "takes all the memory it gets, to the last page, and keeps it", keep_memory),
@@ -893,6 +899,10 @@ fn main() -> i32 {
         ["vector", "other"] => registers::keep_others(),
         // One of those that `places` starts.
         ["places", "say"] => places::say(),
+        // Those that `shared` starts, and one that a scenario does.
+        ["shared", "copy", how] => shared::copy(how),
+        ["shared", "leave"] => shared::leave(),
+        ["shared", "alone"] => shared::alone(),
         [name] => match MODES.iter().find(|(mode, _, _)| mode == name) {
             Some((_, what, run)) => {
                 println!("faults: this program {what}.");
