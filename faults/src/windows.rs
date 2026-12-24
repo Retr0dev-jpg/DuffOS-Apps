@@ -143,6 +143,15 @@ fn wrong_windows() -> bool {
     all
 }
 
+fn post(window: u32, value: u64) -> Result<u64, Error> {
+    sys::ask_plain(about(call::WINDOW_POST, window), [value, 0, 0, 0, 0, 0])
+}
+
+/// The value in an event, if somebody has posted it.
+fn value_in(record: &[u32; EVENT_BYTES / 4]) -> Option<u64> {
+    (record[0] == event::POSTED).then(|| u64::from(record[5]) << 32 | u64::from(record[1]))
+}
+
 /// Takes the events that wait in a window, and returns the values among them that were posted.
 fn posted(window: u32) -> Vec<u64> {
     let mut values = Vec::new();
@@ -153,9 +162,7 @@ fn posted(window: u32) -> Vec<u64> {
         if answer.is_err() {
             return values;
         }
-        if record[0] == event::POSTED {
-            values.push(u64::from(record[5]) << 32 | u64::from(record[1]));
-        }
+        values.extend(value_in(&record));
     }
 }
 
@@ -164,7 +171,7 @@ fn posts_too_much(window: u32) -> bool {
     let value = |index: usize| u64::MAX - (index as u64 * 0x1_0001_0001);
     let mut taken = 0;
     let refusal = loop {
-        match sys::ask_plain(about(call::WINDOW_POST, window), [value(taken), 0, 0, 0, 0, 0]) {
+        match post(window, value(taken)) {
             Ok(_) => taken += 1,
             Err(error) => break error,
         }
@@ -188,7 +195,9 @@ const FOR_MS: u64 = 2000;
 
 /// Threads that open windows, draw into them, post to them and close them, all at the same time,
 /// while others use windows whose numbers may have gone, and close such as may be there next. No
-/// window is to stay. Returns whether nothing went wrong.
+/// window is to stay. What is posted to one of these windows goes with it, so that the number of
+/// events says nothing; what one thread posts to the main window all the while has to come.
+/// Returns whether nothing went wrong.
 fn all_at_once(main: u32) -> bool {
     static ENDS: AtomicBool = AtomicBool::new(false);
     /// The number of a window that was there a moment ago.
@@ -196,7 +205,14 @@ fn all_at_once(main: u32) -> bool {
     static OPENED: AtomicU32 = AtomicU32::new(0);
     static EVENTS: AtomicU32 = AtomicU32::new(0);
     static GUESSED: AtomicU32 = AtomicU32::new(0);
+    /// How many values the main window was sent, and how many of them have come.
+    static POSTED: AtomicU32 = AtomicU32::new(0);
+    static CAME: AtomicU32 = AtomicU32::new(0);
+    /// The value that ends a thread that waits.
+    const ENOUGH: u64 = 0;
     static WRONG: AtomicU32 = AtomicU32::new(0);
+    // The first of the windows that were closed before this.
+    LAST.store(main + 1, Ordering::Relaxed);
     let opens = || {
         let picture = [0u32; 64 * 4];
         while !ENDS.load(Ordering::Relaxed) {
@@ -246,38 +262,61 @@ fn all_at_once(main: u32) -> bool {
             GUESSED.fetch_add(closed as u32, Ordering::Relaxed);
         }
     };
-    let waits = || {
+    // One value after the other: the next one when the last one has come, so that a thread has to
+    // be woken for each.
+    let posts = move || {
         while !ENDS.load(Ordering::Relaxed) {
-            let mut record = [0u8; EVENT_BYTES];
-            let (at, _) = sys::span_mut(&mut record);
+            let value = POSTED.fetch_add(1, Ordering::Relaxed) + 1;
+            if post(main, value.into()).is_err() {
+                WRONG.fetch_add(1, Ordering::Relaxed);
+            }
+            while CAME.load(Ordering::Relaxed) < value && !ENDS.load(Ordering::Relaxed) {
+                time::yield_now();
+            }
+        }
+    };
+    let waits = move || {
+        loop {
+            let mut record = [0u32; EVENT_BYTES / 4];
+            let arguments = [record.as_mut_ptr() as u64, FOREVER, 0, 0, 0, 0];
             // SAFETY: the kernel writes one event to the address, which is that of the record.
-            match unsafe { sys::ask(call::WINDOW_EVENT_ANY, [at, 50, 0, 0, 0, 0]) } {
-                Ok(_) => {
+            let answer = unsafe { sys::ask(call::WINDOW_EVENT_ANY, arguments) };
+            match (answer, value_in(&record)) {
+                (Ok(window), Some(ENOUGH)) if window == main.into() => return,
+                (Ok(window), Some(value)) if window == main.into() => {
+                    if value != u64::from(CAME.fetch_add(1, Ordering::Relaxed)) + 1 {
+                        WRONG.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+                (Ok(_), _) => {
                     EVENTS.fetch_add(1, Ordering::Relaxed);
                 }
-                Err(Error::TimedOut) => {}
-                Err(_) => {
+                (Err(_), _) => {
                     WRONG.fetch_add(1, Ordering::Relaxed);
+                    return;
                 }
             }
         }
     };
-    let threads: Vec<_> = [
+    let waiting = [thread::spawn("waits", waits), thread::spawn("waits", waits)];
+    let waiting: Vec<_> = waiting.into_iter().flatten().collect();
+    let busy: Vec<_> = [
         thread::spawn("opens", opens),
         thread::spawn("opens", opens),
         thread::spawn("opens", opens),
         thread::spawn("uses", uses),
         thread::spawn("guesses", guesses),
-        thread::spawn("waits", waits),
-        thread::spawn("waits", waits),
+        thread::spawn("posts", posts),
     ]
     .into_iter()
     .flatten()
     .collect();
-    let started = threads.len();
+    let started = busy.len() + waiting.len();
     let _ = time::sleep_ms(FOR_MS);
     ENDS.store(true, Ordering::Relaxed);
-    threads.into_iter().for_each(|thread| thread.join());
+    busy.into_iter().for_each(|thread| thread.join());
+    let told = waiting.iter().all(|_| post(main, ENOUGH).is_ok());
+    waiting.into_iter().for_each(|thread| thread.join());
     let wrong = WRONG.load(Ordering::Relaxed);
     println!(
         "faults: {started} threads opened and closed {} windows ({} of them by a guess) and took {} events; {wrong} calls had another answer.",
@@ -285,9 +324,15 @@ fn all_at_once(main: u32) -> bool {
         GUESSED.load(Ordering::Relaxed),
         EVENTS.load(Ordering::Relaxed)
     );
+    let sent = POSTED.load(Ordering::Relaxed);
+    let all_came = sent > 0 && CAME.load(Ordering::Relaxed) == sent;
+    println!(
+        "faults: {sent} values posted to my main window meanwhile; {}.",
+        if all_came { "all of them came, one after the other" } else { "THEY DID NOT ALL COME" }
+    );
     // The main window is still there and works.
-    let works = sys::ask_plain(about(call::WINDOW_POST, main), [1, 0, 0, 0, 0, 0]).is_ok() && posted(main) == [1];
-    started == 7 && wrong == 0 && works && OPENED.load(Ordering::Relaxed) > 20
+    let works = post(main, 1).is_ok() && posted(main) == [1];
+    started == 8 && wrong == 0 && told && all_came && works && OPENED.load(Ordering::Relaxed) > 20
 }
 
 /// Several programs that open as many windows as they get. Returns what they said.
@@ -353,8 +398,7 @@ pub fn asks_for_the_impossible() -> i32 {
     println!("faults: {} more windows, then: refused ({}).", windows.len(), refusal.message());
     all &= refusal == Error::TooManyWindows && windows.len() + 1 == limits::MAX_WINDOWS;
     // Each has events of its own.
-    let post = |window: u32| sys::ask_plain(about(call::WINDOW_POST, window), [window.into(), 0, 0, 0, 0, 0]);
-    all &= windows.iter().all(|window| post(*window).is_ok());
+    all &= windows.iter().all(|window| post(*window, (*window).into()).is_ok());
     all &= windows.iter().all(|window| posted(*window) == [u64::from(*window)]);
     let closed = windows.pop().unwrap_or(0);
     all &= close(closed).is_ok() && is_no_window("a window that I have closed", closed);
