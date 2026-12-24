@@ -41,7 +41,7 @@ use duffos_sdk::lang::{Say, shown, tf, tr};
 use duffos_sdk::process::{self, Child, Exit};
 use duffos_sdk::registry::{self, Value, key};
 use duffos_sdk::net::{self, Ipv4, Neighbour, Pong, SocketInfo, Status};
-use duffos_sdk::{Error, clipboard, env, io, mem, println, system, time};
+use duffos_sdk::{Error, clipboard, env, io, mem, power, println, system, time};
 use duffos_shell::editor::{Edit, LineEditor};
 use duffos_shell::net::NetError;
 use duffos_shell::{Env, Outcome, ProgramEnd, ProgramRead, Shell, typed_path};
@@ -447,6 +447,16 @@ impl Env for Session {
 
     fn net_sockets(&mut self) -> Result<Vec<SocketInfo>, NetError> {
         net::sockets().map_err(net_error)
+    }
+
+    fn power(&mut self) -> (power::Status, Vec<power::Battery>) {
+        // What nobody can read now is as it was when it was read last.
+        let _ = power::read_now();
+        (power::status(), power::batteries())
+    }
+
+    fn set_brightness(&mut self, percent: u8) -> Result<(), String> {
+        power::set_brightness(percent).map_err(|error| words(&error))
     }
 
     fn wait_ms(&mut self, milliseconds: u64) {
