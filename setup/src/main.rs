@@ -150,6 +150,8 @@ struct App {
     focus: Stop,
     hovered: Option<(Stop, usize)>,
     pressed: Option<Stop>,
+    /// The page on which the last click was that is not one of a quick series.
+    clicked: Page,
     /// How much of what a page scrolls is above what is in view: disks, pixels of the
     /// choices, or lines of the plan.
     scrolled: usize,
@@ -676,6 +678,13 @@ impl App {
 
     /// The left button of the mouse went down.
     fn mouse_down(&mut self, x: i32, y: i32, clicks: u8) {
+        // Two quick clicks on "Next" mean that button. The next page can have another one
+        // in the same place, "Back" or even "Install", which nobody has seen yet.
+        if clicks <= 1 {
+            self.clicked = self.page;
+        } else if self.clicked != self.page {
+            return;
+        }
         if self.scrollbar.contains(x, y) {
             self.scrolled = self.scrollbar.press(x, y).unwrap_or(self.scrolled);
             return;
@@ -683,12 +692,6 @@ impl App {
         let Some((stop, row)) = self.at(x, y) else {
             return;
         };
-        // The button that begins lies where "Next" was on the page before. The second
-        // click of somebody who has clicked twice there means that one: they have not
-        // read the plan.
-        if clicks > 1 && (self.page, stop) == (Page::Ready, Stop::Button(0)) {
-            return;
-        }
         self.focus = stop;
         self.pressed = Some(stop);
         match (stop, self.page) {
@@ -861,6 +864,7 @@ fn main() -> i32 {
         focus: Stop::List,
         hovered: None,
         pressed: None,
+        clicked: Page::Looking,
         scrolled: 0,
         scrollbar: Scrollbar::new(true),
         in_front: true,
