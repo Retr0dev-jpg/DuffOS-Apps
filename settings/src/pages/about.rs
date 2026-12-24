@@ -18,8 +18,7 @@ use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Choice, Chooser, Look};
 use duffos_sdk::lang::{locale, shown, t, tf, tr};
 use duffos_sdk::registry::system::Settings;
-use duffos_sdk::system;
-use duffos_sdk::{files as fs, time};
+use duffos_sdk::{boot, files as fs, system, time};
 
 use crate::page::{self, Page};
 
@@ -92,7 +91,15 @@ impl About {
             (Some(size), _) => format!("{size}"),
             (None, _) => String::from(tr("none")),
         };
-        let mut facts = vec![(tr("System"), format!("DuffOS {}", info.version)), (tr("Processor"), self.processor.clone())];
+        let mut facts = vec![(tr("System"), format!("DuffOS {}", info.version))];
+        let start = boot::info().ok();
+        if let Some(before) = start.as_ref().and_then(|start| start.before.as_ref()) {
+            facts.push((tr("Version before"), tf!("DuffOS {version} (F8 at the start)", version = before)));
+        }
+        if let Some(failed) = start.as_ref().and_then(|start| start.failed.as_ref()) {
+            facts.push((tr("Last update"), tf!("{version} did not get to the desktop", version = failed)));
+        }
+        facts.push((tr("Processor"), self.processor.clone()));
         if self.present > 1 {
             facts.push((tr("Processors"), self.processors_words(settings)));
         }
@@ -230,6 +237,11 @@ impl Page for About {
                 self.next_in_use(place.settings()),
                 place.keyboard_told()
             ));
+        }
+        if let Ok(start) = boot::info() {
+            for (version, what) in [(start.before, "version before"), (start.failed, "did not get to the desktop")] {
+                told.extend(version.map(|version| format!("; {what}: {version}")));
+            }
         }
         told
     }

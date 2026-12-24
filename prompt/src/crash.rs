@@ -27,6 +27,9 @@
 //!   asks for what nobody gets (`disks.rs`),
 //! * `crash way`, and more words behind it: looks at the way from a program into the
 //!   kernel and back (`way.rs`),
+//! * `crash update <version>`: has the next start try a version that lies in
+//!   `/System/Versions`, as the program for updates does once it has put it there
+//!   (`update.rs`),
 //! * `crash hang`: asks for a shutdown and never reacts again,
 //! * `crash stall`: never reacts again, and that is all,
 //! * `crash program`: this program writes to memory that is not there,
@@ -93,7 +96,7 @@ use duffos_sdk::system::{self, test};
 use duffos_sdk::{Error, env, mem, sys, thread, time};
 use duffos_shell::Env;
 
-use crate::{PROGRAM_WAIT_MS, Session, disks, firmware, way};
+use crate::{PROGRAM_WAIT_MS, Session, disks, firmware, update, way};
 
 /// How long one run of `crash programs` may take, in milliseconds.
 const RUN_MS: u64 = 30_000;
@@ -161,6 +164,10 @@ pub fn command(line: &str, session: &mut Session) -> bool {
     }
     if let Some(words) = line.strip_prefix("crash way") {
         way::command(words, session);
+        return true;
+    }
+    if let Some(version) = line.strip_prefix("crash update ") {
+        update::command(version.trim(), session);
         return true;
     }
     if let Some(rest) = line.strip_prefix("crash programs ") {

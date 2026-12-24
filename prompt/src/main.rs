@@ -24,6 +24,7 @@ mod crash;
 mod disks;
 mod firmware;
 mod terminal;
+mod update;
 mod way;
 
 use alloc::format;
