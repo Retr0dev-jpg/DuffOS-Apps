@@ -393,7 +393,11 @@ fn notes(made: &duffos_pack::host::Made, file: &str, system: &str, signed: bool)
          | `{file}.sha256` | Its SHA-256 checksum: `sha256sum --check {file}.sha256` |",
         made.bytes.len().div_ceil(1024)
     );
-    let made_for = format!("Made for DuffOS {system}: the program was built against the SDK of that version.");
+    let mut made_for = format!("Made for DuffOS {system}: the program was built against the SDK of that version.");
+    if !description.needs.is_empty() {
+        let needs = duffos_pack::needs::Need::text(&description.needs);
+        made_for.push_str(&format!(" It needs `{needs}`; the Installer refuses it as long as something of that is missing."));
+    }
     let reaches = "A package gets to a machine as a file on the volume of the system, where a double click on it in the \
                    File Explorer starts the Installer. `curl -o` with the address of the file fetches it there; the \
                    README of this repository says how it gets there without a network.";
@@ -725,6 +729,7 @@ mod tests {
             version: "1.1.0".into(),
             program: "clock.app".into(),
             about: "Shows the time and the date.".into(),
+            needs: Vec::new(),
         };
         assert_eq!(release_name(&description), "clock-1.1.0");
 
@@ -747,11 +752,15 @@ mod tests {
         assert!(words.ends_with("\n\nThe package is not signed: its sums show that it arrived as it was made, not who made it.\n"), "{words}");
         assert!(words.contains("`curl -o` with the address of the file"), "{words}");
 
+        assert!(!words.contains("It needs"), "{words}");
+
         // A program that says nothing about itself gets no empty sentence.
         made.description.about.clear();
+        made.description.needs = duffos_pack::needs::Need::list("words >= 1.2, system >= 0.7.0").unwrap();
         let words = notes(&made, "clock-1.1.0.duff", "0.4.0", true);
         assert!(words.contains("\n\nThe package is signed. ") && !words.contains("not signed"), "{words}");
         assert!(words.contains("(https://github.com/Retr0dev-jpg/DuffOS).\n\n| File |"), "{words}");
+        assert!(words.contains(" It needs `words >= 1.2, system >= 0.7.0`; the Installer refuses it "), "{words}");
     }
 
     #[test]
