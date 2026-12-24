@@ -28,7 +28,7 @@ here are single programs, each with a version of its own
 
 | Folder | What it is |
 |---|---|
-| `notepad/`, `explorer/`, `prompt/`, `settings/`, `taskmgr/` | The five programs of the desktop. They go to `/System/Apps` on the volume, and the Menu always lists them. The Command Prompt runs files with commands too: `prompt.app <file>` in a window that stays until Enter, `prompt.app -c <commands>` in one that ends with them. Its language and its commands are in `crates/shell` of the system. |
+| `notepad/`, `explorer/`, `prompt/`, `settings/`, `taskmgr/` | The five programs of the desktop. They go to `/System/Apps` on the volume, and the Menu always lists them. The Command Prompt runs files with commands too: `prompt.app <file>` in a window that stays until Enter, `prompt.app -c <commands>` in one that ends with them. Its language and its commands are in `crates/shell` of the system. In a test build of the system it has the command `crash`, whose words are at the top of `prompt/src/crash.rs`. Settings has thirteen pages ([A new page in Settings](#a-new-page-in-settings)). |
 | `calc/` | The sixth, the Calculator, which the Menu lists too: with the keys of a pocket calculator, with functions, and with whole numbers in four bases. What it works out and what its keys do is in `crates/calc` of the system. |
 | `installer/` | The seventh program of the system: installs a program from its package, into the Menu and, unless the user clears the box that offers it, with a shortcut on the desktop. The File Explorer starts it for a file whose name ends with `.duff`. |
 | `desktop/` | The eighth: the icons on the background of the screen, which are the files and folders of `/Home/Desktop`. The system starts it with the desktop, behind every window, and starts it again when it ends. The Menu does not list it. |
@@ -50,7 +50,7 @@ here are single programs, each with a version of its own
 | `beep/` | Plays tones ([Sound](#sound)): one as high, as long and as loud as its arguments say, or one until Ctrl+C. The other words show what the system does with a program that does it badly, which is late, stops, ends too soon, does what it may not or wants too many sounds at once; `beep.app list` says what plays and who. The words are at the top of `beep/src/main.rs`. It has no window. |
 | `clock/` | A program that is distributed as a package: Clock 2.0.0, which brings a text file along (`clock/files/`). Four pages: the time, alarms, a timer, and a stopwatch with laps. An alarm, and a timer that is over, are told by a notification too; the name of a page as its argument (`clock.app Timer`) opens that one. |
 | `clock-seconds/` | Clock 2.1.0: the source of `clock`, built so that the page Clock can show the seconds too. It is there so that a newer version can be installed over an older one. |
-| `faults/` | Does on purpose what a program may not do (reads kernel memory, divides by zero, asks the processor where the kernel has its tables, never ends ...), to show that the system ends it and nothing else. Some modes show what a program may do: `vector` keeps numbers in the vector registers while another program does the same, and `registers` in all others while it calls the system, `replace` puts files in the place of others, `notify` tells the user something, and more of it than it may, `level` asks to go before other programs, and `loop-low` works without an end and says first that nobody waits for it. Others try what threads, further windows and disks do not give: one thread takes memory away that another one is just handing to the system, a program ends in the middle of it, windows of somebody else are drawn into, numbers at the edges of what there can be go into every call there is, sounds are asked for that cannot be (`sound`). Two are for what is to stay in front of every program: `windows-flicker` opens a window and closes it again all the time, and `windows-behind` wants a menu and the front although it has lost the keyboard. `read-kernel <address>` reads at a place that the test names. `places` looks whether it is somewhere else each time it is started. It also writes damaged copies of itself, and packages that are wrong, for the system and the Installer to refuse. The scenarios of the system run every mode of it but `sse`, for which QEMU does not do what a processor does. |
+| `faults/` | Does on purpose what a program may not do (reads kernel memory, divides by zero, asks the processor where the kernel has its tables, never ends ...), to show that the system ends it and nothing else. Some modes show what a program may do: `vector` keeps numbers in the vector registers while another program does the same, and `registers` in all others while it calls the system, `replace` puts files in the place of others, `notify` tells the user something, and more of it than it may, `level` asks to go before other programs, and `loop-low` works without an end and says first that nobody waits for it. Others try what threads, further windows and disks do not give: one thread takes memory away that another one is just handing to the system, a program ends in the middle of it, windows of somebody else are drawn into, numbers at the edges of what there can be go into every call there is, sounds are asked for that cannot be (`sound`). Two are for what is to stay in front of every program: `windows-flicker` opens a window and closes it again all the time, and `windows-behind` wants a menu and the front although it has lost the keyboard. `read-kernel <address>` reads at a place that the test names. `places` looks whether it is somewhere else each time it is started. `hold` takes all the memory it gets and goes on using it, until the system ends it because others need it. That makes 43 modes, which `faults.app` alone lists. It also writes damaged copies of itself, and packages that are wrong, for the system and the Installer to refuse. The scenarios of the system run every mode of it but `sse`, for which QEMU does not do what a processor does. |
 | `languages/` | The texts of the programs in other languages: a folder for each language, a file for each program ([Texts in other languages](#texts-in-other-languages)). |
 | `xtask/` | The tool of this folder (`cargo xtask ...`). |
 | `programs.txt` | The list of the programs, and where each goes on the volume of DuffOS. |
@@ -86,7 +86,7 @@ here are single programs, each with a version of its own
 | Curves | 0.6.0 | `curves/` | In the image of the system as `/samples/curves.app` |
 | Beep | 0.6.0 | `beep/` | In the image of the system as `/samples/beep.app`. It has no window, so there is no package of it |
 
-The fourteen programs of the system, Peek, Hello, Faults, Threads, Knock,
+The fifteen programs of the system, Peek, Hello, Faults, Threads, Knock,
 Curves and Beep carry the version of the system they belong to, which is the
 version of this workspace (`[workspace.package]` in `Cargo.toml`). Clock has a
 version of its own, in the `Cargo.toml` of its folder. `cargo test` holds this
@@ -231,8 +231,11 @@ fn main() -> i32 {
   `appearance` (how the user wants things to look) and `lang` (the texts in the
   language of the user; see "Themes" and "Texts in other languages" below),
   `notify` (telling the user something when the window is not in front; see
-  "Notifications" below), `sound` (playing; see "Sound" below), `mem`, `cpu`
-  (what the processor can do that not every one can), `process` (ending,
+  "Notifications" below), `sound` (playing; see "Sound" below), `power` (the
+  battery, the plug, the temperature and the brightness; see "The battery and
+  the brightness" below), `mem`, `system` (the computer: its version, its
+  processors, how its memory is used, `system::memory()`), `cpu` (what the
+  processor can do that not every one can), `process` (ending,
   starting another program, reading what it writes, waiting for it, and
   `set_level`, by which a program says that nobody waits for its work),
   `thread` and `sync` (several things at the same time; see "Threads" below),
@@ -250,16 +253,21 @@ fn main() -> i32 {
   smaller, and how it lies in a part of a window), `gui::widgets` (buttons,
   text fields, scroll bars, dialogs, which can carry a box to tick under their
   text or ask for a password (`Dialog::masked`), the file picker, the chooser
-  of "Open with", the panel to print), `print` (see "Printing" below),
+  of "Open with", the panel to print, and `Slider`, a knob on a line for how
+  loud, how bright or how far something is), `print` (see "Printing" below),
   `gui::text` (text that is being edited), `gui::keyboard` (the layouts the
   keyboard can have), `clipboard`, `drag` (things carried from one window to
   another with the mouse; see "Dragging" below), `files` (copying, moving and
-  deleting with a report of what was done), and two that are for the programs
+  deleting with a report of what was done), and three that are for the programs
   of the system only: `boot` (how this system was started, in safe mode for
-  instance, and what the computer starts, as its firmware has it: so far only a
-  command for the tests asks for the second) and `disk` (the disks as such: a
-  program can read any sector, and write to the part it has claimed; nothing
-  but the tests uses it before there is a program that installs DuffOS).
+  instance, which version one could go back to, and what the computer starts, as
+  its firmware has it: so far only a command for the tests asks for the last),
+  `disk` (the disks as such: a program can read any sector, and write to the
+  part it has claimed; nothing but the tests uses it before there is a program
+  that installs DuffOS) and `update` (`prepare` says whether the next start can
+  try a version that lies in `/System/Versions`, and what it would cost, `enter`
+  has it do so; nothing but the tests uses it before there is a program that
+  fetches one).
 * The keys a program is told of are those of the layout the user has chosen:
   `Key::Character` is the letter that came out, whatever key it is on, and
   Ctrl+Z is the key that says Z. The right Alt key, where it brings the third
@@ -281,6 +289,12 @@ fn main() -> i32 {
   own, runs an instruction that is the kernel's) is ended by the system, which
   writes the reason to the log and hands it to whoever started the program. If
   the program had a window, the desktop says so in a notification.
+* **A program can be ended without having done anything wrong**, when the memory
+  of the whole computer runs out. It is not asked, and what is not saved is
+  lost. One of others goes before one of the system; among those one without
+  unsaved work (`set_unsaved`) before one that has some, one that is behind
+  before the one the user works in, and then the one that has the most memory.
+  Before it comes to that, programs that want more memory get none.
 * A program may read every file. It may change files under `/Home`, and
   elsewhere outside `/System` and `/Apps`; those two are for the programs
   of the system, which are the files in `/System/Apps`. The same holds
@@ -590,8 +604,8 @@ if cpu::has(Feature::Avx2) { /* a function with #[target_feature(enable = "avx2"
   of the ready-made targets with these registers that fits. Nothing of Linux
   gets into it, and there is no standard library: the crates it uses have to be
   `no_std`, like those of every program here. `.cargo/config.toml` says more.
-* `curves/` is the example, and the PDF Viewer is the one program of the system
-  that is built like this.
+* `curves/` is the example, and the PDF Viewer and Player are the programs of
+  the system that are built like this.
 
 ### Themes
 
@@ -744,9 +758,56 @@ fn play(samples: &[i16]) -> Result<(), Error> {
 * An `Output` that is dropped is played to its end, also when the program ends
   by itself meanwhile. One that is still open when a program ends fades out at
   once.
+* **The keys for music that a keyboard has** come as `WindowEvent::Media`
+  (`PlayPause`, `Next`, `Previous`, `Stop`) to the program that has played
+  something last, whichever window is in front. A program that has nothing to
+  stop or to go on with passes over them.
 * `sound::tone` makes tones, and `sound::list` says which devices there are and
-  what plays: to a program of the system what all play, to any other its own.
-* Nothing can be recorded yet. `beep.app` is the example.
+  what plays: to a program of the system what all play, to any other its own. Of
+  a device it says whether it is the one in use, whether nothing is plugged into
+  it (`is_empty`), and whether it has the volume for headphones
+  (`is_headphones`). Its name is English; `sound::device::shown` has it in the
+  language of the user. How loud everything is and which device is used are keys
+  of the registry, `system/sound/...`, which only a program of the system may
+  write.
+* Nothing can be recorded yet. `beep.app` is the example, and `player/` a
+  program that plays files in a thread of its own.
+
+### The battery and the brightness
+
+```rust
+use duffos_sdk::lang::shown;
+use duffos_sdk::power::{self, Level};
+use duffos_sdk::println;
+
+fn main() -> i32 {
+    let status = power::status();
+    if status.has_battery {
+        println!("Battery: {}", shown(&Level(status)));     // 87 %, 2 h 55 min left
+    }
+    for battery in power::batteries() {
+        println!("{} by {}", battery.model, battery.maker);
+    }
+    0
+}
+```
+
+* The system reads the battery twice a minute, and at once when the plug or the
+  battery says that something is new. Whoever asks gets what was read last, and
+  waits for nothing. **What a computer does not have, or does not say, is not
+  there in the answer**, so a program shows what there is and has no empty
+  lines.
+* `Level`, `Contents` and `Degrees` are the words for it, the same ones the
+  taskbar, Settings and the command `power` have.
+* `power::set_brightness` (per cent) and `power::step_brightness` (one level, as
+  the keys do) are for the programs of the system, and so is `power::read_now`,
+  which waits until everything was read anew. `Error::NotOffered` is the answer
+  of a computer whose brightness DuffOS cannot change.
+* The user is warned by the system, and the computer is shut down by it when the
+  battery is empty. A program has nothing to do for that but to say with
+  `set_unsaved` when there is something to save.
+* The command `power` (`crates/shell` of the system) and the page *Power* of
+  Settings are the examples.
 
 ### Random numbers and universal time
 
@@ -990,7 +1051,7 @@ and the version of the program, as the program says them of itself:
 
 There is a release of every program that has a window and is not part of the
 system: Clock, in both versions, and Peek. (Curves is newer than those releases
-and has none yet.) There is none of the fourteen programs of the system: they
+and has none yet.) There is none of the fifteen programs of the system: they
 come with the system, in every image of it, and the Installer refuses a package
 whose program has the id of one of them. Hello, Faults, Threads, Knock and Beep
 ask for no window, and a program that asks for none cannot be packed. The
@@ -1049,7 +1110,9 @@ the scenarios read. What all pages have in common, such as the list at the
 left, Tab and a button that acts when it is let go, is in `page.rs` and
 `frame.rs`; a row that is on or off is in `switch.rs`, and a list to choose
 from in `list.rs`. A new page is such a file and one line in the list `pages!`
-of `pages/mod.rs`, at the place where it is to stand.
+of `pages/mod.rs`, at the place where it is to stand. A page has to fit into the
+smallest window; *Power* can have more than fits, and moves by whole blocks
+(`pages/power.rs`).
 
 ## How a program is linked
 
