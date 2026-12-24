@@ -9,7 +9,7 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use duffos_sdk::abi::{Error, FOREVER, WindowSpec, call, event, window as limits};
 use duffos_sdk::{env, println, process, sys, thread, time};
 
-use crate::{KERNEL_HIGH, refused};
+use crate::{KERNEL_HIGH, endless, refused};
 
 /// An address of the kernel, as a call takes one.
 const KERNEL: u64 = KERNEL_HIGH as u64;
@@ -55,8 +55,19 @@ pub fn opens_as_many_as_it_gets() -> i32 {
     0
 }
 
-/// Ends while its windows are open, and while its threads wait for what happens to them and draw
-/// into them.
+/// Computes without a pause, with a main window, another one and a tool: whichever of them the
+/// user works in, the program is the one in front.
+pub fn computes_with_windows() -> i32 {
+    let tool = WindowSpec { flags: limits::OPEN_TOOL, ..SMALL };
+    if [SMALL, SMALL, tool].iter().any(|spec| open(spec).is_err()) {
+        println!("faults: A WINDOW THAT CAN BE WAS REFUSED.");
+        return 3;
+    }
+    endless()
+}
+
+/// Ends while its windows are open, and while its threads wait for what happens to them, draw
+/// into them, and open and close others.
 pub fn ends_with_windows() -> i32 {
     static WAITING: AtomicU32 = AtomicU32::new(0);
     let window = open_some() as u32;
@@ -73,16 +84,21 @@ pub fn ends_with_windows() -> i32 {
         // SAFETY: the kernel only reads the picture.
         while unsafe { sys::ask(about(call::WINDOW_DRAW, window), [picture.as_ptr() as u64, 64, 0, 0, 64, 4]) }.is_ok() {}
     };
+    let opens = || {
+        WAITING.fetch_add(1, Ordering::Relaxed);
+        while matches!(open(&SMALL).and_then(close), Ok(_) | Err(Error::TooManyWindows)) {}
+    };
     let threads = [
         thread::spawn("waits for any", move || waits(call::WINDOW_EVENT_ANY)),
         thread::spawn("waits for one", move || waits(about(call::WINDOW_EVENT, window))),
         thread::spawn("draws", draws),
+        thread::spawn("opens", opens),
     ];
     if window == 0 || threads.iter().any(Result::is_err) {
         println!("faults: THERE IS NO WINDOW OR NO THREAD FOR ME.");
         return 3;
     }
-    while WAITING.load(Ordering::Relaxed) < 3 {
+    while (WAITING.load(Ordering::Relaxed) as usize) < threads.len() {
         time::yield_now();
     }
     0
