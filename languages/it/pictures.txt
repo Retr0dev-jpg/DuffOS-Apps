@@ -1,6 +1,5 @@
-# Italian: the program Pictures. What is wrong with a file is said in the file of
-# the same name in the repository of the system, and the name of the program is in
-# common.txt.
+# Italian: the program Pictures. What is wrong with a file is said in common.txt in
+# the repository of the system, and so is the name of the program.
 
 # --- The window -------------------------------------------------------------------
 
@@ -8,8 +7,6 @@
 "Opening {name}..." = "Apertura di {name}..."
 "{width} x {height}" = "{width} x {height}"
 "{percent} %" = "{percent}%"
-# Which one it is of those in the folder.
-"{place} of {count}" = "{place} di {count}"
 
 # --- The buttons ------------------------------------------------------------------
 # What a button does, and its key: beside six buttons, 48 characters on a screen of

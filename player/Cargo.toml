@@ -1,0 +1,16 @@
+[package]
+name = "player"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Player: plays WAV, FLAC, MP3 and Ogg Vorbis files, a program of DuffOS."
+
+[dependencies]
+# The decoders of MP3 and Ogg Vorbis calculate with floating-point numbers.
+duffos-sdk = { workspace = true, features = ["gui", "float"] }
+# What is played, and when: the way from the files to what is heard, and the list.
+duffos-player = { workspace = true, features = ["float"] }
+# The picture on the cover.
+duffos-picture = { workspace = true }
+# The order of the files in a folder.
+duffos-explorer = { workspace = true }

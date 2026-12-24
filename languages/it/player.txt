@@ -1,0 +1,42 @@
+# Italian: the program Player. What is wrong with a file is said in the file of the same
+# name in the repository of the system, and the name of the program is in common.txt.
+
+# --- The window -------------------------------------------------------------------
+
+# In the place of the title, as long as no file was opened.
+"Nothing is playing" = "Nessun brano"
+"Open music, or drop it here" = "Apri un brano o trascinalo qui"
+"Opening the file..." = "Apertura del file..."
+
+# --- The buttons ------------------------------------------------------------------
+# What a button does, and its key: 45 characters on a screen of 640x480.
+
+"Open another file (Ctrl+O)" = "Apri un altro file (Ctrl+O)"
+"Previous (Ctrl+Left)" = "Brano precedente (Ctrl+Sinistra)"
+"Next (Ctrl+Right)" = "Brano successivo (Ctrl+Destra)"
+"Play (Space)" = "Riproduci (Spazio)"
+"Pause (Space)" = "Pausa (Spazio)"
+"Volume of Player (+ and -)" = "Volume del Lettore (+ e -)"
+# What pressing the button changes to, and in the menu.
+"Repeat all of them" = "Ripeti tutti i brani"
+"Repeat this file" = "Ripeti questo brano"
+"Repeat nothing" = "Non ripetere"
+
+# --- The menu ---------------------------------------------------------------------
+
+"Play this file" = "Riproduci questo file"
+"Play" = "Riproduci"
+"Pause" = "Pausa"
+"Previous" = "Precedente"
+"Next" = "Successivo"
+
+# --- What cannot be played --------------------------------------------------------
+
+# Behind it: "non è un file audio".
+"{name} cannot be played: {why}." = "Impossibile riprodurre {name}: {why}."
+"Nothing can be played: {why}." = "Impossibile riprodurre: {why}."
+"There is nothing to play in {folder}." = "In {folder} non c'è nulla da riprodurre."
+"There is no device to hear it with." = "Non c'è un dispositivo audio per ascoltarlo."
+
+# When it is started where there is no desktop.
+"Player shows itself in a window, and the system has given it none." = "Lettore si mostra in una finestra, e il sistema non gliene ha data nessuna."

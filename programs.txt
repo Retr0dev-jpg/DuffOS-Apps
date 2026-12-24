@@ -24,6 +24,7 @@ desktop /System/Apps/desktop.app
 message /System/Apps/message.app
 archive /System/Apps/archive.app
 pictures /System/Apps/pictures.app
+player  float /System/Apps/player.app
 curl    /System/Apps/curl.app
 pdf-viewer float /System/Apps/pdf.app
 # A program that is not part of the system goes on the volume as a

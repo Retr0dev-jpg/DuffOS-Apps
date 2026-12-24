@@ -22,6 +22,8 @@
 "Create" = "Crea"
 "Made {name}." = "Creato {name}."
 "Kind" = "Tipo"
+# Which one it is of those in the folder.
+"{place} of {count}" = "{place} di {count}"
 "New" = "Nuovo"
 # What a new thing is called until it is given another name.
 "New folder" = "Nuova cartella"

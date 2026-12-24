@@ -473,6 +473,16 @@ name = "duffos-lang"
 version = "0.6.0"
 
 [[package]]
+name = "duffos-media"
+version = "0.6.0"
+dependencies = [
+ "duffos-audio",
+ "duffos-lang",
+ "libm",
+ "nanomp3-core",
+]
+
+[[package]]
 name = "duffos-net"
 version = "0.6.0"
 dependencies = [
@@ -498,6 +508,14 @@ dependencies = [
  "zune-core",
  "zune-jpeg",
  "zune-png",
+]
+
+[[package]]
+name = "duffos-player"
+version = "0.6.0"
+dependencies = [
+ "duffos-audio",
+ "duffos-media",
 ]
 
 [[package]]
@@ -916,6 +934,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "nanomp3-core"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "63fa2238e662d3d3c1a71168b3278f23422cf9bf76f6943ee6b1c2581d74eb5c"
+
+[[package]]
 name = "notepad"
 version = "0.6.0"
 dependencies = [
@@ -1085,6 +1109,16 @@ checksum = "451913da69c775a56034ea8d9003d27ee8948e12443eae7c038ba100a4f21cb7"
 dependencies = [
  "der",
  "spki",
+]
+
+[[package]]
+name = "player"
+version = "0.6.0"
+dependencies = [
+ "duffos-explorer",
+ "duffos-picture",
+ "duffos-player",
+ "duffos-sdk",
 ]
 
 [[package]]
