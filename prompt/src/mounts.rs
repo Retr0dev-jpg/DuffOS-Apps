@@ -12,7 +12,9 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 
+use duffos_fs::parts;
 use duffos_sdk::abi::{VolumeRecord, call, volume as abi};
+use duffos_sdk::disk::{self, OpenDisk};
 use duffos_sdk::volumes::{self, Volume};
 use duffos_sdk::{Error, fs, sys};
 use duffos_shell::Env;
@@ -163,8 +165,6 @@ fn ask_with_wrong_buffers(answers: &mut Answers) -> Result<(), String> {
         answers.expect(what, answer.map(|_| 0), expected.map(|()| 0));
     };
     of("the volume of a file that is not there", "/tmp/nothing.txt", Ok(()));
-    of("the volume of the folder of the volumes", "/Volumes", Err(Error::NotFound));
-    of("the volume of one that is not there", "/Volumes/Nobody/a.txt", Err(Error::NotFound));
     of("the volume of no path", "", Err(Error::InvalidName));
     let (path_at, path_len) = sys::span(b"/");
     answers.expect("the volume into the kernel", ask(call::FS_VOLUME, [path_at, path_len, OF_THE_KERNEL, len, 0, 0]), Err(Error::BadAddress));
@@ -174,18 +174,29 @@ fn ask_with_wrong_buffers(answers: &mut Answers) -> Result<(), String> {
     Ok(())
 }
 
-/// Opening it twice, closing it twice, a report before there was a check, and a disk for
-/// this program itself while the volume on it is open.
+/// Opening it twice, closing it twice, a report before there was a check, paths beside it, and
+/// a disk for this program itself while the volume on it is open.
 fn ask_for_two_at_once(answers: &mut Answers, volume: &Volume) {
     let id = volume.id;
     let mut room = vec![0u8; 512];
     let (at, len) = sys::span_mut(&mut room);
-    let begin = if volume.partition == 0 { 0 } else { 2048 };
+    // Where it begins only the table of its disk says.
+    let disks = disk::list().unwrap_or_default();
+    let place = disks.iter().find(|disk| disk.number == volume.disk).and_then(|disk| {
+        let parts = parts::find(&mut OpenDisk::new(disk)).ok()?;
+        parts.into_iter().find(|part| part.partition == volume.partition)
+    });
+    let begin = place.map_or(u64::MAX, |part| part.first);
     let claim = || ask(call::DISK_CLAIM, [volume.disk.into(), begin, 8, 0, 0, 0]);
 
     answers.expect("opening it", control(abi::CONTROL_OPEN, id.into()), Ok(0));
     answers.expect("opening it again", control(abi::CONTROL_OPEN, id.into()), Ok(0));
     answers.expect("a report before a check", ask(call::VOLUME_REPORT, [id.into(), at, len, 0, 0, 0]), Err(Error::NotFound));
+    for (what, path) in [("the volume of their folder", "/Volumes"), ("the volume of nobody", "/Volumes/Nobody/a.txt")] {
+        answers.expect(what, volumes::of(path).map(|volume| volume.id.into()), Err(Error::NotFound));
+    }
+    let own = format!("/volumes/{}/a.txt", volume.name);
+    answers.expect("its own number", volumes::of(&own).map(|volume| volume.id.into()), Ok(id.into()));
     answers.expect("its disk for this program", claim(), Err(Error::InUse));
     answers.expect("closing it", control(abi::CONTROL_EJECT, id.into()), Ok(0));
     answers.expect("closing it again", control(abi::CONTROL_EJECT, id.into()), Ok(0));
