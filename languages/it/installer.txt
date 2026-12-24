@@ -17,6 +17,7 @@
 # --- What is known of the package -------------------------------------------------
 # Each in front of what is known.
 
+"Signed by" = "Firmato da"
 "Goes to" = "Va in"
 "{folder}, and into the Menu" = "{folder}, e nel Menu"
 "Needs" = "Occupa"
@@ -26,8 +27,19 @@
 "not yet" = "non ancora"
 
 "The package was read and is whole." = "Il pacchetto è stato letto ed è integro."
-"Packages are not signed: nothing says who made this one." = "I pacchetti non sono firmati: nulla dice chi ha fatto questo."
+"It is not signed: nothing says who made it." = "Non è firmato: nulla dice chi l'ha fatto."
+"This computer does not know who signed it." = "Questo computer non sa chi l'ha firmato."
+"It was signed by the same unknown maker as the installed version." = "È firmato dallo stesso sconosciuto della versione installata."
 "Put a shortcut on the desktop" = "Metti un collegamento sul desktop"
+
+# --- Trusting a maker -------------------------------------------------------------
+
+"Trust this maker from now on" = "Fidati di questo autore d'ora in poi"
+"Trust a maker" = "Fidarsi di un autore"
+"What is the maker with the key {key} to be called on this computer?" = "Che nome dare su questo computer all'autore con la chiave {key}?"
+# What an administrator is asked for.
+"Install {name} {version}" = "Installare {name} {version}"
+"Install {name} {version}, and trust its maker from now on" = "Installare {name} {version} e fidarsi d'ora in poi del suo autore"
 
 # --- While it is installed --------------------------------------------------------
 
@@ -46,6 +58,7 @@
 "{menu} A shortcut could not be put on the desktop. {why}" = "{menu} Sul desktop non si è potuto mettere un collegamento. {why}"
 "{name} {version} was not installed" = "{name} {version} non è stato installato"
 "This package cannot be installed" = "Questo pacchetto non si può installare"
+"{done} Its maker could not be remembered: {why}." = "{done} Non si è potuto ricordare l'autore: {why}."
 "Nothing was changed." = "Non è stato modificato nulla."
 "No program can be installed right now" = "Al momento non si può installare nessun programma"
 "An installation did not end, and what it left behind could not be put right: {why}. Nothing can be installed until it is; restarting the system may help." = "Un'installazione non è finita, e quello che ha lasciato non si è potuto sistemare: {why}. Fino ad allora non si può installare nulla. Riavviare il sistema può aiutare."

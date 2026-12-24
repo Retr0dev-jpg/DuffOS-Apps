@@ -6,7 +6,7 @@ publish.workspace = true
 description = "The Installer of DuffOS: a program of the system that installs a program from its package."
 
 [dependencies]
-duffos-sdk = { workspace = true, features = ["gui"] }
+duffos-sdk = { workspace = true, features = ["gui", "signatures"] }
 # The shortcut that puts a new program on the desktop.
 duffos-desk = { workspace = true }
 # The volume, as that code reaches it.

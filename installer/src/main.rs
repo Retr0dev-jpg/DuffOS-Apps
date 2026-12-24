@@ -12,8 +12,8 @@
 //! asks in its own window, as the installers of other systems do: the
 //! question at the top, what is known of the package below it, a box to
 //! tick at the lower left and the buttons at the lower right. Nothing
-//! lies over what the user is asked to decide about. The
-//! program then goes to a folder of its own, `/Apps/<its name>`, and into
+//! lies over what the user is asked to decide about, but for the question what
+//! a maker is to be called. The program then goes to a folder of its own, `/Apps/<its name>`, and into
 //! the Menu, and a shortcut to it on the desktop unless the user clears
 //! the box that offers it. A version that is installed already is
 //! replaced, after a question, and the desktop stays as it is. Programs
@@ -22,8 +22,13 @@
 //! When an installation has ended, well or badly, and the user is at work in
 //! another window by then, a notification says so.
 //!
-//! A package is not signed. Its sums show that it arrived as it was made,
-//! not who made it, and every question the Installer asks says so.
+//! Among what is known of a package is who has signed it. That can be somebody
+//! this computer has a name for, somebody it knows nothing of, or nobody, and
+//! nobody is refused for it: this is an open system. What is refused is a wrong
+//! signature, and a package that would take the place of another maker's program.
+//! For a maker who is not known there is a box "Trust this maker from now on": with
+//! it the user gives the holder of the key a name, which every later package of
+//! theirs is shown with.
 //!
 //! What the window says is put together whenever it is drawn, for the user may
 //! choose another language meanwhile. What the package says of its program is in
@@ -55,13 +60,13 @@ use duffos_sdk::gui::icons::{self, Icon};
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::painter::Painter;
 use duffos_sdk::gui::theme;
-use duffos_sdk::gui::widgets::{self, Look, Touch, pick_file};
+use duffos_sdk::gui::widgets::{self, Dialog, Look, Touch, pick_file};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
-use duffos_sdk::lang::{locale, shown, t, tf, tr, tr_name};
+use duffos_sdk::lang::{Name, Plain, locale, said, shown, t, tf, tr, tr_name};
 use duffos_sdk::notify::{self, Kind, Notification};
-use duffos_sdk::packages::{self, Description, Head, Here, Plan, Recovered};
+use duffos_sdk::packages::{self, Description, Failure, Head, Here, Key as MakerKey, Maker, Plan, Recovered, fingerprint};
 use duffos_sdk::system::{self, LogLevel};
-use duffos_sdk::{boot, env, println, test_line};
+use duffos_sdk::{boot, env, println, rights, test_line};
 use files::Disk;
 
 duffos_sdk::program! {
@@ -70,7 +75,7 @@ duffos_sdk::program! {
     name: "Installer",
     version: env!("CARGO_PKG_VERSION"),
     window: "540x320",
-    window_min: "540x300",
+    window_min: "540x320",
     icon: "package",
     single: "yes",
     opens: "duff",
@@ -92,11 +97,14 @@ const BUTTON_GAP: i32 = 8;
 /// What every question begins with below the facts: the sums of the
 /// package were right.
 const WHOLE: &str = t!("The package was read and is whole.");
-/// What every question ends with: the sums of a package guard against
-/// damage, not against a package that somebody made to do harm.
-const NOT_SIGNED: &str = t!("Packages are not signed: nothing says who made this one.");
 /// What the box says that the question about a new program has.
 const ON_DESKTOP: &str = t!("Put a shortcut on the desktop");
+/// What the box says if nobody here knows the maker.
+const TRUST: &str = t!("Trust this maker from now on");
+/// What the name of the maker stands behind.
+const SIGNED_BY: &str = t!("Signed by");
+/// Height of a box above the line of the buttons, with the blank space below it.
+const TICK_ROW: i32 = widgets::TICK_LINE + 2;
 
 /// Something the window says, in the language that is in use when it is asked.
 type Words = Box<dyn Fn() -> String>;
@@ -126,8 +134,29 @@ fn name_of(path: &str) -> &str {
 enum Stop {
     /// A button, by its number from the left.
     Button(usize),
-    /// The box that can be ticked.
-    Tick,
+    /// A box that can be ticked, by its number from the top.
+    Tick(usize),
+}
+
+/// Something that is known of the package.
+struct Fact {
+    /// What it is, in English.
+    name: &'static str,
+    words: Words,
+    /// It is something to rely on, and has a shield in front of it.
+    sure: bool,
+}
+
+impl Fact {
+    fn new(name: &'static str, words: Words) -> Self {
+        Self { name, words, sure: false }
+    }
+
+    /// Who has signed the package.
+    fn maker(maker: Maker) -> Self {
+        let sure = matches!(maker, Maker::Known { .. });
+        Self { sure, ..Self::new(SIGNED_BY, Box::new(move || format!("{}", shown(&maker)))) }
+    }
 }
 
 /// A package that was read and can be installed.
@@ -150,8 +179,7 @@ struct View {
     about: String,
     /// The language that is in.
     language: Language,
-    /// What is known of the package, each with its name in front.
-    facts: Vec<(&'static str, Words)>,
+    facts: Vec<Fact>,
     /// What the window says below the facts: what belongs to the question,
     /// or what came of it.
     message: Option<Words>,
@@ -165,8 +193,9 @@ struct View {
     /// the one Enter presses, the last the one that changes nothing: Escape
     /// presses it, and so does closing the window.
     buttons: Vec<&'static str>,
-    /// The box at the lower left: its words, and whether it is ticked.
-    tick: Option<(&'static str, bool)>,
+    /// The boxes at the lower left: their words, and whether they are ticked. The
+    /// last one is on the line of the buttons, the others are above it.
+    ticks: Vec<(&'static str, bool)>,
     /// Where the keyboard is.
     focus: Stop,
     /// What the pointer is over.
@@ -211,22 +240,27 @@ impl View {
         rects
     }
 
-    /// Where the box and its words are: at the lower left, on the line of
-    /// the buttons and no further than where they begin.
-    fn tick_rect(&self, bounds: Rect) -> Option<Rect> {
-        let (words, _) = self.tick?;
+    /// Where the boxes and their words are: at the lower left. The last one is on
+    /// the line of the buttons and goes no further than where they begin.
+    fn tick_rects(&self, bounds: Rect) -> Vec<Rect> {
         let buttons = self.button_rects(bounds);
-        let most = buttons.first().map_or(bounds.w - INSET, |first| first.x - 2 * BUTTON_GAP) - INSET;
-        let width = (widgets::TICK_BOX + 8 + font::text_width(tr(words))).min(most);
-        let y = bounds.h - INSET - theme::CONTROL_HEIGHT + (theme::CONTROL_HEIGHT - widgets::TICK_LINE) / 2;
-        Some(Rect::new(INSET, y, width, widgets::TICK_LINE))
+        let line = bounds.h - INSET - theme::CONTROL_HEIGHT + (theme::CONTROL_HEIGHT - widgets::TICK_LINE) / 2;
+        let ticks = self.ticks.iter().enumerate();
+        ticks
+            .map(|(index, (words, _))| {
+                let above = (self.ticks.len() - 1 - index) as i32;
+                let right = buttons.first().filter(|_| above == 0).map_or(bounds.w - INSET, |first| first.x - 2 * BUTTON_GAP);
+                let width = (widgets::TICK_BOX + 8 + font::text_width(tr(words))).min(right - INSET);
+                Rect::new(INSET, line - above * TICK_ROW, width, widgets::TICK_LINE)
+            })
+            .collect()
     }
 
     /// What a point of the window is on, of the things that can be pressed.
     fn stop_at(&self, x: i32, y: i32) -> Option<Stop> {
         let bounds = self.bounds();
-        if self.tick_rect(bounds).is_some_and(|rect| rect.contains(x, y)) {
-            return Some(Stop::Tick);
+        if let Some(index) = self.tick_rects(bounds).iter().position(|rect| rect.contains(x, y)) {
+            return Some(Stop::Tick(index));
         }
         self.button_rects(bounds).iter().position(|rect| rect.contains(x, y)).map(Stop::Button)
     }
@@ -245,17 +279,24 @@ impl View {
         painter.text(x, INSET + LINE - 2, &fit(&self.about, room), theme::TEXT_MUTED);
 
         let mut y = INSET + icons::HUGE as i32 + INSET;
-        let names = self.facts.iter().map(|(name, _)| font::text_width(tr(name))).max().unwrap_or(0) + NAMES_GAP;
-        for (name, fact) in &self.facts {
+        let names = self.facts.iter().map(|fact| font::text_width(tr(fact.name))).max().unwrap_or(0) + NAMES_GAP;
+        for Fact { name, words, sure } in &self.facts {
             painter.text(INSET, y, tr(name), theme::TEXT_MUTED);
-            painter.text(INSET + names, y, &fit(&fact(), bounds.w - 2 * INSET - names), theme::TEXT);
+            let mut x = INSET + names;
+            if *sure {
+                let side = icons::SMALL as i32;
+                painter.icon(Icon::Shield, icons::SMALL, x, y + (CELL_H as i32 - side) / 2, theme::TEXT);
+                x += side + 4;
+            }
+            painter.text(x, y, &fit(&words(), bounds.w - INSET - x), theme::TEXT);
             y += LINE;
         }
 
         // Below the facts and above the buttons: how far the copying is,
         // or what the window has to say.
         let top = y + 8;
-        let bottom = bounds.h - INSET - theme::CONTROL_HEIGHT - 12;
+        let ticks_above = self.ticks.len().saturating_sub(1) as i32;
+        let bottom = bounds.h - INSET - theme::CONTROL_HEIGHT - 12 - ticks_above * TICK_ROW;
         let status = self.status.as_ref().map(|status| status()).unwrap_or_default();
         if let Some((done, all)) = self.progress {
             let bar = Rect::new(INSET, top + 4, bounds.w - 2 * INSET, 8);
@@ -287,12 +328,12 @@ impl View {
             painter.text(INSET, top + 2, &fit(&status, bounds.w - 2 * INSET), theme::TEXT_MUTED);
         }
 
-        // The box at the lower left, the buttons at the lower right. They
+        // The boxes at the lower left, the buttons at the lower right. They
         // cannot be used while the files are copied.
         let busy = self.progress.is_some();
-        if let (Some((words, ticked)), Some(rect)) = (self.tick, self.tick_rect(bounds)) {
-            let hovered = !busy && self.hovered == Some(Stop::Tick);
-            widgets::tick_box(&mut painter, rect, rect.right(), tr(words), ticked, hovered, !busy && self.focus == Stop::Tick);
+        for (index, (&(words, ticked), rect)) in self.ticks.iter().zip(self.tick_rects(bounds)).enumerate() {
+            let (hovered, focused) = (self.hovered == Some(Stop::Tick(index)), self.focus == Stop::Tick(index));
+            widgets::tick_box(&mut painter, rect, rect.right(), tr(words), ticked, !busy && hovered, !busy && focused);
         }
         for (index, rect) in self.button_rects(bounds).into_iter().enumerate() {
             let look = if index == 0 { Look::Primary } else { Look::Plain };
@@ -313,12 +354,17 @@ impl View {
         });
     }
 
-    /// Ticks the box, or clears it.
-    fn flip_tick(&mut self) {
-        if let Some((_, ticked)) = &mut self.tick {
+    /// Ticks a box, or clears it.
+    fn flip_tick(&mut self, index: usize) {
+        if let Some((words, ticked)) = self.ticks.get_mut(index) {
             *ticked = !*ticked;
-            test_line!("installer", "box ({})", mark(*ticked));
+            test_line!("installer", "box ({}) {}", mark(*ticked), tr(words));
         }
+    }
+
+    /// Whether the box with these words is there and ticked.
+    fn is_ticked(&self, words: &str) -> bool {
+        self.ticks.iter().any(|(tick, ticked)| *tick == words && *ticked)
     }
 
     /// What a key does. Returns the number of the button it presses, if it
@@ -327,16 +373,14 @@ impl View {
         let last = self.buttons.len().checked_sub(1)?;
         match (key.key, self.focus) {
             (Key::Escape, _) => return Some(last),
-            // On the box, Enter is the first button.
-            (Key::Enter, Stop::Tick) => return Some(0),
+            // On a box, Enter is the first button.
+            (Key::Enter, Stop::Tick(_)) => return Some(0),
             (Key::Enter | Key::Character(' '), Stop::Button(index)) => return Some(index),
-            (Key::Character(' '), Stop::Tick) => self.flip_tick(),
-            // From button to button, and then to the box.
+            (Key::Character(' '), Stop::Tick(index)) => self.flip_tick(index),
+            // From button to button, and then from box to box.
             (Key::Tab, focus) => {
-                let mut stops: Vec<Stop> = (0..=last).map(Stop::Button).collect();
-                if self.tick.is_some() {
-                    stops.push(Stop::Tick);
-                }
+                let stops: Vec<Stop> =
+                    (0..=last).map(Stop::Button).chain((0..self.ticks.len()).map(Stop::Tick)).collect();
                 let at = stops.iter().position(|stop| *stop == focus).unwrap_or(0);
                 let next = if key.modifiers.shift { at + stops.len() - 1 } else { at + 1 };
                 self.focus = stops[next % stops.len()];
@@ -396,9 +440,9 @@ impl View {
                     button: MouseButton::Left,
                     ..
                 } => match self.stop_at(x, y) {
-                    Some(Stop::Tick) => {
-                        self.focus = Stop::Tick;
-                        self.flip_tick();
+                    Some(Stop::Tick(index)) => {
+                        self.focus = Stop::Tick(index);
+                        self.flip_tick(index);
                         true
                     }
                     Some(Stop::Button(index)) => {
@@ -452,32 +496,60 @@ impl View {
     }
 
     /// Asks the question that the heading is, with the button `action` to
-    /// say yes and "Cancel" to say no, and with a box at the lower left if
-    /// `tick` names one. Returns whether the answer was yes, and whether
-    /// the box was ticked then.
-    fn ask(&mut self, action: &'static str, tick: Option<&'static str>) -> (bool, bool) {
-        self.message = Some(Box::new(|| format!("{} {}", tr(WHOLE), tr(NOT_SIGNED))));
+    /// say yes and "Cancel" to say no, and with the boxes there are. `signed` is
+    /// what there is to say about who has signed the package. Returns whether the
+    /// answer was yes.
+    fn ask(&mut self, action: &'static str, signed: Option<&'static str>) -> bool {
+        let sentence = move || signed.map(|signed| format!(" {}", tr(signed))).unwrap_or_default();
+        self.message = Some(Box::new(move || format!("{}{}", tr(WHOLE), sentence())));
         self.warning = false;
         self.status = None;
         self.buttons = alloc::vec![action, t!("Cancel")];
-        self.tick = tick.map(|words| (words, true));
         // The question is told as the user reads it, the answer in English.
+        let boxes: String = self.ticks.iter().map(|(words, ticked)| format!(" ({}) {}", mark(*ticked), tr(words))).collect();
         test_line!(
             "installer",
-            "asks: {} {} [{} | {}]{}",
+            "asks: {}{} [{} | {}]{boxes}",
             (self.heading)(),
-            tr(NOT_SIGNED),
+            sentence(),
             tr(action),
-            tr("Cancel"),
-            self.tick.map(|(words, ticked)| format!(" ({}) {}", mark(ticked), tr(words))).unwrap_or_default()
+            tr("Cancel")
         );
         let chosen = self.wait();
-        let ticked = self.tick.is_some_and(|(_, ticked)| ticked);
-        match self.tick {
-            Some(_) => test_line!("installer", "answer: {}, box ({})", self.buttons[chosen], mark(ticked)),
-            None => test_line!("installer", "answer: {}", self.buttons[chosen]),
+        let ticked: String = self.ticks.iter().map(|(_, ticked)| format!(", box ({})", mark(*ticked))).collect();
+        test_line!("installer", "answer: {}{ticked}", self.buttons[chosen]);
+        chosen == 0
+    }
+
+    /// Asks what the maker with the key of this fingerprint is to be called on this
+    /// computer. The package is no help with that, for it can say what it likes.
+    /// `action` is the word on the button that goes on. Returns nothing if the user
+    /// would rather not.
+    fn ask_name(&mut self, key: &str, action: &'static str) -> Option<String> {
+        let window = self.window.clone();
+        let mut offered = String::new();
+        loop {
+            let text = tf!("What is the maker with the key {key} to be called on this computer?", key = key);
+            let mut dialog = Dialog::prompt(tr("Trust a maker"), &text, &offered, tr(action));
+            if dialog.run(&window, &mut |canvas| self.paint_behind(canvas)) != 0 {
+                return None;
+            }
+            offered = String::from(dialog.value().trim());
+            match packages::check_maker_name(&offered) {
+                Ok(()) => return Some(offered),
+                Err(why) => {
+                    let mut dialog = Dialog::message(tr("This name cannot be used"), tr(why)).warning();
+                    dialog.run(&window, &mut |canvas| self.paint_behind(canvas));
+                }
+            }
         }
-        (chosen == 0, ticked)
+    }
+
+    /// Draws the window behind a panel, which is the only one to hear of what
+    /// happens meanwhile.
+    fn paint_behind(&mut self, canvas: &mut Canvas<'_>) {
+        self.follow_language();
+        self.paint(canvas);
     }
 
     /// Says what came of it, below the facts, and waits for "Close".
@@ -490,7 +562,7 @@ impl View {
         self.status = None;
         self.progress = None;
         self.buttons = alloc::vec![t!("Close")];
-        self.tick = None;
+        self.ticks.clear();
         let (title, text) = news;
         let kind = if warning { Kind::Warning } else { Kind::Info };
         self.news = Some(News { title, text, kind });
@@ -509,9 +581,10 @@ impl View {
             Box::new(move || fact(&package))
         };
         self.facts = alloc::vec![
-            (t!("Package"), fact(|package| package.file.clone())),
-            (t!("Goes to"), fact(|package| tf!("{folder}, and into the Menu", folder = package.plan.folder))),
-            (
+            Fact::new(t!("Package"), fact(|package| package.file.clone())),
+            Fact::maker(package.plan.maker.clone()),
+            Fact::new(t!("Goes to"), fact(|package| tf!("{folder}, and into the Menu", folder = package.plan.folder))),
+            Fact::new(
                 t!("Needs"),
                 fact(|package| {
                     let size = size_words(package.plan.needs_bytes);
@@ -521,7 +594,7 @@ impl View {
                     }
                 }),
             ),
-            (
+            Fact::new(
                 t!("Installed"),
                 fact(|package| match &package.plan.replaces {
                     Some(old) => tf!("version {version}", version = old.version),
@@ -588,12 +661,45 @@ fn question(package: &Package) -> String {
     }
 }
 
+/// What there is to say about who has signed a package, below the question.
+fn signed(plan: &Plan) -> Option<&'static str> {
+    // An update has the same maker, or it would have been refused.
+    let was_signed = plan.replaces.as_ref().is_some_and(|old| old.key.is_some());
+    match plan.maker {
+        Maker::Known { .. } => None,
+        Maker::Unknown { .. } if was_signed => Some(t!("It was signed by the same unknown maker as the installed version.")),
+        Maker::Unknown { .. } => Some(t!("This computer does not know who signed it.")),
+        Maker::Nobody => Some(t!("It is not signed: nothing says who made it.")),
+    }
+}
+
 /// The word on the button that says yes to it.
 fn action(plan: &Plan) -> &'static str {
     match (&plan.replaces, plan.order) {
         (None, _) => t!("Install"),
         (Some(_), Ordering::Equal) => t!("Install again"),
         (Some(_), _) => t!("Replace"),
+    }
+}
+
+/// Gives the maker of the package that was installed the name the user has chosen.
+fn trust(view: &mut View, name: String, key: MakerKey) -> Result<(), Failure> {
+    let trusted = packages::trust(&name, &key);
+    let known = Maker::Known { name, key, added: true };
+    match trusted {
+        Ok(()) => {
+            log(LogLevel::Ok, &format!("Installer — the maker {known} is trusted from now on"));
+            test_line!("installer", "trusts {known}");
+            if let Some(fact) = view.facts.iter_mut().find(|fact| fact.name == SIGNED_BY) {
+                *fact = Fact::maker(known);
+            }
+            Ok(())
+        }
+        Err(why) => {
+            log(LogLevel::Warn, &format!("Installer — the maker {known} could not be remembered: {why}"));
+            test_line!("installer", "does not remember {known}: {why}");
+            Err(why)
+        }
     }
 }
 
@@ -623,7 +729,7 @@ fn main() -> i32 {
         status: None,
         progress: None,
         buttons: Vec::new(),
-        tick: None,
+        ticks: Vec::new(),
         focus: Stop::Button(0),
         hovered: None,
         pressed: None,
@@ -666,11 +772,7 @@ fn main() -> i32 {
         Some(file) => file,
         None => {
             let window = view.window.clone();
-            let mut behind = |canvas: &mut Canvas<'_>| {
-                view.follow_language();
-                view.paint(canvas);
-            };
-            match pick_file(&window, &mut behind, false, FIRST_FOLDER, "") {
+            match pick_file(&window, &mut |canvas| view.paint_behind(canvas), false, FIRST_FOLDER, "") {
                 Some(file) => file,
                 None => return 0,
             }
@@ -684,8 +786,13 @@ fn main() -> i32 {
     });
     view.draw();
 
+    let (makers, left_out) = packages::known_makers();
+    for (path, why) in left_out {
+        log(LogLevel::Warn, &format!("Installer — {path} is not believed: {why}"));
+        test_line!("installer", "does not believe {path}: {why}");
+    }
     let mut here = Here;
-    let (head, plan) = match packages::check_file(&mut here, &file) {
+    let (head, plan) = match packages::check_file(&mut here, &file, &makers) {
         Ok(found) => found,
         Err(refusal) => {
             log(LogLevel::Warn, &format!("Installer — {file} was not installed: {refusal}"));
@@ -713,18 +820,48 @@ fn main() -> i32 {
         if head.files.len() == 1 { "file" } else { "files" },
         plan.folder
     );
+    test_line!("installer", "signed by {}", plan.maker);
     view.heading = {
         let package = package.clone();
         Box::new(move || question(&package))
     };
+    // A maker is trusted if the user says so, and not by leaving things as they
+    // are.
+    if let Maker::Unknown { .. } = plan.maker {
+        view.ticks.push((TRUST, false));
+    }
     // A program that is new gets a shortcut on the desktop unless the user
     // says no. One that takes the place of a version leaves the desktop as
     // the user has it.
-    let (yes, on_desktop) = view.ask(action(plan), plan.replaces.is_none().then_some(ON_DESKTOP));
-    if !yes {
-        test_line!("installer", "left {file} alone");
-        return 0;
+    if plan.replaces.is_none() {
+        view.ticks.push((ON_DESKTOP, true));
     }
+    let trusted = loop {
+        if !view.ask(action(plan), signed(plan)) {
+            test_line!("installer", "left {file} alone");
+            return 0;
+        }
+        let to_trust = plan.maker.key().filter(|_| view.is_ticked(TRUST));
+        let trusted = match to_trust {
+            Some(key) => match view.ask_name(&fingerprint(key), action(plan)) {
+                Some(name) => Some((name, *key)),
+                // Whoever thinks better of it is asked the whole question again.
+                None => continue,
+            },
+            None => None,
+        };
+        // One question for both, before anything is written.
+        let (name, version) = (Name(&description.name), Plain(&description.version));
+        let wish = match trusted {
+            Some(_) => said!("Install {name} {version}, and trust its maker from now on", name = name, version = version),
+            None => said!("Install {name} {version}", name = name, version = version),
+        };
+        match rights::as_administrator(&wish) {
+            Ok(()) => break trusted,
+            Err(error) => test_line!("installer", "not as administrator: {}", error.message()),
+        }
+    };
+    let on_desktop = view.is_ticked(ON_DESKTOP);
 
     view.heading = {
         let package = package.clone();
@@ -760,12 +897,17 @@ fn main() -> i32 {
                     description.name, description.version, plan.folder
                 ),
             };
-            log(LogLevel::Ok, &done);
-            test_line!("installer", "installed {} {} in {}", description.id, description.version, plan.folder);
-            view.facts[3].1 = {
-                let version = description.version.clone();
-                Box::new(move || tf!("version {version}", version = version))
+            let signed_by = match plan.maker {
+                Maker::Nobody => String::new(),
+                _ => format!(", signed by {}", plan.maker),
             };
+            log(LogLevel::Ok, &format!("{done}{signed_by}"));
+            test_line!("installer", "installed {} {} in {}", description.id, description.version, plan.folder);
+            if let Some(installed) = view.facts.last_mut() {
+                let version = description.version.clone();
+                installed.words = Box::new(move || tf!("version {version}", version = version));
+            }
+            let not_trusted = trusted.and_then(|(name, key)| trust(&mut view, name, key).err());
             let placed = on_desktop.then(|| {
                 shortcut::place(&mut Disk, standard::FOLDER, &description.name, &Shortcut::to_program(&description.id))
             });
@@ -801,6 +943,15 @@ fn main() -> i32 {
                     )
                 }
                 None => (text(in_menu), String::from(in_menu)),
+            };
+            let (found, told): (Words, String) = match not_trusted {
+                Some(why) => {
+                    let told = format!("{told} Its maker could not be remembered: {why}.");
+                    let both =
+                        move || tf!("{done} Its maker could not be remembered: {why}.", done = found(), why = shown(&why));
+                    (Box::new(both), told)
+                }
+                None => (found, told),
             };
             let heading = {
                 let package = package.clone();
