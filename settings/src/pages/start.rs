@@ -5,7 +5,8 @@
 //! not in the registry. The system writes it down where whoever starts it next finds it,
 //! and is asked for it here.
 //!
-//! The list has what this computer can do. What is missing in it has its reason below.
+//! The list has what this computer can do. What it cannot do has its reason below; that there
+//! is no version before this one is none, since most computers have none.
 
 use alloc::format;
 use alloc::string::String;
