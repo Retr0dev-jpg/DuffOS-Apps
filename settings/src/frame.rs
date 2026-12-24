@@ -263,7 +263,7 @@ impl Frame {
     fn store(&mut self, before: &Settings, after: &Settings) -> Result<(), String> {
         let mut failed = None;
         for (key, value) in stored::changes(before, after) {
-            if let Err(error) = registry::write(key, &value) {
+            if let Err(error) = registry::write(&registry::settings_key(key), &value) {
                 failed = Some(error);
             }
         }

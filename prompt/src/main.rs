@@ -27,6 +27,7 @@ mod memory;
 mod terminal;
 mod update;
 mod usb;
+mod users;
 mod way;
 
 use alloc::format;
@@ -221,8 +222,8 @@ fn words(error: &dyn Say) -> String {
 fn registry_words(error: Error) -> String {
     match error {
         Error::BranchFull => words(&duffos_registry::Error::BranchFull),
-        Error::NotAllowed => words(&duffos_registry::Error::NotAllowed),
-        other => words(&other),
+        // What is behind some words: why something is not allowed.
+        other => words(&duffos_sdk::fs::describe(other)),
     }
 }
 

@@ -349,8 +349,9 @@ struct View {
     read_at: u64,
     /// The folder has to be read again.
     stale: bool,
-    /// What the registry says about the desktop is followed with this.
-    settings: Option<Watch>,
+    /// What the registry says about the desktop is followed with these: what holds for the
+    /// computer, and what the user has set otherwise.
+    settings: Vec<Watch>,
     /// What the registry says about the kinds of files, likewise.
     types: Option<Watch>,
     /// The question that is on the screen, if one is.
@@ -1948,7 +1949,7 @@ impl View {
                 let shown = !self.shown;
                 // Settings shows the same switch: the registry is where it
                 // is kept, and the answer comes back from there.
-                if let Err(error) = registry::write(system::DESKTOP_ICONS, &Value::YesNo(shown)) {
+                if let Err(error) = registry::write(&registry::settings_key(system::DESKTOP_ICONS), &Value::YesNo(shown)) {
                     test_line!("icons", "the switch could not be stored: {}", error.message());
                 }
             }
@@ -2295,10 +2296,9 @@ impl View {
             self.kinds.forget();
             self.stale = true;
         }
-        if let Some(watch) = &mut self.settings
-            && watch.wait(0).unwrap_or(false)
-            && self.read_settings()
-        {
+        // Each of them is asked, or the one that was not would say so the next time.
+        let has_changed = self.settings.iter_mut().filter_map(|watch| watch.wait(0).ok()).fold(false, |any, news| any | news);
+        if has_changed && self.read_settings() {
             let (red, green, blue) = self.backdrop.rgb();
             test_line!(
                 "icons",
@@ -2378,7 +2378,7 @@ fn main() -> i32 {
         generation: 0,
         read_at: 0,
         stale: false,
-        settings: Watch::new("system/desktop").ok(),
+        settings: ["system/desktop", "user/desktop"].into_iter().filter_map(|branch| Watch::new(branch).ok()).collect(),
         types: Watch::new(programs::types::BRANCH).ok(),
         question: None,
         pending: Pending::Nothing,
