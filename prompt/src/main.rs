@@ -87,6 +87,10 @@ const MENU_COPY: u16 = 1;
 const MENU_PASTE: u16 = 2;
 const MENU_SELECT_ALL: u16 = 3;
 
+/// So many characters of a text that was copied are told: the system takes no
+/// line that is longer than 4 KiB, and the whole window can be copied.
+const MAX_COPIED: usize = 1000;
+
 /// Test builds of the system only: copies what happens in the terminal to
 /// the serial port, so that the automated tests can follow it without
 /// reading the screen. Every line starts with a marker:
@@ -143,7 +147,8 @@ impl Mirror {
 
     fn copied(&mut self, text: &str) {
         if self.on {
-            let shown: String = text.chars().map(|ch| if ch == '\n' { '|' } else { ch }).collect();
+            let shown = text.chars().take(MAX_COPIED).map(|ch| if ch == '\n' { '|' } else { ch });
+            let shown: String = shown.collect();
             io::test_line(&format!("shell# copied: {shown}"));
         }
     }
