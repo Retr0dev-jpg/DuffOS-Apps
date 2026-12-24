@@ -10,10 +10,14 @@ use duffos_explorer::{Files, names, ops};
 use duffos_sdk::files::{self as fs, FsError, WriteMode, path};
 use duffos_sdk::gui::widgets;
 use duffos_sdk::programs;
-use duffos_sdk::{process, test_line, time};
+use duffos_sdk::{process, test_line, time, users};
 
-/// The folder for what is only needed for a while.
-pub const TEMPORARY: &str = "/tmp";
+/// The folder for what is only needed for a while: names of files, and copies of what is in an
+/// archive. Everybody reads what is in `/tmp`, so with accounts it is one of the user's own.
+pub fn temporary() -> &'static str {
+    if users::has_accounts() { "/Home/AppData/archive" } else { "/tmp" }
+}
+
 /// Names longer than this together go into a file, and not into the words that
 /// the program is started with: there is room for twice as many.
 const MOST_WORDS: usize = 4096;
@@ -32,12 +36,16 @@ pub fn folder_of(archive: &str) -> &str {
 /// Writes names into a file, one on each line, which the program Archive removes
 /// when it has read them. Says where it is.
 fn write_names(names: &[String]) -> Result<String, FsError> {
-    if fs::metadata(TEMPORARY) == Err(FsError::NotFound) {
-        fs::create_dir(TEMPORARY)?;
+    let mut folder = String::from(path::ROOT);
+    for part in path::components(temporary()) {
+        folder = path::join(&folder, part);
+        if fs::metadata(&folder) == Err(FsError::NotFound) {
+            fs::create_dir(&folder)?;
+        }
     }
     let mut number = time::uptime_ms();
     let file = loop {
-        let file = alloc::format!("{TEMPORARY}/archive-{number}.txt");
+        let file = alloc::format!("{folder}/archive-{number}.txt");
         match fs::metadata(&file) {
             Err(FsError::NotFound) => break file,
             Ok(_) => number += 1,

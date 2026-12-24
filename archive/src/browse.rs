@@ -727,7 +727,7 @@ impl View {
 
     /// Unpacks a file to where it is only for a while. Returns the path.
     fn copy_of(&mut self, entry: &Metadata) -> Result<String, Failure> {
-        let into = path::join(files::archive::TEMPORARY, Kind::stem(self.name()));
+        let into = path::join(files::archive::temporary(), Kind::stem(self.name()));
         let heading = tf!("Opening {name}...", name = entry.name);
         let folder = String::from(self.folder());
         let Some(contents) = self.contents.take() else { return Err(Failure::Disk(FsError::NotFound)) };
