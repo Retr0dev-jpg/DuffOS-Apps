@@ -9,8 +9,8 @@
 //!   meanwhile, and the kernel sends the other processors interrupts that nothing can mask, so that
 //!   they come between any two of its instructions. With one processor it sends none, and others
 //!   can,
-//! * `crash way nowhere`: the way out leads to an address that the processor refuses. This one does
-//!   not come back: the kernel stops, and has to do it properly.
+//! * `crash way nowhere`: the way out leads where the processor refuses to go. This one does not
+//!   come back: the kernel stops, and has to do it properly.
 
 use alloc::format;
 use alloc::string::{String, ToString};
