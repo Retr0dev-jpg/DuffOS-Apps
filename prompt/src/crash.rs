@@ -6,7 +6,8 @@
 //! * `crash fault`: a page fault in the kernel,
 //! * `crash stack`: the kernel uses up its stack,
 //! * `crash memory`: the kernel takes a megabyte of memory, and then all
-//!   that is left,
+//!   that is left; with more words behind it, it looks at the memory of the kernel
+//!   (`memory.rs`),
 //! * `crash lock`, `crash mutex`: the kernel takes a lock that it holds, of
 //!   the one kind and of the other,
 //! * `crash lock order`: the kernel takes two locks in one order and then in
@@ -96,7 +97,7 @@ use duffos_sdk::system::{self, test};
 use duffos_sdk::{Error, env, mem, sys, thread, time};
 use duffos_shell::Env;
 
-use crate::{PROGRAM_WAIT_MS, Session, disks, firmware, update, way};
+use crate::{PROGRAM_WAIT_MS, Session, disks, firmware, memory, update, way};
 
 /// How long one run of `crash programs` may take, in milliseconds.
 const RUN_MS: u64 = 30_000;
@@ -160,6 +161,10 @@ pub fn command(line: &str, session: &mut Session) -> bool {
     }
     if let Some(words) = line.strip_prefix("crash disks") {
         disks::command(words, session);
+        return true;
+    }
+    if let Some(words) = line.strip_prefix("crash memory ") {
+        memory::command(words, session);
         return true;
     }
     if let Some(words) = line.strip_prefix("crash way") {
@@ -625,13 +630,13 @@ fn busiest(session: &mut Session) -> Result<(), Error> {
 /// How many page frames are free, and how much of its heap the kernel uses. The
 /// frames that this program itself has count as free: what it takes between two of
 /// these is its own, and not lost.
-fn free_memory() -> Result<(u64, u64), Error> {
+pub(crate) fn free_memory() -> Result<(u64, u64), Error> {
     let own_frames = mem::info().used / mem::PAGE_BYTES as u64;
     test::memory().map(|(free, heap)| (free + own_frames, heap))
 }
 
 /// Says what has become of the memory since `before`.
-fn print_lost(session: &mut Session, before: (u64, u64)) {
+pub(crate) fn print_lost(session: &mut Session, before: (u64, u64)) {
     let (free_before, heap_before) = before;
     let (free_after, heap_after) = free_memory().unwrap_or(before);
     session.print(&format!(

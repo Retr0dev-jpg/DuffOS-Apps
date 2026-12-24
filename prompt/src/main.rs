@@ -23,6 +23,7 @@ extern crate alloc;
 mod crash;
 mod disks;
 mod firmware;
+mod memory;
 mod terminal;
 mod update;
 mod way;
