@@ -10,10 +10,11 @@
 //! threads.app full-stack     one of them calls itself until its stack is full
 //! threads.app fault          one of them reads through a null pointer
 //! threads.app panic          one of them panics
+//! threads.app alone          some that end without the program
 //! ```
 //!
-//! It ends with code 0 if everything was as it has to be, and with 3 if not. The last three
-//! are ended by the system or by themselves, the others go with the one.
+//! It ends with code 0 if everything was as it has to be, and with 3 if not. The three before
+//! the last one are ended by the system or by themselves, the others go with the one.
 
 #![no_std]
 #![no_main]
@@ -52,6 +53,7 @@ fn main() -> i32 {
         Some("full-stack") => ends::full_stack(),
         Some("fault") => ends::fault(),
         Some("panic") => ends::panics(),
+        Some("alone") => ends::alone(),
         Some(other) => {
             println!("threads: there is nothing called {other}");
             1

@@ -1,18 +1,20 @@
 //! How a program with several threads comes to its end: as a whole, whichever of them it
-//! begins with, and whatever the others are doing.
+//! begins with, and whatever the others are doing. Only threads that were started for that
+//! end alone.
 
+use alloc::vec::Vec;
 use core::hint::{black_box, spin_loop};
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use duffos_sdk::sync::{Mutex, bounded};
-use duffos_sdk::thread::{self, JoinHandle, USUAL_STACK_BYTES};
+use duffos_sdk::thread::{self, Builder, JoinHandle, USUAL_STACK_BYTES};
 use duffos_sdk::{env, mem, println, time};
 
 use crate::THREADS;
 use crate::checks::{refused, start, use_memory};
 
 /// Starts the threads for what follows, or says why not.
-fn begin<T: Send + 'static>(work: impl Fn(usize) -> T + Send + Sync + 'static) -> Option<alloc::vec::Vec<JoinHandle<T>>> {
+fn begin<T: Send + 'static>(work: impl Fn(usize) -> T + Send + Sync + 'static) -> Option<Vec<JoinHandle<T>>> {
     start(work).map_err(|words| println!("threads: {words}")).ok()
 }
 
@@ -125,4 +127,37 @@ pub fn fault() -> i32 {
 
 pub fn panics() -> i32 {
     ended_by("panics", || panic!("this one was asked to"))
+}
+
+/// Threads that end alone: one that takes all the memory it can get, one that panics, and one
+/// that does its work. The program goes on, and there is memory left for it.
+pub fn alone() -> i32 {
+    const LEAVES: usize = 8 << 20;
+    /// What the threads have said at last.
+    static SAID: AtomicU32 = AtomicU32::new(0);
+    static DONE: AtomicU32 = AtomicU32::new(0);
+    let hears = |number: &AtomicU32, expected: u32| {
+        (0..3000).any(|_| number.load(Ordering::Acquire) == expected || time::sleep_ms(10).is_err())
+    };
+    let grows = || {
+        let mut blocks: Vec<Vec<u8>> = Vec::new();
+        loop {
+            blocks.push(black_box(alloc::vec![1; 1 << 20]));
+        }
+    };
+    let last_words = || _ = SAID.fetch_add(1, Ordering::Release);
+    if Builder::new("grows").spawn_alone(LEAVES, grows, last_words).is_err() || !hears(&SAID, 1) {
+        println!("threads: THE ONE THAT GROWS HAS NOT ENDED");
+        return 3;
+    }
+    let info = mem::info();
+    let left = info.limit.saturating_sub(info.used);
+    println!("threads: one took {} MiB and ended; {} MiB are left for the others", info.used >> 20, left >> 20);
+    let panics = || panic!("this one ends alone");
+    let works = || DONE.store(1, Ordering::Release);
+    let started = Builder::new("panics").spawn_alone(LEAVES, panics, last_words).is_ok()
+        && Builder::new("works").spawn_alone(0, works, last_words).is_ok();
+    let is_whole = started && hears(&SAID, 2) && hears(&DONE, 1) && left >= LEAVES as u64;
+    println!("threads: {} have ended with a word, and I am still here", SAID.load(Ordering::Acquire));
+    if is_whole { 0 } else { 3 }
 }
