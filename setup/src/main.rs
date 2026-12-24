@@ -55,12 +55,11 @@ use duffos_sdk::lang::{locale, shown, t, tf, tr};
 use duffos_sdk::notify::{self, Kind, Notification};
 use duffos_sdk::thread::{self, JoinHandle};
 use duffos_sdk::{Error, boot, println, system, test_line};
-use duffos_setup::{DiskView, Done, Entry, Failed, Plan, Run, Way, Why};
+use duffos_setup::{DiskView, Done, Entry, Failed, Plan, Reason, Run, Way, Ways, Why};
 
 use computer::{Candidate, Computer};
 use pages::{AGREE, ALONG, about_disk, name_of, title_of};
 use view::LINE;
-use ways::{Reason, Ways};
 use work::Running;
 
 duffos_sdk::program! {
@@ -191,7 +190,8 @@ impl App {
         let poster = self.window.poster();
         let looking = thread::spawn("looking at the disks", move || {
             let computer = Computer::look();
-            // The window hears of it when this thread is as good as over.
+            // The window hears of it when this thread is as good as over, and looks by
+            // itself now and then.
             let _ = poster.post(0);
             computer
         });
@@ -229,7 +229,7 @@ impl App {
         let (Some(computer), Some(view)) = (&self.computer, self.view()) else {
             return;
         };
-        let ways = Ways::of(computer, view, &computer.others(self.disk));
+        let ways = ways::of(computer, view, &computer.others(self.disk));
         self.ways = Some(ways);
         self.go_to_ways();
     }
@@ -244,7 +244,7 @@ impl App {
         let (Some(ways), Some(view)) = (&self.ways, self.view()) else {
             return;
         };
-        let told = ways.choices.iter().map(|choice| match &choice.refused {
+        let told = ways.choices().iter().map(|choice| match &choice.refused {
             None => title_of(choice.what, view, ways.repairs()),
             Some(why) => format!("({}) {}", title_of(choice.what, view, ways.repairs()), shown(why)),
         });
@@ -374,11 +374,12 @@ impl App {
 
     /// Asks whether the installation is to be stopped. It waits for the answer.
     fn ask_to_stop(&mut self) {
-        if let Some(running) = &self.running {
-            running.wait(true);
-        }
+        // It looks at the disk once more before it writes, which takes a moment on a slow
+        // one, and that is when most people see that it is the wrong disk.
+        let writes = self.running.as_ref().is_some_and(Running::wait);
         let had_something = self.view().is_some_and(|view| view.losses().is_some());
         let text = match self.is_erasing() {
+            _ if !writes => t!("Nothing on the disk was changed yet."),
             true if had_something => {
                 t!("What was on the disk is gone already. The computer cannot start from it until DuffOS is installed.")
             }
@@ -396,7 +397,7 @@ impl App {
             if stops && running.may_stop() {
                 running.stop();
             }
-            running.wait(false);
+            running.go_on();
         }
     }
 
@@ -480,11 +481,7 @@ impl App {
     }
 
     fn choose_way(&mut self, place: usize) {
-        if let Some(ways) = &mut self.ways
-            && ways.choices[place].refused.is_none()
-            && ways.chosen != Some(place)
-        {
-            ways.chosen = Some(place);
+        if self.ways.as_mut().is_some_and(|ways| ways.choose(place)) {
             self.keep_choice_in_view();
             self.tell_choice();
         }
@@ -494,7 +491,7 @@ impl App {
     fn keep_choice_in_view(&mut self) {
         let bounds = self.bounds();
         let area = self.ways_rect(bounds);
-        let chosen = self.ways.as_ref().and_then(|ways| ways.chosen);
+        let chosen = self.ways.as_ref().and_then(Ways::chosen);
         let Some(rect) = chosen.and_then(|chosen| self.choice_rects(bounds).get(chosen).copied()) else {
             return;
         };
@@ -527,7 +524,7 @@ impl App {
 
     fn another_place(&mut self) {
         if let Some(ways) = &mut self.ways {
-            ways.room = (ways.room + 1) % ways.rooms.len().max(1);
+            ways.next_room();
         }
         self.tell_choice();
     }
@@ -642,13 +639,11 @@ impl App {
         let Some(ways) = &mut self.ways else {
             return;
         };
-        let before = ways.chosen;
-        ways.step(down);
-        if ways.chosen == before {
+        if ways.step(down) {
+            self.keep_choice_in_view();
+        } else {
             // There is nothing further that can be chosen, but maybe something to read.
             self.scroll(if down { 3 } else { -3 });
-        } else {
-            self.keep_choice_in_view();
         }
         self.tell_choice();
     }
@@ -680,7 +675,7 @@ impl App {
     }
 
     /// The left button of the mouse went down.
-    fn mouse_down(&mut self, x: i32, y: i32) {
+    fn mouse_down(&mut self, x: i32, y: i32, clicks: u8) {
         if self.scrollbar.contains(x, y) {
             self.scrolled = self.scrollbar.press(x, y).unwrap_or(self.scrolled);
             return;
@@ -688,6 +683,12 @@ impl App {
         let Some((stop, row)) = self.at(x, y) else {
             return;
         };
+        // The button that begins lies where "Next" was on the page before. The second
+        // click of somebody who has clicked twice there means that one: they have not
+        // read the plan.
+        if clicks > 1 && (self.page, stop) == (Page::Ready, Stop::Button(0)) {
+            return;
+        }
         self.focus = stop;
         self.pressed = Some(stop);
         match (stop, self.page) {
@@ -759,7 +760,7 @@ impl App {
                 }
             }
             WindowEvent::MouseLeave => self.hovered = None,
-            WindowEvent::MouseDown { x, y, button: MouseButton::Left, .. } => self.mouse_down(x, y),
+            WindowEvent::MouseDown { x, y, button: MouseButton::Left, clicks, .. } => self.mouse_down(x, y, clicks),
             WindowEvent::MouseUp { x, y, button: MouseButton::Left } => {
                 if self.mouse_up(x, y) {
                     return true;
@@ -791,7 +792,7 @@ impl App {
     /// The other thread has something to tell.
     fn follow(&mut self) {
         if self.page == Page::Looking
-            && let Some(looking) = self.looking.take()
+            && let Some(looking) = self.looking.take_if(|looking| looking.is_finished())
         {
             self.show_disks(looking.join());
         }
@@ -812,8 +813,8 @@ impl App {
         loop {
             let event = match self.page {
                 Page::Where => self.window.next_event_timeout(LOOK_AGAIN_MS),
-                // The last word of the thread comes a moment before its end.
-                Page::Working => self.window.next_event_timeout(200),
+                // The last word of the other thread comes a moment before its end.
+                Page::Looking | Page::Working => self.window.next_event_timeout(200),
                 _ => Some(self.window.next_event()),
             };
             match event {
@@ -822,7 +823,7 @@ impl App {
                         return;
                     }
                 }
-                None if self.page == Page::Working => {
+                None if matches!(self.page, Page::Looking | Page::Working) => {
                     self.follow();
                     self.draw();
                 }

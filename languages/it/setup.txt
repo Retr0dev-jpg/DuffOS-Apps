@@ -34,9 +34,6 @@
 "DuffOS goes into the free room. Every partition stays as it is." = "DuffOS va nello spazio libero. Tutte le partizioni restano come sono."
 "Repair the DuffOS that is there" = "Ripara il DuffOS che c'è"
 "Repair the DuffOS {version} on partition {number}" = "Ripara il DuffOS {version} sulla partizione {number}"
-"There is no DuffOS on this disk." = "Su questo disco non c'è DuffOS."
-"There is nothing on this disk." = "Su questo disco non c'è niente."
-"This system cannot be copied. {why}." = "Questo sistema non si può copiare. {why}."
 # Behind the size: another of several pieces of free room.
 "Another place" = "Altra posizione"
 # Below the picture of the disk.
@@ -65,6 +62,7 @@
 "You can go on working in other windows meanwhile." = "Intanto puoi continuare a lavorare in altre finestre."
 "Stopping..." = "Interruzione in corso..."
 "Stop the installation?" = "Interrompere l'installazione?"
+"Nothing on the disk was changed yet." = "Sul disco non è ancora cambiato niente."
 "What was on the disk is gone already. The computer cannot start from it until DuffOS is installed." = "Quello che c'era sul disco non c'è già più. Il computer non può avviarsi da questo disco finché DuffOS non è installato."
 "DuffOS is not on the disk yet, and the computer cannot start from it." = "DuffOS non è ancora sul disco, e il computer non può avviarsi da lì."
 "Nothing that was on the disk is lost, and the new partition is not made." = "Niente di quello che era sul disco va perso, e la nuova partizione non viene creata."

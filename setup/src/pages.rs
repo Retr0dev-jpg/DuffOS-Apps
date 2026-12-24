@@ -13,11 +13,10 @@ use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Look, Touch};
 use duffos_sdk::lang::{locale, shown, t, tf, tr};
-use duffos_setup::{DiskView, Stripe, Way};
+use duffos_setup::{Choice, DiskView, Stripe, Way, Ways, What, version_on};
 
 use crate::computer::Candidate;
 use crate::view::{self, BAR, INSET, LINE, TOP};
-use crate::ways::{self, Choice, Ways, What};
 use crate::work::{self, Running};
 use crate::{App, Outcome, Page, Ready, Stop};
 
@@ -62,7 +61,7 @@ pub fn title_of(what: What, view: &DiskView, repairs: usize) -> String {
         What::Erase => tr("Use the whole disk").into(),
         What::Beside => tr("Install beside what is there").into(),
         What::Repair(number) if repairs > 1 => {
-            let version = ways::version_on(view, number).unwrap_or_default();
+            let version = version_on(view, number).unwrap_or_default();
             tf!("Repair the DuffOS {version} on partition {number}", version = version, number = number)
         }
         What::Repair(_) | What::RepairNothing => tr("Repair the DuffOS that is there").into(),
@@ -177,11 +176,11 @@ impl App {
                 Some(why) => shown(why).to_string(),
                 None => meaning_of(choice.what, view),
             };
-            let has_size = ways.chosen == Some(place) && ways.room().is_some();
+            let has_size = ways.chosen() == Some(place) && ways.room().is_some();
             let words = view::paragraph_height(&words, width - CHOICE_INSET - 8);
             6 + LINE + words + 4 + if has_size { SIZE_LINE } else { 0 }
         };
-        ways.choices.iter().enumerate().map(height).collect()
+        ways.choices().iter().enumerate().map(height).collect()
     }
 
     /// The choices for a disk, one below the other. Where there is no room for all,
@@ -228,11 +227,11 @@ impl App {
     pub fn size_line(&self, bounds: Rect) -> Option<SizeLine> {
         let ways = self.ways.as_ref()?;
         ways.room()?;
-        let choice = *self.choice_rects(bounds).get(ways.chosen?)?;
+        let choice = *self.choice_rects(bounds).get(ways.chosen()?)?;
         let width = choice.w - CHOICE_INSET - 8;
         let whole = Rect::new(choice.x + CHOICE_INSET, choice.bottom() - SIZE_LINE - 4, width, SIZE_LINE);
         let mut right = whole.right();
-        let place = (ways.rooms.len() > 1).then(|| {
+        let place = (ways.rooms() > 1).then(|| {
             let width = widgets::button_width(tr("Another place"));
             right -= width;
             Rect::new(right, whole.y - 1, width, theme::CONTROL_HEIGHT)
@@ -458,14 +457,14 @@ impl App {
         let area = self.ways_rect(bounds);
         let mut part = painter.canvas().region(area);
         let painter = &mut Painter::with_origin(&mut part, area.x, area.y);
-        for (place, (choice, rect)) in ways.choices.iter().zip(self.choice_rects(bounds)).enumerate() {
-            let (is_chosen, can) = (ways.chosen == Some(place), choice.refused.is_none());
+        for (place, (choice, rect)) in ways.choices().iter().zip(self.choice_rects(bounds)).enumerate() {
+            let (is_chosen, can) = (ways.chosen() == Some(place), choice.refused.is_none());
             if is_chosen {
                 painter.round(rect, theme::RADIUS_CONTROL, theme::SELECTION);
             } else if can && self.hovered == Some((Stop::List, place)) {
                 painter.round(rect, theme::RADIUS_CONTROL, theme::HOVER);
             }
-            let has_keyboard = self.focus == Stop::List && (is_chosen || ways.chosen.is_none() && place == 0);
+            let has_keyboard = self.focus == Stop::List && (is_chosen || ways.chosen().is_none() && place == 0);
             if has_keyboard {
                 painter.stroke(rect, theme::RADIUS_CONTROL, theme::ACCENT_MARK);
             }

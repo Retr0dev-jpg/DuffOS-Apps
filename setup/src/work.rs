@@ -24,23 +24,42 @@ pub const WHOLE: u32 = 1000;
 /// How far it is, and whether it is to go on.
 pub struct Progress {
     at: Mutex<(Step, u32)>,
-    stop: AtomicBool,
     may_stop: AtomicBool,
+    wish: Mutex<Wish>,
+}
+
+/// What the person and the installation have told each other. All of it is behind one
+/// lock: what somebody is told when they are asked has to be so until they answer.
+struct Wish {
+    /// It is to stop.
+    stop: bool,
     /// Somebody is being asked whether it is to stop, and it goes no further
     /// meanwhile: the answer is to be worth something.
-    waits: AtomicBool,
+    waits: bool,
+    /// It has been told to go on, so the disk is written to.
+    writes: bool,
 }
 
 /// How often a thread that waits for an answer looks for it.
 const LOOK_MS: u64 = 50;
 
 impl Progress {
-    /// Whether the installation is to stop. While somebody is asked this waits.
+    /// Whether the installation is to stop. While somebody is asked this waits. It is
+    /// asked before anything is written, and again and again after that.
     fn is_to_stop(&self) -> bool {
-        while self.waits.load(Ordering::Acquire) {
+        loop {
+            {
+                let mut wish = self.wish.lock();
+                if wish.stop {
+                    return true;
+                }
+                if !wish.waits {
+                    wish.writes = true;
+                    return false;
+                }
+            }
             let _ = time::sleep_ms(LOOK_MS);
         }
-        self.stop.load(Ordering::Acquire)
     }
 }
 
@@ -64,17 +83,24 @@ impl Running {
     }
 
     pub fn is_stopping(&self) -> bool {
-        self.progress.stop.load(Ordering::Acquire)
+        self.progress.wish.lock().stop
     }
 
     pub fn stop(&self) {
-        self.progress.stop.store(true, Ordering::Release);
+        self.progress.wish.lock().stop = true;
     }
 
-    /// Whether the installation goes no further for now, so that somebody can be
-    /// asked. It waits before it writes the next piece.
-    pub fn wait(&self, waits: bool) {
-        self.progress.waits.store(waits, Ordering::Release);
+    /// From now on the installation waits before it writes the next piece, so that
+    /// somebody can be asked. Says whether it has written anything: if not, it does
+    /// not before [`Self::go_on`].
+    pub fn wait(&self) -> bool {
+        let mut wish = self.progress.wish.lock();
+        wish.waits = true;
+        wish.writes
+    }
+
+    pub fn go_on(&self) {
+        self.progress.wish.lock().waits = false;
     }
 
     pub fn is_over(&self) -> bool {
@@ -110,9 +136,8 @@ pub fn start(plan: Plan, mut disk: OpenDisk, number: u32, poster: Poster) -> Res
     let is_repair = matches!(plan.way(), Way::Repair(_));
     let progress = Arc::new(Progress {
         at: Mutex::new((if is_repair { Step::Compare } else { Step::Prepare }, 0)),
-        stop: AtomicBool::new(false),
         may_stop: AtomicBool::new(!is_repair),
-        waits: AtomicBool::new(false),
+        wish: Mutex::new(Wish { stop: false, waits: false, writes: false }),
     });
     let theirs = progress.clone();
     let thread = thread::spawn("installing", move || {
