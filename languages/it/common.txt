@@ -79,6 +79,20 @@
 "What lies there does not go to the Recycle Bin." = "Quello che si trova lì non va nel Cestino."
 "It is not in the Recycle Bin." = "Non è nel Cestino."
 
+# --- Open with ------------------------------------------------------------------
+
+"Open with..." = "Apri con..."
+"Open with" = "Apri con"
+"Choose the program to open {name} with." = "Scegli il programma con cui aprire {name}."
+"No program is set for files like {name} ({kind}). Choose the program to open it with." = "Per i file come {name} ({kind}) non è impostato nessun programma. Scegli con quale aprirlo."
+# One line with a box to tick, below the programs to choose from: 44 characters.
+"Always open .{ending} files with this program" = "Usalo sempre per i file .{ending}"
+"The choice could not be kept" = "La scelta non si è potuta salvare"
+"{name} is opened in {program} this once. That .{ending} files are always opened with it could not be written down: {why}." = "{name} si apre in {program} solo questa volta. Non si è potuto registrare che i file .{ending} si aprono sempre così: {why}."
+"No program opens this file" = "Nessun programma apre questo file"
+"{name} is a {kind}, and none of the programs DuffOS knows says that it opens such files." = "{name} è di tipo \"{kind}\", e nessuno dei programmi che DuffOS conosce dice di aprire questi file."
+"Opened {name} in {program}." = "Aperto {name} in {program}."
+
 # --- What is not opened -----------------------------------------------------------
 
 "The file could not be opened" = "Il file non si è potuto aprire"

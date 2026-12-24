@@ -8,6 +8,7 @@
 //! * [`disk`]: the volume, the way every program reaches it;
 //! * [`kinds`]: the kinds of files and their pictures;
 //! * [`open`]: what opening a file or a folder does, shortcuts included;
+//! * [`with`]: letting the user choose the program a file is opened with;
 //! * [`archive`]: having an archive unpacked, or made;
 //! * [`ask`]: a question in a window of its own, for a program that has no
 //!   window to ask in.
@@ -22,7 +23,9 @@ pub mod ask;
 pub mod disk;
 pub mod kinds;
 pub mod open;
+pub mod with;
 
 pub use disk::Disk;
 pub use kinds::{Kinds, SAMPLE_BYTES, Shown, holds};
 pub use open::{Opening, Refusal, folder_of, launch, opening_of, program_of};
+pub use with::{Asker, ask_program};

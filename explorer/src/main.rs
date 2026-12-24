@@ -53,14 +53,14 @@ use duffos_sdk::gui::keyboard::{Key, KeyEvent, Modifiers};
 use duffos_sdk::gui::menu::MenuItem;
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
-use duffos_sdk::gui::widgets::{self, Choice, Chooser, Dialog, Edited, Look, Scrollbar, TextField, Touch};
+use duffos_sdk::gui::widgets::{self, Chooser, Dialog, Edited, Look, Scrollbar, TextField, Touch};
 use duffos_sdk::gui::window::{Cursor, MouseButton, Window, WindowEvent};
 use duffos_sdk::lang::{self, Plain, Said, said, t, tf, tr, tr_name};
-use duffos_sdk::programs::{self, Content, Kind, types};
-use duffos_sdk::registry::{self, Value};
+use duffos_sdk::programs::{Content, types};
+use duffos_sdk::registry;
 use duffos_sdk::{clipboard, env, println, process, test_line, time};
 use files::act::{self, Back, Pasted};
-use files::{Disk, Kinds, Opening, archive};
+use files::{Asker, Disk, Kinds, Opening, archive};
 
 // The size of the client area of a new window, and the smallest the
 // program can work with.
@@ -1424,25 +1424,6 @@ impl View {
         self.ask(Dialog::message(title, text).warning());
     }
 
-    /// Shows a list of things to choose one from, over the window. Returns
-    /// the number of what was chosen and whether its box was ticked.
-    fn choose(&mut self, mut chooser: Chooser) -> Option<(usize, bool)> {
-        self.arrange();
-        let window = self.window.clone();
-        let choice = chooser.run(&window, &mut |canvas| self.paint(canvas));
-        // The window is the program's own again.
-        self.drag = Drag::Nothing;
-        self.start.release();
-        self.forget_carried();
-        self.hover = Target::Nothing;
-        self.scrollbar.release();
-        self.search.release();
-        let (width, height) = self.window.size();
-        self.size = (width as i32, height as i32);
-        self.stale = true;
-        choice
-    }
-
     /// Asks for a name until the user gives one that can be used, or gives
     /// up. `stem` selects the name without its ending, which is what one
     /// mostly wants to type over.
@@ -1683,7 +1664,7 @@ impl View {
                     _ => {
                         // A shortcut leads to a file with a name of its own.
                         let name = String::from(path::file_name(&file).unwrap_or(&entry.name));
-                        match self.ask_program(&name, &shown.kind) {
+                        match files::ask_program(self, &name, &shown.kind) {
                             Some(program) => program,
                             None => return,
                         }
@@ -1737,79 +1718,6 @@ impl View {
                 self.tell(&title, &text);
             }
         }
-    }
-
-    /// Asks which program a file is to be opened with: those the system
-    /// knows that say they open such files, and those the registry names
-    /// for the kind. Returns the file of the program that was chosen. If
-    /// the user asks for it, files of the kind are opened with that
-    /// program from now on.
-    fn ask_program(&mut self, name: &str, kind: &Kind) -> Option<String> {
-        let ending = types::ending(name);
-        let mut offered: Vec<(programs::Known, Choice)> = Vec::new();
-        for program in programs::known() {
-            // A program whose file says nothing cannot be started either.
-            let Ok(about) = programs::about(&program.file) else {
-                continue;
-            };
-            let named = kind.program.as_deref() == Some(program.id.as_str()) || kind.others.contains(&program.id);
-            if named || types::claims(&about.opens, &ending) {
-                let choice = Choice {
-                    icon: Icon::from_description(&about.icon).unwrap_or(Icon::Program),
-                    label: String::from(tr_name(&about.name)),
-                };
-                offered.push((program, choice));
-            }
-        }
-        if offered.is_empty() {
-            test_line!("explorer", "no program opens {name}");
-            self.tell(
-                tr("No program opens this file"),
-                &tf!(
-                    "{name} is a {kind}, and none of the programs DuffOS knows says that it opens such files.",
-                    name = name,
-                    kind = lang::shown(&kind.name)
-                ),
-            );
-            return None;
-        }
-        let usual = offered.iter().position(|(program, _)| kind.program.as_deref() == Some(program.id.as_str()));
-        let text = match usual {
-            Some(_) => tf!("Choose the program to open {name} with.", name = name),
-            None => tf!(
-                "No program is set for files like {name} ({kind}). Choose the program to open it with.",
-                name = name,
-                kind = lang::shown(&kind.name)
-            ),
-        };
-        // Only a kind that has a name of its own can be given a program.
-        let key = types::key_of(&ending, "program");
-        let choices = offered.iter().map(|(_, choice)| choice.clone()).collect();
-        let mut chooser = Chooser::new(tr("Open with"), &text, choices).selected(usual.unwrap_or(0)).accept(tr("Open"));
-        if key.is_some() {
-            chooser = chooser.tick(&tf!("Always open .{ending} files with this program", ending = ending));
-        }
-        let (index, always) = self.choose(chooser)?;
-        let (program, choice) = offered.swap_remove(index);
-        if let Some(key) = key.filter(|_| always) {
-            match registry::write(&key, &Value::Text(program.id.clone())) {
-                Ok(_) => {
-                    test_line!("explorer", "{key} = {}", program.id);
-                    self.forget_kinds();
-                }
-                Err(error) => self.tell(
-                    tr("The choice could not be kept"),
-                    &tf!(
-                        "{name} is opened in {program} this once. That .{ending} files are always opened with it could not be written down: {why}.",
-                        name = name,
-                        program = choice.label,
-                        ending = ending,
-                        why = lang::shown(&error)
-                    ),
-                ),
-            }
-        }
-        Some(program.file)
     }
 
     /// Makes a folder or an empty text file in the folder that is shown,
@@ -3029,6 +2937,38 @@ impl View {
             WindowEvent::Posted(_) => {}
         }
         Flow::Go
+    }
+}
+
+/// What "Open with" shows in the window.
+impl Asker for View {
+    fn choose(&mut self, mut chooser: Chooser) -> Option<(usize, bool)> {
+        self.arrange();
+        let window = self.window.clone();
+        let choice = chooser.run(&window, &mut |canvas| self.paint(canvas));
+        // The window is the program's own again.
+        self.drag = Drag::Nothing;
+        self.start.release();
+        self.forget_carried();
+        self.hover = Target::Nothing;
+        self.scrollbar.release();
+        self.search.release();
+        let (width, height) = self.window.size();
+        self.size = (width as i32, height as i32);
+        self.stale = true;
+        choice
+    }
+
+    fn tell(&mut self, title: &str, text: &str) {
+        View::tell(self, title, text);
+    }
+
+    fn kinds_changed(&mut self) {
+        self.forget_kinds();
+    }
+
+    fn note(&mut self, line: &str) {
+        test_line!("explorer", "{line}");
     }
 }
 
