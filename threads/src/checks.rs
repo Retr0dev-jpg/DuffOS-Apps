@@ -130,33 +130,57 @@ fn one_lock() -> Outcome {
     Ok(format!("{THREADS} threads added 1 behind the same lock {TIMES} times each: {sum}, in {took} ms"))
 }
 
-/// Two of them answer each other without ever giving their processor away. With one
-/// processor each answer takes a turn of the scheduler.
+/// Two of them answer each other without ever giving their processor away. With one processor
+/// an answer takes a turn of the scheduler, and there is hardly one in the time of a tick. With
+/// several there are many, as soon as both really run at the same time.
+///
+/// When that is, is not up to the system alone: a virtual machine has its processors only when
+/// the computer it runs on has some to spare. So they go on until it has happened.
 fn at_the_same_time() -> Outcome {
-    const FOR_MS: u64 = 300;
-    /// More than there are turns in that time.
-    const MANY: u32 = 1000;
-    let ball = Arc::new(AtomicU32::new(0));
-    let end = time::uptime_ms() + FOR_MS;
-    let other = ball.clone();
-    let play = move |ball: &AtomicU32, mine: u32| {
-        while time::uptime_ms() < end {
+    /// How long two that have to take turns are watched.
+    const TURNS_MS: u64 = 300;
+    /// How long it may take until two that need not have run at the same time.
+    const PATIENCE_MS: u64 = 20_000;
+    /// More answers than there can be turns in one tick.
+    const MANY: u32 = 100;
+    /// The number they answer each other with, and the most answers in one tick so far.
+    #[derive(Default)]
+    struct Game {
+        ball: AtomicU32,
+        most: AtomicU32,
+    }
+    let has_several = thread::available() > 1;
+    let end = time::uptime_ms() + if has_several { PATIENCE_MS } else { TURNS_MS };
+    let play = move |game: &Game, mine: u32| {
+        while game.most.load(Ordering::Relaxed) <= MANY {
+            // The time goes on with each tick, and stands still in between.
+            let tick = time::uptime_ms();
+            if tick >= end {
+                break;
+            }
+            let before = game.ball.load(Ordering::Acquire);
             for _ in 0..1000 {
-                if ball.load(Ordering::Acquire) % 2 == mine {
-                    ball.fetch_add(1, Ordering::Release);
+                if game.ball.load(Ordering::Acquire) % 2 == mine {
+                    game.ball.fetch_add(1, Ordering::Release);
                 }
                 spin_loop();
             }
+            let answers = game.ball.load(Ordering::Acquire) - before;
+            if time::uptime_ms() == tick {
+                game.most.fetch_max(answers, Ordering::Relaxed);
+            }
         }
     };
-    let partner = thread::spawn("partner", move || play(&other, 1)).map_err(refused)?;
-    play(&ball, 0);
+    let game = Arc::new(Game::default());
+    let others = game.clone();
+    let partner = thread::spawn("partner", move || play(&others, 1)).map_err(refused)?;
+    play(&game, 0);
     partner.join();
-    let answers = ball.load(Ordering::Acquire);
-    match (answers > MANY, thread::available() > 1) {
-        (true, true) => Ok(format!("two of them ran at the same time: {answers} answers in {FOR_MS} ms")),
-        (false, false) => Ok(format!("two of them took turns on one processor: {answers} answers in {FOR_MS} ms")),
-        (_, _) => Err(format!("two of them gave {answers} answers in {FOR_MS} ms with {} processors", thread::available())),
+    let most = game.most.load(Ordering::Relaxed);
+    match (most > MANY, has_several) {
+        (true, true) => Ok(format!("two of them ran at the same time and gave {most} answers in one tick")),
+        (false, false) => Ok(format!("two of them took turns on one processor and gave {most} answers in one tick")),
+        (_, _) => Err(format!("two of them gave {most} answers in one tick with {} processors", thread::available())),
     }
 }
 
