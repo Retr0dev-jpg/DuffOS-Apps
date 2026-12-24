@@ -253,3 +253,42 @@
 "DuffOS has found nothing here that it can play sound with." = "DuffOS non ha trovato nulla con cui riprodurre l'audio."
 
 "Settings shows itself in a window, and the system has given it none." = "Impostazioni si mostra in una finestra, e il sistema non gliene ha data nessuna."
+
+# --- Printers ---------------------------------------------------------------------
+
+"Printers" = "Stampanti"
+"Where the programs can print." = "Dove possono stampare i programmi."
+"a file" = "un file"
+"There is no printer yet. Add one by its address on the network." = "Non c'è ancora nessuna stampante. Aggiungine una con il suo indirizzo di rete."
+"The pages go into a file. This needs no printer." = "Le pagine vanno in un file. Non serve una stampante."
+# What a printer can do: "Office: PWG raster, PDF, in colour, on both sides."
+"{name}: {abilities}." = "{name}: {abilities}."
+"in colour" = "a colori"
+"in black" = "in nero"
+"on both sides" = "fronte e retro"
+# The buttons. At 640x480 they have two rows of 53 characters.
+"Add a printer..." = "Aggiungi..."
+"Use as standard" = "Usa come predefinita"
+"Print a test page" = "Pagina di prova"
+"Paper: {paper}" = "Carta: {paper}"
+"Which paper is in the printers? A program that prints can choose another one." = "Che carta c'è nelle stampanti? Un programma che stampa può sceglierne un'altra."
+"The settings could not be saved: {why}." = "Non è stato possibile salvare le impostazioni: {why}."
+"Add a printer" = "Aggiungi una stampante"
+"Where is the printer? Its own menu or its label says the address: 192.168.1.20, or a name." = "Dov'è la stampante? L'indirizzo è nel suo menu o sulla sua etichetta: 192.168.1.20, oppure un nome."
+"Look for it" = "Cerca"
+"Looking for a printer at {address}..." = "Ricerca di una stampante a {address}..."
+"Nobody knows why." = "Il motivo non è noto."
+"Change the address" = "Cambia indirizzo"
+"This printer cannot be asked what it reads. Its manual says so; most laser printers read PCL." = "A questa stampante non si può chiedere che cosa legge. Lo dice il suo manuale; la maggior parte delle stampanti laser legge PCL."
+"{printer}: {abilities}. What is it to be called?" = "{printer}: {abilities}. Come si deve chiamare?"
+"{name} was added." = "{name} è stata aggiunta."
+"Take {name} out of the list? What it is printing now goes on." = "Togliere {name} dall'elenco? Ciò che sta stampando va avanti."
+"{name} was removed." = "{name} è stata tolta."
+
+# --- The test page of a printer ---------------------------------------------------
+
+"Test page" = "Pagina di prova"
+"Printer: {name}" = "Stampante: {name}"
+"Address: {address}" = "Indirizzo: {address}"
+"If you can read this, the printer works." = "Se riesci a leggere questo, la stampante funziona."
+"The line around the page has to be whole." = "La linea intorno alla pagina deve essere intera."

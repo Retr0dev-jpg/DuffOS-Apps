@@ -32,6 +32,7 @@ mod list;
 mod page;
 mod pages;
 mod switch;
+mod test_page;
 
 use alloc::boxed::Box;
 use alloc::rc::Rc;

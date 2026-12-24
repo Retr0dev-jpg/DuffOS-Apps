@@ -104,7 +104,7 @@ pub trait Page {
     }
 
     /// Looks at those things. Says whether the page has to be drawn again.
-    fn tick(&mut self) -> bool {
+    fn tick(&mut self, _place: &mut Place<'_, Self::Part>) -> bool {
         true
     }
 
@@ -253,7 +253,7 @@ impl<Part: Copy + PartialEq + fmt::Debug> Place<'_, Part> {
 
     /// Shows a panel over the window until it is answered. `run` is given the
     /// window and what paints the page behind the panel.
-    fn ask<T>(
+    pub fn ask<T>(
         &mut self,
         page: &mut dyn Page<Part = Part>,
         run: impl FnOnce(&Window, &mut dyn FnMut(&mut Canvas<'_>)) -> T,
@@ -393,8 +393,9 @@ impl<P: Page> Held for Holder<P> {
     }
 
     fn tick(&mut self, frame: &mut Frame) {
-        if self.page.tick() {
-            frame.redraw();
+        let (page, mut place) = self.both(frame);
+        if page.tick(&mut place) {
+            place.redraw();
         }
     }
 

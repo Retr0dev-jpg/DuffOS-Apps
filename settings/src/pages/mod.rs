@@ -39,4 +39,5 @@ pages! {
     date_time::DateAndTime,
     power::Power,
     sound::SoundPage,
+    printers::PrintersPage,
 }

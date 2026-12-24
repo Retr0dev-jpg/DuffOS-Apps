@@ -203,7 +203,7 @@ impl page::Page for Keyboard {
     }
 
     fn read(&mut self, place: &mut Place<'_>) {
-        if self.tick() {
+        if self.tick(place) {
             place.redraw();
         }
     }
@@ -212,7 +212,7 @@ impl page::Page for Keyboard {
         Some(REFRESH_MS)
     }
 
-    fn tick(&mut self) -> bool {
+    fn tick(&mut self, _: &mut Place<'_>) -> bool {
         let layouts = layouts::chosen(&stored_settings());
         if layouts == self.layouts {
             return false;
