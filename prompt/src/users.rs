@@ -10,6 +10,7 @@
 //!   the files,
 //! * `crash users cut <changes>`: the computer restarts as if the power had failed when the
 //!   disk was changed so many times by one of these,
+//! * `crash users hold <changes> <seconds>`: at that point nothing goes on for so long,
 //! * `crash users lock`, `crash users sign out`: ends what the user does, for a while or for
 //!   good.
 
@@ -70,6 +71,7 @@ fn run(words: &str) -> Option<Result<String, Error>> {
             done(users::remove(number()?, files))
         }
         ("cut", _) => done(test::cut_the_power(first.parse().ok()?)),
+        ("hold", _) => done(test::hold_users(first.parse().ok()?, second.parse::<u64>().ok()?.checked_mul(1000)?)),
         ("lock", "") => done(users::lock()),
         ("sign", "out") => done(users::sign_out()),
         _ => return None,
@@ -81,6 +83,6 @@ pub fn command(words: &str, session: &mut Session) {
     session.print(&match run(words.trim()) {
         Some(Ok(answer)) => answer,
         Some(Err(error)) => format!("crash users: {}\n", users::describe(error)),
-        None => String::from("crash users: create, password, rename, picture, allow, remove, lock or sign out\n"),
+        None => String::from("crash users: create, password, rename, picture, allow, remove, cut, hold, lock or sign out\n"),
     });
 }
