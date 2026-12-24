@@ -26,7 +26,7 @@ use crate::work;
 /// The window as it is while there is only a bar in it. A question needs more
 /// room in some languages: it has four buttons next to each other.
 const WIDTH: i32 = 480;
-const HEIGHT: usize = 150;
+const HEIGHT: usize = 170;
 /// Blank space between the edge of the window and what is in it.
 const INSET: i32 = 18;
 /// Where the text begins, from the left edge: beside the sign.
