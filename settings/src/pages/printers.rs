@@ -225,10 +225,18 @@ impl PrintersPage {
                 tf!("{name} reads no language that DuffOS knows, as far as it says.", name = printer.name)
             }
             Some(printer) => tf!("{name}: {abilities}.", name = printer.name, abilities = abilities(printer)),
-            None if self.rows.len() == 1 => {
+            // (One that is known, and not plugged in, is a printer too.)
+            None if self.rows.len() == 1 && self.stored.printers.is_empty() => {
                 String::from(tr("There is no printer yet. Plug one in, or add one by its address on the network."))
             }
             None => String::from(tr("The pages go into a file. This needs no printer.")),
+        }
+    }
+
+    /// Takes the keyboard away from a button that is of no use any more, to the list.
+    fn leave_button(&self, place: &mut Place<'_>) {
+        if place.focus().is_some_and(|part| BUTTONS.contains(&part) && !self.can(part)) {
+            place.focus_on(Part::Printers);
         }
     }
 
@@ -497,6 +505,7 @@ impl page::Page for PrintersPage {
 
     fn read(&mut self, place: &mut Place<'_>) {
         if self.read_all() {
+            self.leave_button(place);
             place.redraw();
         }
     }
@@ -507,6 +516,9 @@ impl page::Page for PrintersPage {
 
     fn tick(&mut self, place: &mut Place<'_>) -> bool {
         let is_new = self.lookout.look() && self.read_all();
+        if is_new {
+            self.leave_button(place);
+        }
         if !self.search.as_mut().is_some_and(Self::look) {
             return is_new;
         }
@@ -605,10 +617,7 @@ impl page::Page for PrintersPage {
             Part::Paper => self.choose_paper(place),
             _ => {}
         }
-        // What the keyboard was on may not be of use any more.
-        if self.is_button(part) && !self.can(part) {
-            place.focus_on(Part::Printers);
-        }
+        self.leave_button(place);
     }
 
     fn key(&mut self, place: &mut Place<'_>, part: Part, key: KeyEvent) {
