@@ -281,6 +281,27 @@ fn a_picture_with_nothing_in_it_is_counted() {
 }
 
 #[test]
+fn what_is_to_be_drawn_and_is_not_there_is_counted() {
+    let red = "1 0 0 rg 0 0 10 10 re f";
+    let elsewhere = |file: Vec<u8>, from: &str, to: &str| {
+        let at = file.windows(from.len()).position(|bytes| bytes == from.as_bytes()).unwrap();
+        let mut file = file;
+        file[at..at + to.len()].copy_from_slice(to.as_bytes());
+        drawn(file)
+    };
+    let sheet = elsewhere(Paper::new(10.0, 10.0, "").finish(red), "/Contents 4", "/Contents 9");
+    assert_eq!((found(&sheet, WHITE).0, sheet.not_shown), (100, 1));
+
+    // In two pieces, of which one is there.
+    let mut paper = Paper::new(10.0, 10.0, "");
+    paper.object("[5 0 R 9 0 R]");
+    let sheet = elsewhere(paper.finish(red), "/Contents 5", "/Contents 4");
+    assert_eq!((found(&sheet, RED).0, sheet.not_shown), (100, 1));
+    // A page that is to be empty.
+    assert_eq!(simple(10, "").not_shown, 0);
+}
+
+#[test]
 fn a_gradient_or_tiles_that_cannot_be_read_are_counted() {
     let resources = "/Resources << /Shading << /S 4 0 R >> /Pattern << /P 5 0 R /T 6 0 R >> >>";
     let page = |content: &str, function: &str| {

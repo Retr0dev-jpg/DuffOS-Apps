@@ -61,7 +61,8 @@ pub use stretch::{Part, stretch};
 pub use strip::{GAP, Layout, Strip, next_zoom, scale};
 pub use text::{Spot, Text, needle, text};
 
-use hayro_interpret::hayro_syntax::object::dict::keys::USER_UNIT;
+use hayro_interpret::hayro_syntax::object::dict::keys::{CONTENTS, USER_UNIT};
+use hayro_interpret::hayro_syntax::object::{Array, Stream};
 use hayro_interpret::hayro_syntax::page::Page;
 use hayro_interpret::kurbo::{Affine, Rect};
 use hayro_interpret::{Context, InterpreterCache, InterpreterSettings, InterpreterWarning, TransformExt, interpret_page};
@@ -89,8 +90,8 @@ pub struct Sheet {
     pub height: u32,
     /// Row after row, as `0xFFRRGGBB`.
     pub pixels: Vec<u32>,
-    /// How many things on the page could not be shown: pictures, gradients and tiles that
-    /// are damaged, whatever needs too much memory or time, and notes without a picture
+    /// How many things on the page could not be shown: what is to be drawn on it, if the
+    /// file does not have it, pictures, gradients and tiles that are damaged, whatever needs too much memory or time, and notes without a picture
     /// of themselves. All text whose font could not be read is one more; it is there, with
     /// letters of another font.
     pub not_shown: u32,
@@ -152,6 +153,15 @@ pub fn size(page: &Page<'_>, scale: f64) -> Result<(u32, u32), PageError> {
     Ok((pixels(width)?, pixels(height)?))
 }
 
+/// How many of the pieces with what is to be drawn on a page are not in the file, or cannot be
+/// read. Without them a page looks as if there were nothing on it.
+fn missing_contents(page: &Page<'_>) -> u32 {
+    match page.raw().get::<Array<'_>>(CONTENTS) {
+        Some(pieces) => (pieces.raw_iter().count() - pieces.filter_iter::<Stream<'_>>().count()) as u32,
+        None => u32::from(page.raw().contains_key(CONTENTS) && page.page_stream().is_none()),
+    }
+}
+
 /// Draws a page on white paper.
 ///
 /// `stop` is asked before every step whether the page is still wanted. There are
@@ -201,6 +211,7 @@ pub fn draw<'a>(
     let not_shown = pictures
         .load(Ordering::Relaxed)
         .saturating_add(u32::from(text.load(Ordering::Relaxed)))
-        .saturating_add(shared.space.left_out());
+        .saturating_add(shared.space.left_out())
+        .saturating_add(missing_contents(page));
     Ok(Sheet { width, height, pixels, not_shown })
 }
