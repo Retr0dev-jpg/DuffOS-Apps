@@ -85,6 +85,11 @@ const FOOTER: i32 = 12 + theme::CONTROL_HEIGHT + MARGIN;
 const COLUMN_GAP: i32 = 12;
 const STATE_GAP: i32 = 8;
 const SMALL_GAP: i32 = 4;
+/// What stands between the picture of a program and its name.
+const ICON_GAP: i32 = 8;
+/// Where a name would have less room than this, the column that says whether a row
+/// is a program goes: the names, and their order, say more.
+const LEAST_NAME: i32 = 12 * font::CELL_W as i32;
 /// The longest amount of memory, and the largest share of the processor.
 const LONGEST_MEMORY: &str = "123.4 MiB";
 const LONGEST_SHARE: &str = "100.0 %";
@@ -226,6 +231,22 @@ enum Part {
     Scroll,
     SwitchTo,
     EndTask,
+}
+
+/// Where the columns of the table are.
+struct Columns {
+    /// The left edge of the pictures, with the heading of the names above.
+    icon: i32,
+    /// The names: the left edge, and where they have to end.
+    name: i32,
+    name_end: i32,
+    /// The left edge of what a row is, if there is room for it.
+    kind: Option<i32>,
+    /// The left edge of what a program does.
+    state: i32,
+    /// The right edges of the numbers.
+    memory_right: i32,
+    share_right: i32,
 }
 
 #[derive(PartialEq, Eq)]
@@ -449,20 +470,22 @@ impl TaskManager {
         Rect::new(body.x, body.y + (row as i32 - self.top as i32) * ROW, body.w - bar, ROW)
     }
 
-    /// Where the columns are: the left edges of the name, the kind and the
-    /// state, and the right edges of the memory and of the share of the
-    /// processor.
-    fn columns(&self) -> (i32, i32, i32, i32, i32) {
+    /// Where the columns are, in a window of the width it has now.
+    fn columns(&self) -> Columns {
         let body = self.body_rect();
         let bar = if self.scroll.needed() { theme::SCROLLBAR } else { 0 };
-        let right = body.right() - bar - 12;
+        let share_right = body.right() - bar - 12;
         // Each is as wide as its longest word, in any language. What is left
         // over is for the names.
         let widest = |words: &[&str]| words.iter().map(|word| font::text_width(word)).max().unwrap_or(0);
-        let memory = right - widest(&[tr("Processor"), LONGEST_SHARE]) - COLUMN_GAP;
-        let state = memory - widest(&[tr("Memory"), LONGEST_MEMORY]) - SMALL_GAP - widest(&State::ALL.map(State::text)) - STATE_GAP;
+        let memory_right = share_right - widest(&[tr("Processor"), LONGEST_SHARE]) - COLUMN_GAP;
+        let memory = memory_right - widest(&[tr("Memory"), LONGEST_MEMORY]) - SMALL_GAP;
+        let state = memory - widest(&State::ALL.map(State::text)) - STATE_GAP;
         let kind = state - widest(&[tr("Kind"), kind_text(true), kind_text(false)]) - COLUMN_GAP;
-        (body.x + 10, kind, state, memory, right)
+        let icon = body.x + 10;
+        let name = icon + icons::SMALL as i32 + ICON_GAP;
+        let kind = Some(kind).filter(|kind| kind - 10 - name >= LEAST_NAME);
+        Columns { icon, name, name_end: kind.unwrap_or(state) - 10, kind, state, memory_right, share_right }
     }
 
     fn end_rect(&self) -> Rect {
@@ -595,11 +618,13 @@ impl TaskManager {
         let heading = Rect::new(table.x + 1, table.y + 1, table.w - 2, HEADING);
         painter.round_corners(heading, theme::RADIUS_CONTROL - 1, theme::CHROME, Corners::TOP);
         painter.fill(Rect::new(heading.x, heading.bottom() - 1, heading.w, 1), theme::DIVIDER);
-        let (name_x, kind_x, state_x, memory_right, right) = self.columns();
-        for (x, name) in [(name_x, tr("Name")), (kind_x, tr("Kind")), (state_x, tr("State"))] {
-            painter.text(x, text_y(heading), name, theme::TEXT_MUTED);
+        let columns = self.columns();
+        for (x, name) in [(Some(columns.icon), tr("Name")), (columns.kind, tr("Kind")), (Some(columns.state), tr("State"))] {
+            if let Some(x) = x {
+                painter.text(x, text_y(heading), name, theme::TEXT_MUTED);
+            }
         }
-        for (right, name) in [(memory_right, tr("Memory")), (right, tr("Processor"))] {
+        for (right, name) in [(columns.memory_right, tr("Memory")), (columns.share_right, tr("Processor"))] {
             painter.text(right - font::text_width(name), text_y(heading), name, theme::TEXT_MUTED);
         }
 
@@ -614,27 +639,29 @@ impl TaskManager {
             }
             let program = row.is_program();
             let tint = if program { theme::TEXT } else { theme::TEXT_MUTED };
-            painter.icon(row.icon, icons::SMALL, name_x, area.y + (area.h - side) / 2, tint);
-            let text_x = name_x + side + 8;
+            painter.icon(row.icon, icons::SMALL, columns.icon, area.y + (area.h - side) / 2, tint);
             // A window has its title in the language it is in. The name of a
             // program without one is the English one in its file.
             let name = if program && row.window.is_none() { tr_name(&row.name) } else { &row.name };
-            painter.text_fitted(text_x, text_y(area), name, kind_x - 10 - text_x, theme::TEXT, Weight::Regular);
-            painter.text(kind_x, text_y(area), kind_text(program), theme::TEXT_MUTED);
+            let room = columns.name_end - columns.name;
+            painter.text_fitted(columns.name, text_y(area), name, room, theme::TEXT, Weight::Regular);
+            if let Some(kind) = columns.kind {
+                painter.text(kind, text_y(area), kind_text(program), theme::TEXT_MUTED);
+            }
             let color = match row.state {
                 State::NotResponding => theme::DANGER,
                 State::Running => theme::TEXT,
                 State::Waiting | State::Ending | State::Ended => theme::TEXT_MUTED,
             };
-            painter.text(state_x, text_y(area), row.state.text(), color);
+            painter.text(columns.state, text_y(area), row.state.text(), color);
             // The tasks of the system are the kernel: what they have is
             // not counted for each of them.
             if program {
                 let memory = memory_text(row.memory);
-                painter.text(memory_right - font::text_width(&memory), text_y(area), &memory, theme::TEXT);
+                painter.text(columns.memory_right - font::text_width(&memory), text_y(area), &memory, theme::TEXT);
             }
             let share = format!("{} %", locale().decimal(row.share.into()));
-            painter.text(right - font::text_width(&share), text_y(area), &share, theme::TEXT);
+            painter.text(columns.share_right - font::text_width(&share), text_y(area), &share, theme::TEXT);
         }
         if self.scroll.needed() {
             self.scroll.paint(&mut painter, self.hover == Part::Scroll);
