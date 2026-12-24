@@ -1732,6 +1732,8 @@ impl Editor {
             WindowEvent::Appearance => {}
             // No thread of this program posts anything.
             WindowEvent::Posted(_) => {}
+            // The keys for music are for a program that plays something.
+            WindowEvent::Media(_) => {}
         }
         Flow::Go
     }
