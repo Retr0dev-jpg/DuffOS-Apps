@@ -86,6 +86,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
+name = "beep"
+version = "0.6.0"
+dependencies = [
+ "duffos-sdk",
+]
+
+[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -380,6 +387,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "duffos-audio"
+version = "0.6.0"
+
+[[package]]
 name = "duffos-boot"
 version = "0.6.0"
 dependencies = [
@@ -499,6 +510,7 @@ name = "duffos-sdk"
 version = "0.6.0"
 dependencies = [
  "duffos-abi",
+ "duffos-audio",
  "duffos-boot",
  "duffos-exe",
  "duffos-fetch",

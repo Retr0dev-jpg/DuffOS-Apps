@@ -10,6 +10,7 @@ faults  /samples/faults.app
 threads /samples/threads.app
 peek    /samples/peek.app
 knock   /samples/knock.app
+beep    /samples/beep.app
 curves  float /samples/curves.app
 notepad /System/Apps/notepad.app
 prompt  /System/Apps/prompt.app

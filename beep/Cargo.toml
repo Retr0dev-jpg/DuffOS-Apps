@@ -1,0 +1,17 @@
+[package]
+name = "beep"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "A sample DuffOS program that plays tones, and shows what the system does when a program is late with its sound or ends in the middle of it."
+
+[dependencies]
+duffos-sdk = { workspace = true }
+
+# A program runs inside DuffOS only: there is nothing in it that the test
+# runner of the build machine could start.
+[[bin]]
+name = "beep"
+path = "src/main.rs"
+test = false
+bench = false

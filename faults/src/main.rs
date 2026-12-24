@@ -31,6 +31,7 @@ mod level;
 mod notices;
 mod places;
 mod registers;
+mod sound;
 mod threads;
 mod windows;
 
@@ -101,6 +102,7 @@ const MODES: [(&str, &str, Mode); 39] = [
     ("windows-loop", "computes without a pause, with three windows", windows::computes_with_windows),
     ("registry", "changes keys of the registry that are not its own", registry_keys),
     ("replace", "puts files in the place of others, its own and the system's", replace),
+    ("sound", "asks for sounds that cannot be", sound::asks_for_the_impossible),
     ("notify", "tells the user more at once than a program may", notices::tell_too_much),
     ("panic", "panics, as a program with a mistake in it would", panics),
 ];

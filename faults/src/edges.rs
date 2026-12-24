@@ -40,7 +40,7 @@ const APART: [u64; 8] = [
 ];
 /// Calls that mostly do not come back with numbers like these. They are made less often than
 /// the others, or soon there would be no thread left to make any.
-const RARELY: [u64; 9] = [
+const RARELY: [u64; 11] = [
     call::SLEEP,
     call::WINDOW_EVENT,
     call::WINDOW_EVENT_ANY,
@@ -50,6 +50,8 @@ const RARELY: [u64; 9] = [
     call::THREAD_EXIT,
     call::THREAD_JOIN,
     call::FUTEX_WAIT,
+    call::SOUND_WRITE,
+    call::SOUND_CONTROL,
 ];
 
 /// How many calls were answered.

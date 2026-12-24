@@ -1,0 +1,7 @@
+# Italian: Beep, which plays a tone. What it says when it is asked to be late, to
+# hang or to crash is for whoever tests the system, in English.
+
+"Playing {hertz} Hz" = "Suono a {hertz} Hz"
+"Played {ms} ms." = "Suonato per {ms} ms."
+"Nobody hears it: this computer has no device that plays, or none that DuffOS knows." = "Non lo sente nessuno: questo computer non ha un dispositivo audio, o DuffOS non lo conosce."
+"After my name: how high in Hz, how long in ms, how loud from 0 to 100. Such as: beep 440 500 50" = "Dopo il mio nome: l'altezza in Hz, la durata in ms, il volume da 0 a 100. Per esempio: beep 440 500 50"
