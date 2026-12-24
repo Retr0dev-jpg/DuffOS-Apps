@@ -67,7 +67,7 @@ use duffos_sdk::lang::{Name, Plain, Word, locale, said, shown, t, tf, tr, tr_nam
 use duffos_sdk::notify::{self, Kind, Notification};
 use duffos_sdk::packages::{self, Description, Failure, Head, Here, Key as MakerKey, Maker, Plan, Recovered, fingerprint};
 use duffos_sdk::system::{self, LogLevel};
-use duffos_sdk::{boot, env, println, rights, test_line, users};
+use duffos_sdk::{Error, boot, env, println, rights, test_line, users};
 use files::Disk;
 
 duffos_sdk::program! {
@@ -771,10 +771,14 @@ fn main() -> i32 {
     // The system does that when it starts; this is for one that failed
     // since then and could not be undone at once.
     let recovered = packages::recover().or_else(|failure| {
-        // What was begun with the leave of an administrator is not put right without it.
-        match rights::as_administrator(&Word(t!("Put right what an installation left behind"))) {
-            Ok(()) => packages::recover(),
-            Err(_) => Err(failure),
+        // What was begun with the leave of an administrator is not put right without it. (The
+        // failure is that of the last call: whether this is why is known until the next one.)
+        if rights::needs_administrator(Error::NotAllowed)
+            && rights::as_administrator(&Word(t!("Put right what an installation left behind"))).is_ok()
+        {
+            packages::recover()
+        } else {
+            Err(failure)
         }
     });
     match recovered {
@@ -891,11 +895,13 @@ fn main() -> i32 {
             Some(_) => said!("Install {name} {version}, and trust its maker from now on", name = name, version = version),
             None => said!("Install {name} {version}", name = name, version = version),
         };
-        match rights::as_administrator(&wish) {
-            Ok(()) => break trusted,
-            // Nobody has allowed it: the question stands there as it was.
-            Err(_) => test_line!("installer", "no administrator has allowed it"),
+        // If it is not allowed for another reason, such as that this is not the Installer of the
+        // system, asking again is no help: installing it says why.
+        if rights::as_administrator(&wish) != Err(Error::Cancelled) {
+            break trusted;
         }
+        // Nobody has allowed it: the question stands there as it was.
+        test_line!("installer", "no administrator has allowed it");
     };
     let on_desktop = view.is_ticked(ON_DESKTOP);
 
