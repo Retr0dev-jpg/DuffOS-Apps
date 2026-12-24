@@ -282,20 +282,22 @@ impl Files for Shown {
     fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError> {
         self.disk.rename(from, to)
     }
+
+    fn sync(&mut self, path: &str) -> Result<(), FsError> {
+        self.disk.sync(path)
+    }
 }
 
-/// What an administrator is asked for before things come into a folder.
-fn bringing(paths: &[String], moves: bool, folder: &str) -> Said {
+/// The volume for things that come into a folder, and what an administrator is asked for if he
+/// has to allow that.
+fn bringing(paths: &[String], moves: bool, folder: &str) -> Asking {
     let what = several::called(&act::names_in(paths));
-    if moves {
+    let reason = if moves {
         said!("Move {what} to {folder}", what = what, folder = Plain(folder))
     } else {
         said!("Copy {what} to {folder}", what = what, folder = Plain(folder))
-    }
-
-    fn sync(&mut self, path: &str) -> Result<(), FsError> {
-        Files::sync(&mut Disk, path)
-    }
+    };
+    Asking::to(reason, paths.iter().map(String::as_str).chain([folder]))
 }
 
 /// The thing in the bin that an entry of its list stands for.
@@ -1499,7 +1501,7 @@ impl View {
     }
 
     fn looking_into(folder: &str) -> Asking {
-        Asking::to(said!("Open {folder}", folder = Plain(folder)))
+        Asking::to(said!("Open {folder}", folder = Plain(folder)), [folder])
     }
 
     fn go_back(&mut self) {
@@ -1785,7 +1787,10 @@ impl View {
                 offered = name;
                 continue;
             }
-            let mut disk = Asking::to(said!("Make {name} in {folder}", name = Plain(&name), folder = Plain(&here)));
+            // Without the dialog, should there be a question now.
+            self.refresh();
+            let reason = said!("Make {name} in {folder}", name = Plain(&name), folder = Plain(&here));
+            let mut disk = Asking::to(reason, [&target]);
             let made = if folder { disk.create_dir(&target) } else { disk.write(&target, &[], WriteMode::Replace) };
             match made {
                 Ok(()) => {
@@ -1833,7 +1838,8 @@ impl View {
                 offered = name;
                 continue;
             }
-            let mut disk = Asking::to(said!("Rename {name}", name = Plain(&entry.name)));
+            self.refresh();
+            let mut disk = Asking::to(said!("Rename {name}", name = Plain(&entry.name)), [&source]);
             let renamed = disk.rename(&source, &target);
             self.sync();
             match renamed {
@@ -1888,7 +1894,7 @@ impl View {
         }
         let called = several::called(&act::names_in(targets));
         let what = tf!("Deleting {what}...", what = lang::shown(&called));
-        let mut disk = Asking::to(said!("Delete {what}", what = called));
+        let mut disk = Asking::to(said!("Delete {what}", what = called), targets);
         let deleted = self.busy(&what, &mut disk, |files, go_on| act::delete(files, targets, go_on));
         self.sync();
         for target in &deleted.gone {
@@ -1906,7 +1912,7 @@ impl View {
     /// without room for what the bin writes down, it asks whether they are
     /// to be deleted for good.
     fn bin_now(&mut self, targets: &[String]) {
-        let mut disk = Asking::to(said!("Delete {what}", what = several::called(&act::names_in(targets))));
+        let mut disk = Asking::to(said!("Delete {what}", what = several::called(&act::names_in(targets))), targets);
         let binned = act::bin(&mut disk, targets);
         self.sync();
         for target in &binned.gone {
@@ -1957,7 +1963,7 @@ impl View {
         let mut back: Vec<String> = Vec::new();
         for thing in &things {
             // Where it lay may be a place that is not the user's.
-            let mut disk = Asking::to(said!("Restore {name}", name = Plain(&thing.name)));
+            let mut disk = Asking::to(said!("Restore {name}", name = Plain(&thing.name)), &thing.from);
             let mut result = act::restore(&mut disk, thing, false);
             if let Back::Taken(question) = &result {
                 // The list as it is now stands behind the question.
@@ -2083,7 +2089,7 @@ impl View {
         }
         let here = String::from(self.model.folder());
         let mut disk = match clipboard::files() {
-            Some((paths, cut)) => Asking::to(bringing(&paths, cut, &here)),
+            Some((paths, cut)) => bringing(&paths, cut, &here),
             None => Asking::nobody(),
         };
         let result =
@@ -2302,7 +2308,7 @@ impl View {
         let shown = folder.eq_ignore_ascii_case(self.model.folder());
         let place = if shown { IN_THIS_FOLDER } else { IN_THAT_FOLDER };
         let what = if copy { tr("Copying...") } else { tr("Moving...") };
-        let mut disk = Asking::to(bringing(&paths, !copy, &folder));
+        let mut disk = bringing(&paths, !copy, &folder);
         let result =
             self.busy(what, &mut disk, |files, go_on| act::drop_into(files, &paths, copy, &folder, place, go_on));
         if shown {

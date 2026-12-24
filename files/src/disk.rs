@@ -2,11 +2,12 @@
 //! service.
 
 use alloc::vec::Vec;
+use core::fmt;
 
-use duffos_explorer::Files;
+use duffos_explorer::{Files, is_private};
 use duffos_sdk::files::{self as fs, FsError, Metadata, WriteMode};
-use duffos_sdk::lang::Said;
-use duffos_sdk::rights;
+use duffos_sdk::lang::{Said, Say, Speaker, shown};
+use duffos_sdk::{Error, rights, users};
 
 /// The volume of the system, for the code that copies, moves and deletes.
 pub struct Disk;
@@ -49,6 +50,23 @@ impl Files for Disk {
     }
 }
 
+/// What an administrator is asked for. He reads all of it. The log, which everybody can read,
+/// has the names in it only if they are nobody's own affair.
+struct Wish {
+    reason: Said,
+    is_private: bool,
+}
+
+impl Say for Wish {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        if self.is_private {
+            to.either("Work with files of a user", &alloc::format!("{}", shown(&self.reason)))
+        } else {
+            self.reason.say(to)
+        }
+    }
+}
+
 /// The volume, for something the user does there: where only an administrator may do it, one is
 /// asked, with what it is for. That is once at most, and a yes holds for the program until it
 /// ends. The question comes at the first thing that is refused, and that is where the work begins:
@@ -56,17 +74,20 @@ impl Files for Disk {
 pub struct Asking {
     /// What the user does: "Delete letter.txt". `None` if nobody is to be asked, because the
     /// program looks at something by itself.
-    reason: Option<Said>,
+    wish: Option<Wish>,
     left: bool,
 }
 
 impl Asking {
-    pub fn to(reason: Said) -> Self {
-        Self { reason: Some(reason), left: false }
+    /// `reason` is what the user does, and `places` are the files and folders it is about, by
+    /// their paths as they are shown.
+    pub fn to<P: AsRef<str>>(reason: Said, places: impl IntoIterator<Item = P>) -> Self {
+        let is_private = users::has_accounts() && places.into_iter().any(|place| is_private(place.as_ref()));
+        Self { wish: Some(Wish { reason, is_private }), left: false }
     }
 
     pub fn nobody() -> Self {
-        Self { reason: None, left: false }
+        Self { wish: None, left: false }
     }
 
     /// Whether the question was asked and nobody has said yes. What was refused is refused then,
@@ -77,18 +98,18 @@ impl Asking {
 
     fn allowed<T>(&mut self, mut what: impl FnMut() -> Result<T, FsError>) -> Result<T, FsError> {
         let done = what();
-        let Some(reason) = self.reason.as_ref().filter(|_| !self.left) else {
+        let Some(wish) = self.wish.as_ref().filter(|_| !self.left) else {
             return done;
         };
         match done {
-            Err(error) if fs::needs_administrator(error) => {
-                if rights::as_administrator(reason).is_ok() {
-                    what()
-                } else {
-                    self.left = true;
+            Err(error) if fs::needs_administrator(error) => match rights::as_administrator(wish) {
+                Ok(()) => what(),
+                Err(why) => {
+                    // If nobody could be asked, what was refused is told like any other error.
+                    self.left = why == Error::Cancelled;
                     Err(error)
                 }
-            }
+            },
             done => done,
         }
     }
@@ -121,6 +142,10 @@ impl Files for Asking {
 
     fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError> {
         self.allowed(|| Disk.rename(from, to))
+    }
+
+    fn sync(&mut self, path: &str) -> Result<(), FsError> {
+        self.allowed(|| Disk.sync(path))
     }
 
     fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {

@@ -188,6 +188,8 @@ impl Apps {
         if place.tell(self, Dialog::confirm(tr(UNINSTALL), &question, &[tr(UNINSTALL), tr("Cancel")])) != 0 {
             return;
         }
+        // The page as it is without the dialog, should there be a question now.
+        place.draw(self);
         // Its folder and the line in the Menu are everybody's.
         let wish = said!("Uninstall {name} {version}", name = Name(name), version = Plain(version));
         if let Err(Error::Cancelled) = rights::as_administrator(&wish) {

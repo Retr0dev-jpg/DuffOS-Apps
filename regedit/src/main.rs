@@ -628,6 +628,8 @@ impl Editor {
         if self.ask(&mut dialog) != 0 {
             return;
         }
+        // Without the dialog, should there be a question now.
+        self.refresh();
         match rights::with_administrator(&said!("Delete {what}", what = Plain(&key)), || registry::remove(&key)) {
             Ok(_) => {
                 self.load();
@@ -683,6 +685,7 @@ impl Editor {
             self.say_wrong(tf!("{key} is there already: choose it to change it.", key = key));
             return;
         }
+        self.refresh();
         match rights::with_administrator(&wish_of(&key), || registry::write(&key, &value)) {
             Ok(_) => {
                 self.search.set_text("");
