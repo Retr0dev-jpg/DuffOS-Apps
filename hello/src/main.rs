@@ -39,8 +39,9 @@ duffos_sdk::program! {
     version: env!("CARGO_PKG_VERSION"),
 }
 
-/// A number at a fixed place in the program's data. Two copies of the
-/// program have it at the same address, and each keeps its own.
+/// A number in the program's data. Each copy of the program keeps its own, also
+/// if two of them have it at the same address. That happens only in builds of the
+/// system for tests: others load a program somewhere else each time.
 static NUMBER: AtomicU64 = AtomicU64::new(0);
 
 /// The branch of this program in the registry: `apps/` and its id.
@@ -124,21 +125,29 @@ fn show_file(path: &str) -> bool {
     }
 }
 
-/// The second copy: keeps `number` at the place both copies share by
-/// address, and looks again after the first copy has changed its own.
+/// What the second copy ends with if it has found its own number, and had it at
+/// another address than the first one.
+const ELSEWHERE: i32 = 2;
+
+/// The second copy: keeps `number`, and looks again after the first copy has
+/// changed its own.
 fn hold(number: u64, address_of_first: usize) -> i32 {
     let address = &raw const NUMBER as usize;
     NUMBER.store(number, Ordering::Relaxed);
     println!(
         "Second copy (program {}): I keep {number} at {address:#x}{}.",
         env::program(),
-        if address == address_of_first { ", the same address" } else { ", ANOTHER ADDRESS" }
+        if address == address_of_first { ", the same address" } else { ", another address" }
     );
     // Time for the first copy to write its number again.
     let _ = time::sleep_ms(300);
     let found = NUMBER.load(Ordering::Relaxed);
     println!("Second copy: after a while I find {found} there.");
-    if found == number && address == address_of_first { 0 } else { 1 }
+    match (found == number, address == address_of_first) {
+        (true, true) => 0,
+        (true, false) => ELSEWHERE,
+        (false, _) => 1,
+    }
 }
 
 /// The first copy: keeps one number, starts the second copy with another,
@@ -186,12 +195,19 @@ fn twins() -> i32 {
     let end = child.wait();
     let mine = NUMBER.load(Ordering::Relaxed);
     println!("First copy: the second one is over, and I find {mine} here.");
-    if untouched && mine == LATER && end == Ok(Exit::Exited(0)) {
-        println!("Two copies, one address, two numbers: each program has memory of its own.");
-        0
-    } else {
-        println!("hello: THE TWO COPIES SHARED MEMORY, or the second one failed ({end:?}).");
-        1
+    match end {
+        Ok(Exit::Exited(0)) if untouched && mine == LATER => {
+            println!("Two copies, one address, two numbers: each program has memory of its own.");
+            0
+        }
+        Ok(Exit::Exited(ELSEWHERE)) if untouched && mine == LATER => {
+            println!("Two copies, two addresses, two numbers: each program has memory of its own, somewhere else each time.");
+            0
+        }
+        end => {
+            println!("hello: THE TWO COPIES SHARED MEMORY, or the second one failed ({end:?}).");
+            1
+        }
     }
 }
 

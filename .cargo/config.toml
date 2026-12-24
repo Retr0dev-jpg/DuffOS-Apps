@@ -18,11 +18,22 @@ rustflags = [
     # is what the target does anyway; said here because the next lines
     # rely on it.)
     "-C", "relocation-model=pic",
-    # The linker fixes that place: every program is loaded at the same
-    # address, in an address space of its own (IMAGE_BASE in crates/abi of
-    # the system), and nothing is left to be relocated when it starts.
-    "-C", "link-arg=--no-pie",
-    "-C", "link-arg=--image-base=0x400000400000",
+    # That place is another one at each start, so the linker lays every program
+    # out from address 0 on. In its data stand addresses all the same, those of
+    # its texts and functions; the linker writes down where they are, and the
+    # system puts them right in the file before it loads it (`relocate` in
+    # crates/exe of the system). That is all it does: there is no other program
+    # that loads this one, there are no libraries, and nothing is looked up.
+    "-C", "link-arg=--pie",
+    "-C", "link-arg=--no-dynamic-linker",
+    # Where the addresses are is written down with one bit for most of them, and
+    # not with 24 bytes for each.
+    "-C", "link-arg=--pack-dyn-relocs=relr",
+    "-C", "link-arg=--no-use-android-relr-tags",
+    # Tables of addresses get pages of their own, on which nothing can be
+    # written once the program runs.
+    "-C", "link-arg=-zrelro",
+    "-C", "link-arg=-znow",
     # Parts with different rights begin on pages of their own, of 4 KiB.
     "-C", "link-arg=-zmax-page-size=4096",
     # Where the kernel starts the program: the SDK has it.
@@ -67,8 +78,12 @@ rustflags = [
     "-C", "link-arg=-nostdlib",
     # The rest is as above.
     "-C", "relocation-model=pic",
-    "-C", "link-arg=--no-pie",
-    "-C", "link-arg=--image-base=0x400000400000",
+    "-C", "link-arg=--pie",
+    "-C", "link-arg=--no-dynamic-linker",
+    "-C", "link-arg=--pack-dyn-relocs=relr",
+    "-C", "link-arg=--no-use-android-relr-tags",
+    "-C", "link-arg=-zrelro",
+    "-C", "link-arg=-znow",
     "-C", "link-arg=-zmax-page-size=4096",
     "-C", "link-arg=--entry=_start",
 ]

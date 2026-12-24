@@ -90,8 +90,8 @@ fn number(chance: &mut Chance, room: u64, child: u64) -> u64 {
         // The memory: somewhere in it, and so close to its end that not everything fits.
         6 | 7 => room + (chance.below(ROOM / 16) * 16) as u64,
         8 => room + ROOM as u64 - beside,
-        // Where only the kernel is, and right behind what a program can have.
-        9 => [KERNEL_HIGH as u64, KERNEL_LOW as u64, 0x7000_0000_0000 - beside][chance.below(3)],
+        // Where only the kernel is, and the end of the stack, behind which there is nothing.
+        9 => [KERNEL_HIGH as u64, KERNEL_LOW as u64, env::path().as_bytes().as_ptr_range().end as u64 - beside][chance.below(3)],
         10 => child,
         _ => chance.next(),
     }

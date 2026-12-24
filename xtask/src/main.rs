@@ -215,7 +215,7 @@ fn compile(folder: &Path, target: &str, programs: &[&&Listed]) -> Result<()> {
     for program in programs {
         command.args(["--package", &program.package]);
     }
-    // The options that link a program to its address are in
+    // The options that make a program run at any address are in
     // `.cargo/config.toml`; flags from the environment would take their
     // place.
     command.env_remove("RUSTFLAGS").env_remove("CARGO_ENCODED_RUSTFLAGS");
