@@ -70,9 +70,22 @@ impl Chance {
     }
 }
 
-/// A number for a call. `room` is where the memory is, `child` the number of a program that this
-/// one has started.
-fn number(chance: &mut Chance, room: u64, child: u64) -> u64 {
+/// What the numbers are made of that are others each time this program runs.
+#[derive(Clone, Copy)]
+struct Known {
+    /// The memory for the calls of [`APART`], and that for all others.
+    apart: u64,
+    room: u64,
+    /// The first address above the stack of the first thread. The path of this program ends there.
+    /// It is looked up before the first call, because one of them may write over the path.
+    stack_end: u64,
+    /// The number of a program that this one has started, and that of a window it has.
+    child: u64,
+    window: u64,
+}
+
+/// A number for a call. `room` is where its memory is.
+fn number(chance: &mut Chance, room: u64, known: &Known) -> u64 {
     // What there is right beside a number is as interesting as the number.
     let beside = chance.below(17) as u64;
     match chance.below(12) {
@@ -91,8 +104,8 @@ fn number(chance: &mut Chance, room: u64, child: u64) -> u64 {
         6 | 7 => room + (chance.below(ROOM / 16) * 16) as u64,
         8 => room + ROOM as u64 - beside,
         // Where only the kernel is, and the end of the stack, behind which there is nothing.
-        9 => [KERNEL_HIGH as u64, KERNEL_LOW as u64, env::path().as_bytes().as_ptr_range().end as u64 - beside][chance.below(3)],
-        10 => child,
+        9 => [KERNEL_HIGH as u64, KERNEL_LOW as u64, known.stack_end - beside][chance.below(3)],
+        10 => known.child,
         _ => chance.next(),
     }
 }
@@ -107,29 +120,28 @@ fn room() -> Result<u64, Error> {
     Ok(room.as_ptr() as u64)
 }
 
-/// Makes calls until the program ends, or until one of them does not come back. `apart` is the
-/// memory for those of [`APART`], `room` that for all others. `window` is the number of a window
-/// of this program.
-fn calls(mut chance: Chance, apart: u64, room: u64, child: u64, window: u64) {
+/// Makes calls until the program ends, or until one of them does not come back.
+fn calls(mut chance: Chance, known: Known) {
     loop {
         let call = CALLS[chance.below(CALLS.len())].number;
         if NOT_THESE.contains(&call) || RARELY.contains(&call) && chance.below(16) != 0 {
             continue;
         }
-        let memory = if APART.contains(&call) { apart } else { room };
-        let arguments = [0; 6].map(|_: u64| number(&mut chance, memory, child));
+        let memory = if APART.contains(&call) { known.apart } else { known.room };
+        let arguments = [0; 6].map(|_: u64| number(&mut chance, memory, &known));
         // A call with fewer arguments mostly wants the rest to be zero.
         let used = chance.below(7);
         let arguments = core::array::from_fn(|index| if index < used { arguments[index] } else { 0 });
         // The upper half of the register can say which window a call is about.
         let upper = match chance.below(8) {
-            0 => window,
-            1 => number(&mut chance, memory, child),
+            0 => known.window,
+            1 => number(&mut chance, memory, &known),
             _ => 0,
         };
         let call = call | upper << 32;
         // SAFETY: a call can write into the room, which nobody relies on; into memory that another
-        // of these calls has just asked for; or nowhere. The stacks of the threads and the memory
+        // of these calls has just asked for; into the end of the path of this program, which is
+        // not read any more; or nowhere. The stacks of the threads and the memory
         // of the heap are at none of the numbers but by a chance of one in millions, and the worst
         // that can come of it is that the system ends this program.
         let _ = unsafe { sys::call(call, arguments) };
@@ -199,15 +211,20 @@ pub fn hands_over_edges() -> i32 {
     let _ = unsafe { sys::ask(call::RANDOM, [seed.as_ptr() as u64, 8, 0, 0, 0, 0]) };
     let seed = seed.into_inner() | 1;
     println!("faults: numbers from the edges for every call, beginning with {seed:#x}.");
-    let child_number = u64::from(child.id());
-    let window = windows::open_some();
+    let known = Known {
+        apart,
+        room,
+        stack_end: env::path().as_bytes().as_ptr_range().end as u64,
+        child: u64::from(child.id()),
+        window: windows::open_some(),
+    };
     let start = time::uptime_ms();
     let mut started = 0u64;
     while time::uptime_ms() - start < FOR_MS {
         // Sooner or later each of them waits for something that never comes. Others take over, as
         // long as there is room for them; whoever ends is waited for by the others, if at all.
         let chance = Chance(seed.wrapping_add(started.wrapping_mul(0x9E37_79B9_7F4A_7C15)) | 1);
-        if let Ok(handle) = thread::spawn("edges", move || calls(chance, apart, room, child_number, window)) {
+        if let Ok(handle) = thread::spawn("edges", move || calls(chance, known)) {
             started += 1;
             core::mem::forget::<JoinHandle<()>>(handle);
         }
