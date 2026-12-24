@@ -9,8 +9,6 @@
 "File|menu" = "File"
 "Edit" = "Modifica"
 
-"Open..." = "Apri..."
-"Print..." = "Stampa..."
 
 "Save as..." = "Salva con nome..."
 "Find next" = "Trova successivo"

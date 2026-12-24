@@ -124,7 +124,6 @@
 
 # --- Programs that open, print and search ------------------------------------------
 
-"Open..." = "Apri..."
 "Print..." = "Stampa..."
 "Find..." = "Trova..."
 "Saved as {name}." = "Salvato come {name}."
