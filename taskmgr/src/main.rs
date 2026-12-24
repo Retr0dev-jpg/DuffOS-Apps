@@ -21,7 +21,7 @@ extern crate alloc;
 
 use alloc::format;
 use alloc::rc::Rc;
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -34,7 +34,7 @@ use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Dialog, Look, Scrollbar, Touch};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
-use duffos_sdk::lang::tr;
+use duffos_sdk::lang::{shown, tr};
 use duffos_sdk::net::{self, words};
 use duffos_sdk::process::Level;
 use duffos_sdk::system::{self, Activity, Task, Tasks};
@@ -546,7 +546,7 @@ impl TaskManager {
         for (row, (arrow, bytes)) in [(Icon::Up, counters.sent_bytes), (down, counters.received_bytes)].into_iter().enumerate() {
             let y = tile.y + 26 + row as i32 * 17;
             painter.icon(arrow, icons::SMALL, tile.x + 12, y, theme::TEXT_MUTED);
-            let amount = words::amount(bytes);
+            let amount = shown(&words::Amount(bytes)).to_string();
             painter.text_fitted(tile.x + 12 + side + 4, y, &amount, tile.w - 24 - side - 4, theme::TEXT, Weight::Bold);
         }
     }
@@ -689,8 +689,8 @@ impl TaskManager {
                 state => format!(
                     "{}, sent {}, received {}",
                     state.words(),
-                    words::amount(self.network.counters.sent_bytes),
-                    words::amount(self.network.counters.received_bytes)
+                    words::Amount(self.network.counters.sent_bytes),
+                    words::Amount(self.network.counters.received_bytes)
                 ),
             };
             if network != self.told_network {

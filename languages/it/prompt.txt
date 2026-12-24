@@ -1,0 +1,18 @@
+# Italian: the program of the Command Prompt. What the shell in it says, with
+# its commands and their help, is in the file of the same name of the system.
+
+"Type \"help\" for the list of commands." = "Scrivi \"help\" per l'elenco dei comandi."
+"The Command Prompt shows itself in a window, and the system has given it none." = "Il Prompt dei comandi si mostra in una finestra, e il sistema non gliene ha data nessuna."
+
+# A script that was started from the desktop, when it is over.
+"\"{name}\" is over." = "\"{name}\" è terminato."
+"\"{name}\" has ended with code {code}." = "\"{name}\" è terminato con il codice {code}."
+"Press Enter to close the window." = "Premi Invio per chiudere la finestra."
+"missing commands after -c" = "mancano i comandi dopo -c"
+
+# What a command says that the system refused.
+"The log of the kernel cannot be read: {error}" = "Il log del kernel non si può leggere: {error}"
+"it is in use, but could not be written to the disk ({reason})" = "è in uso, ma non è stato possibile scriverlo sul disco ({reason})"
+"it is gone, but that could not be written to the disk ({reason})" = "non c'è più, ma non è stato possibile scriverlo sul disco ({reason})"
+"The system did not take the request: {error}." = "Il sistema non ha accettato la richiesta: {error}."
+"The shutdown was called off." = "Lo spegnimento è stato annullato."

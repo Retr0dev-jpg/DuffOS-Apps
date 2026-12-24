@@ -89,7 +89,6 @@
 "none|adapter" = "nessuna"
 "none: DuffOS has no driver for Wi-Fi" = "nessuna: DuffOS non ha un driver per il Wi-Fi"
 "not looked for in safe mode" = "non cercata in modalità provvisoria"
-"connected" = "connesso"
 "no address: it was given back" = "nessun indirizzo: è stato restituito"
 "no address yet: asking a DHCP server" = "nessun indirizzo: in attesa di un server DHCP"
 "no address yet" = "ancora nessun indirizzo"

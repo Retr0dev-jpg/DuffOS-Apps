@@ -36,10 +36,10 @@ use duffos_sdk::gui::grid;
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::menu::MenuItem;
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
-use duffos_sdk::lang::{Say, shown};
+use duffos_sdk::lang::{Say, shown, tf, tr};
 use duffos_sdk::process::{self, Child, Exit};
 use duffos_sdk::registry::{self, Value, key};
-use duffos_sdk::net::{self, Ipv4, Neighbour, Pong, SocketInfo, Status, Tcp};
+use duffos_sdk::net::{self, Ipv4, Neighbour, Pong, SocketInfo, Status};
 use duffos_sdk::{Error, clipboard, env, io, mem, println, system, time};
 use duffos_shell::editor::{Edit, LineEditor};
 use duffos_shell::net::NetError;
@@ -183,10 +183,6 @@ struct Session {
     takes: Option<bool>,
     /// The program that was started at the prompt and is not over yet.
     program: Option<Child>,
-    /// The connections a command has open, each with the number the shell
-    /// knows it by. One that is taken out of the list is closed.
-    connections: Vec<(u32, Tcp)>,
-    next_connection: u32,
 }
 
 /// An error of the network as the commands tell them apart.
@@ -260,7 +256,7 @@ impl Env for Session {
     }
 
     fn kernel_log(&mut self) -> String {
-        system::log().unwrap_or_else(|error| format!("The log of the kernel cannot be read: {}\n", words(&error)))
+        system::log().unwrap_or_else(|error| tf!("The log of the kernel cannot be read: {error}", error = error) + "\n")
     }
 
     fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
@@ -400,9 +396,9 @@ impl Env for Session {
         match registry::write(key, &value) {
             Ok(_) => Ok(()),
             Err(error) if registry_refused(error) => Err(registry_words(error)),
-            Err(error) => Err(format!(
-                "it is in use, but could not be written to the disk ({})",
-                words(&fs::error(error))
+            Err(error) => Err(tf!(
+                "it is in use, but could not be written to the disk ({reason})",
+                reason = fs::error(error)
             )),
         }
     }
@@ -413,9 +409,9 @@ impl Env for Session {
         match registry::remove(key) {
             Ok(removed) => Ok(removed),
             Err(error) if registry_refused(error) => Err(registry_words(error)),
-            Err(error) => Err(format!(
-                "it is gone, but that could not be written to the disk ({})",
-                words(&fs::error(error))
+            Err(error) => Err(tf!(
+                "it is gone, but that could not be written to the disk ({reason})",
+                reason = fs::error(error)
             )),
         }
     }
@@ -450,39 +446,6 @@ impl Env for Session {
 
     fn net_sockets(&mut self) -> Result<Vec<SocketInfo>, NetError> {
         net::sockets().map_err(net_error)
-    }
-
-    fn net_connect(&mut self, address: Ipv4, port: u16, timeout_ms: u64) -> Result<u32, NetError> {
-        let connection = Tcp::connect(address, port, timeout_ms).map_err(net_error)?;
-        let number = self.next_connection;
-        self.next_connection = self.next_connection.wrapping_add(1);
-        self.connections.push((number, connection));
-        Ok(number)
-    }
-
-    fn net_send(&mut self, connection: u32, bytes: &[u8], timeout_ms: u64) -> Result<usize, NetError> {
-        let (_, connection) = self
-            .connections
-            .iter_mut()
-            .find(|(number, _)| *number == connection)
-            .ok_or(NetError::Closed)?;
-        connection.send(bytes, timeout_ms).map_err(net_error)
-    }
-
-    fn net_receive(&mut self, connection: u32, buffer: &mut [u8], timeout_ms: u64) -> Result<usize, NetError> {
-        let (_, connection) = self
-            .connections
-            .iter_mut()
-            .find(|(number, _)| *number == connection)
-            .ok_or(NetError::Closed)?;
-        let received = connection.receive(buffer, timeout_ms).map_err(net_error);
-        // A long answer keeps the command busy; the window follows.
-        self.terminal.render_if_due();
-        received
-    }
-
-    fn net_close(&mut self, connection: u32) {
-        self.connections.retain(|(number, _)| *number != connection);
     }
 
     fn wait_ms(&mut self, milliseconds: u64) {
@@ -528,8 +491,6 @@ impl Session {
             closing: false,
             takes: None,
             program: None,
-            connections: Vec::new(),
-            next_connection: 1,
         }
     }
 
@@ -604,14 +565,14 @@ impl Session {
                 ..
             } => {
                 let items = alloc::vec![
-                    MenuItem::new(MENU_COPY, "Copy")
+                    MenuItem::new(MENU_COPY, tr("Copy"))
                         .shortcut("Ctrl+C")
                         .enabled(self.terminal.has_selection()),
-                    MenuItem::new(MENU_PASTE, "Paste")
+                    MenuItem::new(MENU_PASTE, tr("Paste"))
                         .shortcut("Ctrl+V")
                         .enabled(clipboard::has_text()),
                     MenuItem::separator(),
-                    MenuItem::new(MENU_SELECT_ALL, "Select all"),
+                    MenuItem::new(MENU_SELECT_ALL, tr("Select all")),
                 ];
                 self.terminal.window().popup_menu(x, y, items);
             }
@@ -689,7 +650,7 @@ impl Session {
             Outcome::Shutdown => system::power_off(),
         };
         if let Err(error) = asked {
-            self.print(&format!("The system did not take the request: {}.\n", words(&error)));
+            self.print(&(tf!("The system did not take the request: {error}.", error = error) + "\n"));
             return None;
         }
         // The rest is up to the shutdown sequence, which ends this program
@@ -699,7 +660,8 @@ impl Session {
             self.closing = true;
             return Some(0);
         }
-        self.print("The shutdown was called off.\n");
+        self.print(tr("The shutdown was called off."));
+        self.print("\n");
         None
     }
 
@@ -708,12 +670,12 @@ impl Session {
     /// other places than a prompt.
     fn stay(&mut self, name: &str, code: i32) {
         let ended = match code {
-            0 => format!("\n\"{name}\" is over."),
-            code => format!("\n\"{name}\" has ended with code {code}."),
+            0 => tf!("\"{name}\" is over.", name = name),
+            code => tf!("\"{name}\" has ended with code {code}.", name = name, code = code),
         };
         // This is for the window only, and nothing the script has written.
         self.hands_on = false;
-        self.print(&format!("{ended} Press Enter to close the window.\n"));
+        self.print(&format!("\n{ended} {}\n", tr("Press Enter to close the window.")));
         loop {
             self.terminal.render();
             let event = self.terminal.window().next_event();
@@ -742,7 +704,7 @@ impl Session {
 /// Where the program begins.
 fn main() -> i32 {
     let Some(window) = Window::open() else {
-        println!("The Command Prompt shows itself in a window, and the system has given it none.");
+        println!("{}", tr("The Command Prompt shows itself in a window, and the system has given it none."));
         return 1;
     };
     let arguments: Vec<String> = env::arguments().map(String::from).collect();
@@ -758,8 +720,9 @@ fn prompt(mut session: Session) -> i32 {
     let mut shell = Shell::new();
     let mut editor = LineEditor::new();
     session.print(&format!(
-        "DuffOS {}\nType \"help\" for the list of commands.\n\n",
-        system::version()
+        "DuffOS {}\n{}\n\n",
+        system::version(),
+        tr("Type \"help\" for the list of commands.")
     ));
     let mut outcome = shell.begin(&mut session);
     loop {
@@ -789,7 +752,7 @@ fn run(mut session: Session, first: &str, rest: &[String]) -> i32 {
     } else if let Some((commands, rest)) = rest.split_first() {
         shell.run_commands(commands, rest, &mut session)
     } else {
-        session.print("prompt.app: missing commands after -c\n");
+        session.print(&format!("prompt.app: {}\n", tr("missing commands after -c")));
         Outcome::Exit(WRONG_CALL)
     };
     let code = session.after(outcome).unwrap_or(0);
