@@ -697,13 +697,13 @@ registry, `system/language = it`), and every window that is open follows.
 Italian is the only other language so far. These programs speak it: the File
 Explorer, Notepad, the Command Prompt, the Calculator, Settings, the Task
 Manager, the Registry Editor, the Desktop, the Installer, Message, Archive,
-Pictures, the PDF Viewer, Clock, and `curl` in what it says about an address or
-a server: all programs of the system. At the prompt that goes for what a
-command tells the user; what it finds is the same in every language, so that a
-script can go by it. Hello greets in Italian and has its windows in Italian,
-which shows how it is done, and Beep says in Italian what a user reads of it;
-Peek, Curves, Knock, Threads and Faults stay English, for they are there to be
-read and to be tested with.
+Pictures, the PDF Viewer, Player, Print, Install DuffOS, Clock, and `curl` in
+what it says about an address or a server: all programs of the system. At the
+prompt that goes for what a command tells the user; what it finds is the same
+in every language, so that a script can go by it. Hello greets in Italian and
+has its windows in Italian, which shows how it is done, and Beep says in
+Italian what a user reads of it; Peek, Curves, Knock, Threads and Faults stay
+English, for they are there to be read and to be tested with.
 
 The names of the keys beside the items of a menu are given in English
 (`"Ctrl+Shift+S"`, `"Delete"`), and the system shows them as the keyboard of the
