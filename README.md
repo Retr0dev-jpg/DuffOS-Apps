@@ -329,9 +329,9 @@ fn main() -> i32 {
   it has come to. `thread::Builder` says more: how large the stack is (64 KiB,
   if nothing is said; 3 MiB at most) and how urgent the work is.
 * **The program is over when `main` comes back**, whatever its other threads
-  are doing, and when any of them panics or does what a program may not do. No
-  thread can be ended from outside: one that is to stop has to look whether it
-  is.
+  are doing, and when any of them does what a program may not do or panics (but
+  for one that may do so alone, see below). No thread can be ended from outside:
+  one that is to stop has to look whether it is.
 * **One thread may panic alone:
   `Builder::spawn_alone(leaves, work, last_words)`.** It is for work on a file
   from outside with code that asks for memory as if there were always enough.
@@ -450,9 +450,10 @@ let printed = show_progress(&window, &mut paint, &progress);
 
 * **There is one thing to print on so far, "Save as PDF"** (`print::printers`).
   A program has nothing to do for printers to come: it draws pages.
-* A page is a `Page` of a paper (A4, A5, Letter, Legal) and has its size in
-  dots and its margins. It is asked for in strips of 256 lines, so nobody needs
-  the 35 MB of a whole one. `Painter::with_origin` draws at the places of the
+* A page is a `Page` of a paper (A4, A5, Letter, Legal) and has its size in dots
+  and its margins. It is asked for in strips of 256 lines, so nobody needs the
+  35 MB of a whole one (the PDF Viewer takes them all the same, because its
+  library draws whole pages). `Painter::with_origin` draws at the places of the
   page.
 * `Plain` is a plain text on pages, with its name and the number of the page
   above; Notepad prints with it. `Text` writes a line of the same letters at
