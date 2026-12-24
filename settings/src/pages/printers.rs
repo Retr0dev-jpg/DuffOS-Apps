@@ -9,6 +9,9 @@
 //! goes on being used meanwhile. A printer behind a port that only listens cannot be asked:
 //! the user says what it reads.
 //!
+//! One behind a USB cable is in the list by itself as long as it is plugged in, and nobody has to
+//! add or remove it.
+//!
 //! The printers are values of the registry (`duffos_registry::printers` names them and says how
 //! they are read). Nothing of them is kept anywhere else.
 
@@ -26,7 +29,7 @@ use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Choice, Chooser, Dialog, Look};
 use duffos_sdk::lang::{shown, t, tf, tr};
-use duffos_sdk::print::{self, AS_PDF, Address, Colours, Language, Order, Page as Sheet, Paper, Printer, Progress, SENDER};
+use duffos_sdk::print::{self, AS_PDF, Address, Colours, Language, Lookout, Order, Page as Sheet, Paper, Printer, Progress, SENDER};
 use duffos_sdk::process::{self, Child, Exit};
 use duffos_sdk::registry::printers::{self as stored, Printers};
 use duffos_sdk::registry::system::Settings;
@@ -83,6 +86,8 @@ pub struct PrintersPage {
     rows: Vec<Printer>,
     paper: Paper,
     list: List,
+    /// Looks for printers that are plugged in or pulled out.
+    lookout: Lookout,
     search: Option<Search>,
     /// What was done last, in a sentence. It stands in the place of what the marked printer can
     /// do until another is marked.
@@ -101,6 +106,12 @@ fn abilities(printer: &stored::Printer) -> String {
         all.push(tr("on both sides"));
     }
     all.join(", ")
+}
+
+/// Whether something can be printed on a printer: one on the network is asked every time what it
+/// reads, and one behind a cable was asked when it was plugged in.
+fn is_of_use(printer: &stored::Printer) -> bool {
+    !printer.is_usb() || !printer.language.is_empty()
 }
 
 /// How a printer is connected: "10.77.0.1, over IPP".
@@ -132,8 +143,14 @@ impl PrintersPage {
         if stored == self.stored && printers == self.rows && paper == self.paper {
             return false;
         }
+        let marked = self.rows.get(self.list.cursor).map(|printer| printer.number);
         (self.stored, self.rows, self.paper) = (stored, printers, paper);
-        self.list.cursor = self.list.cursor.min(self.rows.len() - 1);
+        // The mark stays with its printer, and goes to the standard when that one is gone.
+        let row = self.rows.iter().position(|printer| Some(printer.number) == marked);
+        if row.is_none() {
+            self.said.clear();
+        }
+        self.list.cursor = row.unwrap_or_else(|| self.standard());
         true
     }
 
@@ -204,8 +221,13 @@ impl PrintersPage {
             return self.said.clone();
         }
         match self.marked() {
+            Some(printer) if !is_of_use(printer) => {
+                tf!("{name} reads no language that DuffOS knows, as far as it says.", name = printer.name)
+            }
             Some(printer) => tf!("{name}: {abilities}.", name = printer.name, abilities = abilities(printer)),
-            None if self.rows.len() == 1 => String::from(tr("There is no printer yet. Add one by its address on the network.")),
+            None if self.rows.len() == 1 => {
+                String::from(tr("There is no printer yet. Plug one in, or add one by its address on the network."))
+            }
             None => String::from(tr("The pages go into a file. This needs no printer.")),
         }
     }
@@ -215,8 +237,14 @@ impl PrintersPage {
     fn can(&self, button: Part) -> bool {
         match button {
             Part::Add => self.search.is_some() || self.stored.free_number().is_some(),
-            Part::Remove | Part::TestPage => self.marked().is_some(),
-            Part::Standard => self.standard() != self.list.cursor,
+            // One that is plugged in would be back at once.
+            Part::Remove => self.marked().is_some_and(|printer| !printer.is_usb()),
+            Part::TestPage => self.marked().is_some_and(is_of_use),
+            Part::Standard => match self.marked() {
+                Some(printer) => self.stored.default != Some(printer.number) && is_of_use(printer),
+                // The standard may be one that is not plugged in.
+                None => self.stored.default.is_some(),
+            },
             _ => true,
         }
     }
@@ -436,6 +464,7 @@ impl page::Page for PrintersPage {
             rows: Vec::new(),
             paper: Paper::default(),
             list: List::new(),
+            lookout: Lookout::new(),
             search: None,
             said: String::new(),
         };
@@ -457,6 +486,9 @@ impl page::Page for PrintersPage {
 
     fn enter(&mut self, place: &mut Place<'_>) {
         self.said.clear();
+        // Whatever is plugged in is asked again who it is.
+        self.lookout = Lookout::new();
+        self.lookout.look();
         self.read_all();
         self.list.cursor = self.standard();
         self.list.show_cursor();
@@ -470,12 +502,13 @@ impl page::Page for PrintersPage {
     }
 
     fn every_ms(&self) -> Option<u64> {
-        self.search.as_ref().map(|_| LOOK_MS)
+        Some(if self.search.is_some() { LOOK_MS } else { Lookout::EVERY_MS })
     }
 
     fn tick(&mut self, place: &mut Place<'_>) -> bool {
+        let is_new = self.lookout.look() && self.read_all();
         if !self.search.as_mut().is_some_and(Self::look) {
-            return false;
+            return is_new;
         }
         if let Some(search) = self.search.take() {
             self.answered(place, search);

@@ -3,6 +3,7 @@
 //! ```text
 //! print.app <file> <printer> [--title <name>] [--copies <count>] [--paper <name>] [--both-sides] [--grey]
 //! print.app --ask <address>
+//! print.app --plugged
 //! ```
 //!
 //! The file has the pages of a document (`sdk::print` has written them), or is a PDF. The
@@ -15,6 +16,10 @@
 //! model it is. If there is none, it writes a sentence that says so in the language of the user,
 //! and ends with the code 1. Settings starts it like that.
 //!
+//! With `--plugged` it asks the printers that are plugged in over USB who they are, and has the
+//! registry know them. Whoever shows the printers has it do so when there is a new one
+//! (`sdk::print::Lookout`).
+//!
 //! It is a program of its own because it reads what strangers send: whatever is wrong with an
 //! answer, nobody loses more than this window.
 
@@ -24,18 +29,20 @@
 extern crate alloc;
 
 mod sending;
+mod usb;
 mod view;
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use duffos_print::address::Address;
+use duffos_print::ipp;
 use duffos_print::page::Colours;
 use duffos_print::send::{self, Found};
 use duffos_sdk::files::{self as fs, path};
 use duffos_sdk::gui::window::Window;
 use duffos_sdk::lang::{shown, tf, tr};
-use duffos_sdk::print::JOBS;
+use duffos_sdk::print::{JOBS, LOOK_AT_PLUGGED};
 use duffos_sdk::registry::printers::{self, Printer};
 use duffos_sdk::web::{AGENT, Connection};
 use duffos_sdk::{env, println, process, registry, time};
@@ -70,6 +77,10 @@ fn main() -> i32 {
     let arguments: Vec<&str> = env::arguments().collect();
     if let [ASK, address] = arguments[..] {
         return ask(address);
+    }
+    if arguments == [LOOK_AT_PLUGGED] {
+        usb::look_at_plugged();
+        return 0;
     }
     let Some(task) = Task::read(&arguments) else {
         println!("{}", tr("Print brings to a printer what another program has printed. That one starts it."));
@@ -139,21 +150,29 @@ fn to_be_kept(Found { address, printer }: &Found) -> (Printer, String) {
         colour: true,
         both_sides: true,
         pdf: false,
+        usb_port: None,
     };
     // One that cannot be asked can do whatever its owner says.
     let Some(printer) = printer else { return (kept, String::new()) };
-    let on_one_line = |text: &str| -> String {
-        let text: String = text.chars().map(|letter| if letter.is_control() { ' ' } else { letter }).collect();
-        text.trim().chars().take(MOST_NAME).collect()
-    };
     let name = on_one_line(&printer.name);
     if !name.is_empty() {
         kept.name = name;
     }
+    abilities(printer, &mut kept);
+    (kept, on_one_line(&printer.model))
+}
+
+/// Keeps what a printer says that it can do.
+fn abilities(printer: &ipp::Printer, kept: &mut Printer) {
     let colours = if printer.colour { Colours::Rgb } else { Colours::Grey };
     kept.language = printer.way(colours).map(|way| String::from(way.language.word())).unwrap_or_default();
     kept.colour = printer.colour;
     kept.both_sides = printer.both_sides;
     kept.pdf = printer.way_as_pdf(colours).is_some();
-    (kept, on_one_line(&printer.model))
+}
+
+/// What a printer is called, or what model it is: not too long, and without a line end.
+fn on_one_line(text: &str) -> String {
+    let text: String = text.chars().map(|letter| if letter.is_control() { ' ' } else { letter }).collect();
+    text.trim().chars().take(MOST_NAME).collect()
 }

@@ -18,6 +18,8 @@ use duffos_sdk::thread::Builder;
 use duffos_sdk::web::{self, AGENT, Connection};
 use duffos_sdk::{Error, registry, time};
 
+use crate::usb;
+
 /// The stack of the thread: agreeing on an encryption takes some 27 KiB of it.
 const STACK_BYTES: u64 = 256 * 1024;
 /// How long the thread sleeps before it looks whether to go on.
@@ -125,7 +127,7 @@ impl Sending {
         let work = move || {
             let errand = Errand {
                 printer: &address,
-                language: Language::from_word(&printer.language).unwrap_or(Language::Pcl),
+                language: Language::from_word(&printer.language),
                 title: &title,
                 user: crate::USER,
                 copies,
@@ -133,9 +135,13 @@ impl Sending {
                 colours,
                 paper,
             };
-            let mut main = web::patient(|| !theirs.stop.load(Ordering::Relaxed));
+            let mut goes_on = || !theirs.stop.load(Ordering::Relaxed);
             let mut watch = Worker { shared: theirs.clone(), printer: printer.name.clone() };
-            let result = send::send(&errand, &mut OnDisk(file), AGENT, (&mut main, &mut Connection::new()), &mut watch);
+            let mut document = OnDisk(file);
+            let result = match &address {
+                Address::Usb(plug) => usb::send(&errand, (plug, printer.number), &mut document, &mut goes_on, &mut watch),
+                _ => send::send(&errand, &mut document, AGENT, (&mut web::patient(goes_on), &mut Connection::new()), &mut watch),
+            };
             theirs.tell(State::Over(result));
         };
         Builder::new("sending").stack_bytes(STACK_BYTES).spawn(work)?;
@@ -200,7 +206,7 @@ impl Watch for Worker {
 }
 
 /// Adds a line to the log of the system.
-fn log(level: LogLevel, text: &str) {
+pub fn log(level: LogLevel, text: &str) {
     // Without the line everything is as it was.
     let _ = system::write_log(level, &alloc::format!("Print — {text}"));
 }

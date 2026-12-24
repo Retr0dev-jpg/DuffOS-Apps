@@ -17,6 +17,9 @@
 "Printing is being cancelled..." = "Annullamento della stampa..."
 "Printed on {printer}." = "Stampato su {printer}."
 
+# What a printer behind a cable is called that has no name.
+"USB printer" = "Stampante USB"
+
 # --- What went wrong --------------------------------------------------------------
 
 "Try again" = "Riprova"
