@@ -31,7 +31,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_sdk::drag::{self, Carried, Effect};
-use duffos_sdk::files::{self as fs, FsError, Metadata, WriteMode};
+use duffos_sdk::files::{self as fs, FsError, Metadata, Timestamp, WriteMode};
 use duffos_sdk::gui::grid;
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::menu::MenuItem;
@@ -127,6 +127,10 @@ impl Mirror {
 
     fn prompt(&mut self, prompt: &str) {
         if self.on {
+            // A question can stand in the line in which it is answered.
+            if !self.line.is_empty() {
+                self.output("\n");
+            }
             io::test_line(&format!("shell? {prompt}"));
         }
     }
@@ -276,6 +280,10 @@ impl Env for Session {
         fs::replace(from, to)
     }
 
+    fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError> {
+        fs::rename(from, to)
+    }
+
     fn sync(&mut self) -> Result<(), FsError> {
         fs::sync(fs::path::ROOT)
     }
@@ -354,6 +362,14 @@ impl Env for Session {
                 None
             }
         }
+    }
+
+    fn clock(&mut self) -> Option<Timestamp> {
+        time::now().map(|_| fs::clock())
+    }
+
+    fn utc(&mut self) -> Option<u64> {
+        time::utc()
     }
 
     fn registry_list(&mut self, key: &str) -> Result<Vec<(String, String)>, String> {
