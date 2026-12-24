@@ -1,0 +1,71 @@
+# Italian: the PDF Viewer.
+
+"PDF Viewer shows itself in a window, and the system has given it none." = "Visualizzatore PDF si mostra in una finestra, e il sistema non gliene ha data nessuna."
+
+# --- The menu ---------------------------------------------------------------------
+
+"Mark the page" = "Seleziona la pagina"
+"Back" = "Torna indietro"
+"Actual size" = "Dimensioni reali"
+"Whole page" = "Pagina intera"
+"Fit width" = "Adatta alla larghezza"
+"Outline" = "Indice"
+"Licences..." = "Licenze..."
+"Licences" = "Licenze"
+"The PDF Viewer has parts that others have written. These are their licences." = "Visualizzatore PDF contiene parti scritte da altri. Queste sono le loro licenze."
+
+# --- What the buttons do: one line below the pages, while the pointer is on one -----
+
+"Outline (O)" = "Indice (O)"
+"Open (Ctrl+O)" = "Apri (Ctrl+O)"
+"Find (Ctrl+F)" = "Trova (Ctrl+F)"
+"Print (Ctrl+P)" = "Stampa (Ctrl+P)"
+"Previous (Shift+F3)" = "Precedente (Maiusc+F3)"
+"Next (F3)" = "Successivo (F3)"
+"Close (Esc)" = "Chiudi (Esc)"
+"Previous page (Ctrl+PageUp)" = "Pagina precedente (Ctrl+Pag su)"
+"Next page (Ctrl+PageDown)" = "Pagina successiva (Ctrl+Pag giù)"
+"Smaller (-)" = "Rimpicciolisci (-)"
+"Fit width (F)" = "Adatta alla larghezza (F)"
+"Larger (+)" = "Ingrandisci (+)"
+
+# --- The lines at the top -----------------------------------------------------------
+
+# Behind the field with the number of the page.
+"of {count}" = "di {count}"
+"{percent} %" = "{percent}%"
+"Find" = "Trova"
+# The third of twelve places where a word is.
+"{place} of {count}" = "{place} di {count}"
+"Not found" = "Non trovato"
+
+# --- What is said about a page --------------------------------------------------------
+
+"The page is being drawn..." = "La pagina viene disegnata..."
+"There is not enough memory for this page." = "Non c'è abbastanza memoria per questa pagina."
+"This page takes too long to be drawn." = "Questa pagina richiede troppo tempo per essere disegnata."
+"This page cannot be shown. It is damaged, or needs too much memory." = "Questa pagina non si può mostrare. È danneggiata, o richiede troppa memoria."
+"At this size the page is not sharp." = "Con questo ingrandimento la pagina non è nitida."
+"1 thing on this page could not be shown." = "1 elemento della pagina non è visibile."
+"{count} things on this page could not be shown." = "{count} elementi della pagina non sono visibili."
+"To page {page}" = "A pagina {page}"
+
+# --- Opening --------------------------------------------------------------------------
+
+"Open a PDF document" = "Apri un documento PDF"
+"Opening {name}..." = "Apertura di {name}..."
+"Password" = "Password"
+"{name} is locked with a password." = "{name} è protetto da una password."
+"That is not the password. Try it once more." = "Non è la password giusta. Riprova."
+"{name} is locked in a way that the PDF Viewer does not know." = "{name} è protetto in un modo che Visualizzatore PDF non conosce."
+"{name} is damaged, or is not a PDF document." = "{name} è danneggiato, o non è un documento PDF."
+"{name} needs {needed}. A program may use {limit} of the memory of this computer." = "{name} richiede {needed}. Un programma può usare {limit} della memoria di questo computer."
+"{name} is damaged, or needs too much memory. A program may use {limit} of the memory of this computer." = "{name} è danneggiato, o richiede troppa memoria. Un programma può usare {limit} della memoria di questo computer."
+
+# --- Other messages -------------------------------------------------------------------
+
+"The link leads out of the document" = "Il collegamento porta fuori dal documento"
+"Copy address" = "Copia indirizzo"
+"Copied {count} characters." = "Copiati {count} caratteri."
+"That is too much for the clipboard." = "È troppo per gli appunti."
+"Nothing was printed." = "Non è stato stampato nulla."

@@ -11,8 +11,8 @@
 
 "Open..." = "Apri..."
 "Print..." = "Stampa..."
+
 "Save as..." = "Salva con nome..."
-"Find..." = "Trova..."
 "Find next" = "Trova successivo"
 "Find previous" = "Trova precedente"
 "Find in the text" = "Trova nel testo"
@@ -22,7 +22,6 @@
 "Line {line}, Column {column}" = "Riga {line}, colonna {column}"
 "1 line" = "1 riga"
 "{count} lines" = "{count} righe"
-"Saved as {name}." = "Salvato come {name}."
 "This file does not exist yet. It is made when you save." = "Questo file non esiste ancora: verrà creato quando salvi."
 "\"{words}\" is not in the text." = "\"{words}\" non c'è nel testo."
 

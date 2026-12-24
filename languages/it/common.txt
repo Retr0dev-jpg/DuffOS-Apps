@@ -122,6 +122,13 @@
 "{name} leads to {path}, which could not be read. {why}" = "{name} porta a {path}, che non si è potuto leggere. {why}"
 "{name} leads to a shortcut that leads to a shortcut, and so on. Nothing was opened." = "{name} porta a un collegamento che porta a un altro, e così via. Non è stato aperto nulla."
 
+# --- Programs that open, print and search ------------------------------------------
+
+"Open..." = "Apri..."
+"Print..." = "Stampa..."
+"Find..." = "Trova..."
+"Saved as {name}." = "Salvato come {name}."
+
 # --- What did not work ------------------------------------------------------------
 
 # Where something is: "There is already something called a.txt in that folder."

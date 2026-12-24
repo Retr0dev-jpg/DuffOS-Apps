@@ -25,6 +25,7 @@ message /System/Apps/message.app
 archive /System/Apps/archive.app
 pictures /System/Apps/pictures.app
 curl    /System/Apps/curl.app
+pdf-viewer float /System/Apps/pdf.app
 # A program that is not part of the system goes on the volume as a
 # package: a path that ends with .duff stands for the program's file and
 # what lies in its folder `files`, packed for the Installer.

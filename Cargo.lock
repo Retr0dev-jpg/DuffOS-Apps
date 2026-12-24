@@ -977,6 +977,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "pdf-viewer"
+version = "0.6.0"
+dependencies = [
+ "duffos-explorer",
+ "duffos-sdk",
+ "pdf",
+]
+
+[[package]]
 name = "peek"
 version = "0.6.0"
 dependencies = [
