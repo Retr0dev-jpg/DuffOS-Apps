@@ -25,9 +25,8 @@ use duffos_sdk::gui::widgets::{self, Dialog, Look};
 use duffos_sdk::lang::{Name, Plain, locale, said, shown, t, tf, tr, tr_name};
 use duffos_sdk::packages::{self, Installed};
 use duffos_sdk::registry::system::Settings;
-use duffos_sdk::system::{self, LogLevel};
 use duffos_sdk::{Error, rights, test_line};
-use files::Disk;
+use files::{Disk, installed};
 
 use crate::page::{self, Page, Press, activates};
 
@@ -185,6 +184,12 @@ impl Apps {
                 question.push_str(tr("Its shortcuts on the desktop go too."));
             }
         }
+        // What does not work any more without it.
+        let others: Vec<String> = packages::needed_by(&program.id).iter().map(|name| String::from(tr_name(name))).collect();
+        if !others.is_empty() {
+            question.push(' ');
+            question.push_str(&tf!("It is needed by {programs}.", programs = others.join(", ")));
+        }
         if place.tell(self, Dialog::confirm(tr(UNINSTALL), &question, &[tr(UNINSTALL), tr("Cancel")])) != 0 {
             return;
         }
@@ -196,22 +201,13 @@ impl Apps {
             test_line!("settings", "left {} alone: no administrator has allowed it", program.id);
             return;
         }
-        match packages::uninstall(&program.id) {
-            Ok(removed) => {
-                let _ = system::write_log(LogLevel::Ok, &format!("Uninstalled {name} {version} ({folder})"));
+        match installed::take_off(&program, "Settings") {
+            Ok(gone) => {
                 test_line!("settings", "uninstalled {} {}", program.id, version);
-                let gone = shortcut::remove_those_to(&mut Disk, standard::FOLDER, &program.id);
-                if !gone.is_empty() {
-                    // What the user has called them is his own affair, and everybody can read the log.
-                    let count = if gone.len() == 1 { String::from("1 shortcut") } else { format!("{} shortcuts", gone.len()) };
-                    let _ = system::write_log(LogLevel::Ok, &format!("Took {name} off the desktop ({count})"));
-                    test_line!("settings", "took off the desktop: {}", gone.join(", "));
+                if !gone.shortcuts.is_empty() {
+                    test_line!("settings", "took off the desktop: {}", gone.shortcuts.join(", "));
                 }
-                if let Some(left) = removed.left {
-                    let _ = system::write_log(
-                        LogLevel::Warn,
-                        &format!("Settings — files of {name} could not be removed yet ({left}); the next start removes them"),
-                    );
+                if let Some(left) = gone.left {
                     let text = tf!(
                         "{name} was taken off the system. Some of its files could not be removed yet ({left}); the system removes them when it starts next.",
                         name = called,
@@ -221,7 +217,6 @@ impl Apps {
                 }
             }
             Err(error) => {
-                let _ = system::write_log(LogLevel::Warn, &format!("Settings — {name} was not uninstalled: {error}"));
                 test_line!("settings", "could not uninstall {}: {error}", program.id);
                 let text = tf!("{name} could not be taken off the system: {error}.", name = called, error = shown(&error));
                 place.tell(self, Dialog::message(tr(UNINSTALL), &text).warning());

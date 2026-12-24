@@ -146,6 +146,7 @@
 "Take {name} {version} off the system? Its folder {folder} is removed with everything in it, and so is what the program has kept in the registry." = "Togliere {name} {version} dal sistema? La sua cartella {folder} viene eliminata con tutto il contenuto, insieme a quello che il programma ha salvato nel Registro."
 "Its shortcut on the desktop goes too." = "Sparisce anche il suo collegamento sul desktop."
 "Its shortcuts on the desktop go too." = "Spariscono anche i suoi collegamenti sul desktop."
+"It is needed by {programs}." = "Serve a {programs}."
 "{name} was taken off the system. Some of its files could not be removed yet ({left}); the system removes them when it starts next." = "{name} è stato tolto dal sistema. Alcuni suoi file non si sono ancora potuti eliminare ({left}): il sistema li eliminerà al prossimo avvio."
 "{name} could not be taken off the system: {error}." = "{name} non si è potuto togliere dal sistema: {error}."
 

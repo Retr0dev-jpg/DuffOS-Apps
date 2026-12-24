@@ -11,6 +11,7 @@
 //! * [`open`]: what opening a file or a folder does, shortcuts included;
 //! * [`with`]: letting the user choose the program a file is opened with;
 //! * [`archive`]: having an archive unpacked, or made;
+//! * [`installed`]: taking a program off the system;
 //! * [`ask`]: a question in a window of its own, for a program that has no
 //!   window to ask in.
 
@@ -22,6 +23,7 @@ pub mod act;
 pub mod archive;
 pub mod ask;
 pub mod disk;
+pub mod installed;
 pub mod kinds;
 pub mod open;
 pub mod with;
