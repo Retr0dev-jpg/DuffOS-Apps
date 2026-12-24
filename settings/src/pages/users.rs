@@ -54,16 +54,19 @@ const PICTURES: [&str; PEOPLE.len()] =
 /// After how many minutes the screen can lock; none for never.
 const LOCK_CHOICES: [u32; 4] = [5, 10, 30, 0];
 
+/// A button of the page: what it is, and its label.
+type Button = (Part, &'static str);
+
 /// The button that makes the first user, and the one that makes another.
-const FIRST: [(Part, &str); 1] = [(Part::Create, t!("Create a user..."))];
-const ANOTHER: [(Part, &str); 1] = [(Part::Create, t!("Create..."))];
+const FIRST: [Button; 1] = [(Part::Create, t!("Create a user..."))];
+const ANOTHER: [Button; 1] = [(Part::Create, t!("Create..."))];
 /// The buttons for the user who is marked, in two rows.
-const FOR_ONE: [[(Part, &str); 2]; 2] = [
+const FOR_ONE: [[Button; 2]; 2] = [
     [(Part::Name, t!("Name...")), (Part::Picture, t!("Picture..."))],
     [(Part::Password, t!("Password...")), (Part::Remove, t!("Remove..."))],
 ];
 /// The buttons below, for whoever is signed in.
-const FOR_NOW: [(Part, &str); 3] =
+const FOR_NOW: [Button; 3] =
     [(Part::LockAfter, t!("Lock after...")), (Part::LockNow, t!("Lock now")), (Part::SignOut, t!("Sign out"))];
 
 /// What the keyboard can be on, and the pointer over, on this page.
@@ -122,7 +125,7 @@ fn look() -> (Vec<User>, u32) {
 
 /// A row of buttons that stand side by side from a point on: what each is, its label, and
 /// where it is.
-fn side_by_side(mut x: i32, y: i32, row: &[(Part, &'static str)]) -> Vec<(Part, &'static str, Rect)> {
+fn side_by_side(mut x: i32, y: i32, row: &[Button]) -> Vec<(Part, &'static str, Rect)> {
     row.iter()
         .map(|&(part, label)| {
             let label = tr(label);
@@ -228,7 +231,7 @@ impl Users {
         }
         let details = Self::details(area);
         let top = details.y + Self::head(details) + SWITCH;
-        let rows: [(i32, i32, &[(Part, &'static str)]); 4] = [
+        let rows: [(i32, i32, &[Button]); 4] = [
             (area.x, Self::list_rect(area).bottom() + ROW_GAP, &ANOTHER),
             (details.x, top, &FOR_ONE[0]),
             (details.x, top + theme::CONTROL_HEIGHT + ROW_GAP, &FOR_ONE[1]),
