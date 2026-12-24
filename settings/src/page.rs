@@ -242,6 +242,11 @@ impl<Part: Copy + PartialEq + fmt::Debug> Place<'_, Part> {
     /// Shows a dialog over the window as it is, and returns the number of
     /// the button that was chosen.
     pub fn tell(&mut self, page: &mut dyn Page<Part = Part>, mut dialog: Dialog) -> usize {
+        self.run(page, &mut dialog)
+    }
+
+    /// The same with one that is asked afterwards what was typed or ticked in it.
+    pub fn run(&mut self, page: &mut dyn Page<Part = Part>, dialog: &mut Dialog) -> usize {
         self.ask(page, |window, behind| dialog.run(window, behind))
     }
 
