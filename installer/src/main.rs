@@ -105,6 +105,8 @@ const TRUST: &str = t!("Trust this maker from now on");
 const SIGNED_BY: &str = t!("Signed by");
 /// Height of a box above the line of the buttons, with the blank space below it.
 const TICK_ROW: i32 = widgets::TICK_LINE + 2;
+/// Blank space between the last box and the buttons, if it is above them.
+const TICKS_GAP: i32 = 6;
 
 /// Something the window says, in the language that is in use when it is asked.
 type Words = Box<dyn Fn() -> String>;
@@ -240,26 +242,27 @@ impl View {
         rects
     }
 
-    /// The boxes and their words that are above the line of the buttons. The last box is
-    /// on that line if its words end before the buttons begin, which depends on the
-    /// language and on the buttons there are: otherwise it is above them as well.
-    fn ticks_above(&self, bounds: Rect) -> usize {
+    /// How far the boxes reach above the line of the buttons. The last one is on that
+    /// line if its words end before the buttons begin, which depends on the language and
+    /// on the buttons there are: otherwise it is above them, as the others are.
+    fn ticks_height(&self, bounds: Rect) -> i32 {
         let Some((words, _)) = self.ticks.last() else {
             return 0;
         };
+        let rows = self.ticks.len() as i32;
         let room = self.button_rects(bounds).first().map_or(bounds.w - INSET, |first| first.x - 2 * BUTTON_GAP);
-        self.ticks.len() - usize::from(INSET + tick_width(words) <= room)
+        if INSET + tick_width(words) <= room { (rows - 1) * TICK_ROW } else { rows * TICK_ROW + TICKS_GAP }
     }
 
     /// Where the boxes and their words are: at the lower left.
     fn tick_rects(&self, bounds: Rect) -> Vec<Rect> {
         let line = bounds.h - INSET - theme::CONTROL_HEIGHT + (theme::CONTROL_HEIGHT - widgets::TICK_LINE) / 2;
-        let above = self.ticks_above(bounds) as i32;
+        let first = line - self.ticks_height(bounds);
         let ticks = self.ticks.iter().zip(0..);
         ticks
             .map(|((words, _), row)| {
                 let width = tick_width(words).min(bounds.w - 2 * INSET);
-                Rect::new(INSET, line - (above - row) * TICK_ROW, width, widgets::TICK_LINE)
+                Rect::new(INSET, first + row * TICK_ROW, width, widgets::TICK_LINE)
             })
             .collect()
     }
@@ -303,7 +306,7 @@ impl View {
         // Below the facts and above the buttons: how far the copying is,
         // or what the window has to say.
         let top = y + 8;
-        let bottom = bounds.h - INSET - theme::CONTROL_HEIGHT - 12 - self.ticks_above(bounds) as i32 * TICK_ROW;
+        let bottom = bounds.h - INSET - theme::CONTROL_HEIGHT - 12 - self.ticks_height(bounds);
         let status = self.status.as_ref().map(|status| status()).unwrap_or_default();
         if let Some((done, all)) = self.progress {
             let bar = Rect::new(INSET, top + 4, bounds.w - 2 * INSET, 8);
