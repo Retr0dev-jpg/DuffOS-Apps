@@ -1,0 +1,44 @@
+# Italian: the program Pictures. What is wrong with a file is said in the file of
+# the same name in the repository of the system, and the name of the program is in
+# common.txt.
+
+# --- The window -------------------------------------------------------------------
+
+"Open a picture" = "Apri un'immagine"
+"Opening {name}..." = "Apertura di {name}..."
+"{width} x {height}" = "{width} x {height}"
+"{percent} %" = "{percent}%"
+# Which one it is of those in the folder.
+"{place} of {count}" = "{place} di {count}"
+
+# --- The buttons ------------------------------------------------------------------
+# What a button does, and its key: beside six buttons, 48 characters on a screen of
+# 640x480.
+
+"Previous picture (Left)" = "Immagine precedente (Sinistra)"
+"Next picture (Right)" = "Immagine successiva (Destra)"
+"Smaller (-)" = "Più piccola (-)"
+"As large as it fits (F)" = "Adatta alla finestra (F)"
+"Larger (+)" = "Più grande (+)"
+"Turn to the right (R)" = "Ruota a destra (R)"
+
+# --- The menu ---------------------------------------------------------------------
+
+# Every pixel of the picture is one of the screen.
+"Actual size" = "Dimensioni reali"
+"Delete..." = "Elimina..."
+# In front of "640 x 480", in the properties of a picture.
+"Pixels" = "Pixel"
+"Nothing to show" = "Nulla da mostrare"
+
+# --- What cannot be shown ---------------------------------------------------------
+
+# Behind it in brackets: "i dati finiscono troppo presto".
+"{name} is damaged and cannot be shown ({why})." = "{name} è danneggiata e non si può mostrare ({why})."
+"Pictures cannot show this kind of file ({kind})." = "Immagini non può mostrare questo tipo di file ({kind})."
+"{name} is not a picture." = "{name} non è un'immagine."
+"{name} is too large to be shown: {width} x {height} pixels. A program may use {limit} of the memory of this computer." = "{name} è troppo grande per essere mostrata: {width} x {height} pixel. Un programma può usare {limit} della memoria di questo computer."
+"{name} is too large to be shown. A program may use {limit} of the memory of this computer." = "{name} è troppo grande per essere mostrata. Un programma può usare {limit} della memoria di questo computer."
+
+# When it is started where there is no desktop.
+"Pictures shows itself in a window, and the system has given it none." = "Immagini si mostra in una finestra, e il sistema non gliene ha data nessuna."

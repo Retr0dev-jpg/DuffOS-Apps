@@ -1,0 +1,16 @@
+[package]
+name = "pictures"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Pictures: shows BMP, PNG, JPEG and GIF files, a program of DuffOS."
+
+[dependencies]
+duffos-sdk = { workspace = true, features = ["gui"] }
+# Reading the files.
+duffos-picture = { workspace = true }
+# The order of the files in a folder, and how sizes are said.
+duffos-explorer = { workspace = true }
+# What the File Explorer does with a file: opening it with another program,
+# copying it, deleting it.
+files = { workspace = true }
