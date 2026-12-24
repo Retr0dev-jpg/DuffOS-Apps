@@ -4,7 +4,7 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use duffos_sdk::abi::{Error, FOREVER, WindowSpec, call, event, window as limits};
 use duffos_sdk::{env, println, process, sys, thread, time};
@@ -187,14 +187,16 @@ fn posts_too_much(window: u32) -> bool {
 const FOR_MS: u64 = 2000;
 
 /// Threads that open windows, draw into them, post to them and close them, all at the same time,
-/// while others use windows whose numbers may have gone. Returns whether nothing went wrong.
+/// while others use windows whose numbers may have gone, and close such as may be there next. No
+/// window is to stay. Returns whether nothing went wrong.
 fn all_at_once(main: u32) -> bool {
     static ENDS: AtomicBool = AtomicBool::new(false);
     /// The number of a window that was there a moment ago.
     static LAST: AtomicU32 = AtomicU32::new(0);
     static OPENED: AtomicU32 = AtomicU32::new(0);
     static EVENTS: AtomicU32 = AtomicU32::new(0);
-    static WRONG: AtomicU64 = AtomicU64::new(0);
+    static GUESSED: AtomicU32 = AtomicU32::new(0);
+    static WRONG: AtomicU32 = AtomicU32::new(0);
     let opens = || {
         let picture = [0u32; 64 * 4];
         while !ENDS.load(Ordering::Relaxed) {
@@ -205,7 +207,9 @@ fn all_at_once(main: u32) -> bool {
                     let draws = [picture.as_ptr() as u64, 64, 0, 0, 64, 4];
                     // SAFETY: the kernel only reads the picture.
                     let drawn = unsafe { sys::ask(about(call::WINDOW_DRAW, window), draws) };
-                    if drawn.is_err() || close(window).is_err() {
+                    // Somebody else may have closed it.
+                    let fine = |answer| matches!(answer, Ok(_) | Err(Error::NoWindow));
+                    if !fine(drawn) || !fine(close(window)) {
                         WRONG.fetch_add(1, Ordering::Relaxed);
                     }
                 }
@@ -235,6 +239,13 @@ fn all_at_once(main: u32) -> bool {
             }
         }
     };
+    let guesses = || {
+        while !ENDS.load(Ordering::Relaxed) {
+            let last = LAST.load(Ordering::Relaxed);
+            let closed = (last + 1..last + 4).filter(|window| close(*window).is_ok()).count();
+            GUESSED.fetch_add(closed as u32, Ordering::Relaxed);
+        }
+    };
     let waits = || {
         while !ENDS.load(Ordering::Relaxed) {
             let mut record = [0u8; EVENT_BYTES];
@@ -256,6 +267,7 @@ fn all_at_once(main: u32) -> bool {
         thread::spawn("opens", opens),
         thread::spawn("opens", opens),
         thread::spawn("uses", uses),
+        thread::spawn("guesses", guesses),
         thread::spawn("waits", waits),
         thread::spawn("waits", waits),
     ]
@@ -268,13 +280,14 @@ fn all_at_once(main: u32) -> bool {
     threads.into_iter().for_each(|thread| thread.join());
     let wrong = WRONG.load(Ordering::Relaxed);
     println!(
-        "faults: {started} threads opened and closed {} windows and took {} events; {wrong} calls had another answer.",
+        "faults: {started} threads opened and closed {} windows ({} of them by a guess) and took {} events; {wrong} calls had another answer.",
         OPENED.load(Ordering::Relaxed),
+        GUESSED.load(Ordering::Relaxed),
         EVENTS.load(Ordering::Relaxed)
     );
     // The main window is still there and works.
     let works = sys::ask_plain(about(call::WINDOW_POST, main), [1, 0, 0, 0, 0, 0]).is_ok() && posted(main) == [1];
-    started == 6 && wrong == 0 && works && OPENED.load(Ordering::Relaxed) > 20 && EVENTS.load(Ordering::Relaxed) > 0
+    started == 7 && wrong == 0 && works && OPENED.load(Ordering::Relaxed) > 20 && EVENTS.load(Ordering::Relaxed) > 0
 }
 
 /// Several programs that open as many windows as they get. Returns what they said.
