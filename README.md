@@ -302,15 +302,15 @@ fn main() -> i32 {
   before the one the user works in, and then the one that has the most memory.
   Before it comes to that, programs that want more memory get none.
 * **What a program may do.** It may read what is on the volume, but for the
-  registry's own files, the list of the users and the seed of the random
-  numbers, and change files in `/Home` and `/tmp`; on a computer without users
-  also elsewhere outside `/System` and `/Apps`. Those two are for the programs
-  of the system, which are the files in `/System/Apps`. In the registry a
-  program reads `system/...` and `types/...`, and has `apps/<its id>/` for
-  itself: the keys of another program it does not even see. What is refused
-  comes back as `Error::NotAllowed`, and `fs::describe` puts the reason behind
-  it, in the language of the user: "not allowed (only programs of the system
-  may change this folder)".
+  registry's own files, the list of the users, the seed of the random numbers
+  and whatever is another user's, and change files in `/Home` and `/tmp`; on a
+  computer without users also elsewhere outside `/System` and `/Apps`. Those
+  two are for the programs of the system, which are the files in
+  `/System/Apps`. In the registry a program reads `system/...` and `types/...`,
+  and has `apps/<its id>/` for itself: the keys of another program it does not
+  even see. What is refused comes back as `Error::NotAllowed`, and
+  `fs::describe` puts the reason behind it, in the language of the user: "not
+  allowed (only programs of the system may change this folder)".
 * **A computer can have users**, and a program need not know. `/Home` is the
   home of whoever is signed in, in every path that a program names or is told,
   and `/System/Recycle` the bin of that one; the keys under `apps/<its id>/`
