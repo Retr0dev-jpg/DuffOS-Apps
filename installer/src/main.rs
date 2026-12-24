@@ -193,8 +193,8 @@ struct View {
     /// the one Enter presses, the last the one that changes nothing: Escape
     /// presses it, and so does closing the window.
     buttons: Vec<&'static str>,
-    /// The boxes at the lower left: their words, and whether they are ticked. The
-    /// last one is on the line of the buttons, the others are above it.
+    /// The boxes at the lower left, one above the other: their words, and whether
+    /// they are ticked.
     ticks: Vec<(&'static str, bool)>,
     /// Where the keyboard is.
     focus: Stop,
@@ -240,18 +240,26 @@ impl View {
         rects
     }
 
-    /// Where the boxes and their words are: at the lower left. The last one is on
-    /// the line of the buttons and goes no further than where they begin.
+    /// The boxes and their words that are above the line of the buttons. The last box is
+    /// on that line if its words end before the buttons begin, which depends on the
+    /// language and on the buttons there are: otherwise it is above them as well.
+    fn ticks_above(&self, bounds: Rect) -> usize {
+        let Some((words, _)) = self.ticks.last() else {
+            return 0;
+        };
+        let room = self.button_rects(bounds).first().map_or(bounds.w - INSET, |first| first.x - 2 * BUTTON_GAP);
+        self.ticks.len() - usize::from(INSET + tick_width(words) <= room)
+    }
+
+    /// Where the boxes and their words are: at the lower left.
     fn tick_rects(&self, bounds: Rect) -> Vec<Rect> {
-        let buttons = self.button_rects(bounds);
         let line = bounds.h - INSET - theme::CONTROL_HEIGHT + (theme::CONTROL_HEIGHT - widgets::TICK_LINE) / 2;
-        let ticks = self.ticks.iter().enumerate();
+        let above = self.ticks_above(bounds) as i32;
+        let ticks = self.ticks.iter().zip(0..);
         ticks
-            .map(|(index, (words, _))| {
-                let above = (self.ticks.len() - 1 - index) as i32;
-                let right = buttons.first().filter(|_| above == 0).map_or(bounds.w - INSET, |first| first.x - 2 * BUTTON_GAP);
-                let width = (widgets::TICK_BOX + 8 + font::text_width(tr(words))).min(right - INSET);
-                Rect::new(INSET, line - above * TICK_ROW, width, widgets::TICK_LINE)
+            .map(|((words, _), row)| {
+                let width = tick_width(words).min(bounds.w - 2 * INSET);
+                Rect::new(INSET, line - (above - row) * TICK_ROW, width, widgets::TICK_LINE)
             })
             .collect()
     }
@@ -295,8 +303,7 @@ impl View {
         // Below the facts and above the buttons: how far the copying is,
         // or what the window has to say.
         let top = y + 8;
-        let ticks_above = self.ticks.len().saturating_sub(1) as i32;
-        let bottom = bounds.h - INSET - theme::CONTROL_HEIGHT - 12 - ticks_above * TICK_ROW;
+        let bottom = bounds.h - INSET - theme::CONTROL_HEIGHT - 12 - self.ticks_above(bounds) as i32 * TICK_ROW;
         let status = self.status.as_ref().map(|status| status()).unwrap_or_default();
         if let Some((done, all)) = self.progress {
             let bar = Rect::new(INSET, top + 4, bounds.w - 2 * INSET, 8);
@@ -635,6 +642,11 @@ fn sentence(reason: &str) -> String {
         Some(first) => format!("{}{}.", first.to_uppercase(), letters.as_str()),
         None => String::new(),
     }
+}
+
+/// The width of a box with its words.
+fn tick_width(words: &'static str) -> i32 {
+    widgets::TICK_BOX + 8 + font::text_width(tr(words))
 }
 
 /// How a box shows in the lines for the test scenarios.
