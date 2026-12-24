@@ -36,7 +36,6 @@
 "{percent} %" = "{percent}%"
 "Find" = "Trova"
 # The third of twelve places where a word is.
-"{place} of {count}" = "{place} di {count}"
 "Not found" = "Non trovato"
 
 # --- What is said about a page --------------------------------------------------------
