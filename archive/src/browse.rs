@@ -731,8 +731,7 @@ impl View {
         let heading = tf!("Opening {name}...", name = entry.name);
         let folder = String::from(self.folder());
         let Some(contents) = self.contents.take() else { return Err(Failure::Disk(FsError::NotFound)) };
-        // The last one of this name: that is the one that is shown.
-        let chosen: Vec<usize> = contents.chosen(&folder, &[&entry.name]).last().copied().into_iter().collect();
+        let chosen: Vec<usize> = contents.file_in(&folder, &entry.name).into_iter().collect();
         let result = fs::info().map_err(Failure::Disk).and_then(|volume| {
             self.wait_for(heading, |watch| {
                 let unpacking = Unpacking {

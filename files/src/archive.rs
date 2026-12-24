@@ -65,7 +65,14 @@ pub fn start(front: &[&str], archive: &str, behind: Option<&str>, names: &[Strin
         words.extend(names.iter().map(String::as_str));
     }
     test_line!("archive", "asked for: {}", words.join(" "));
-    process::spawn_detached(&program, &words).map(|_| ()).map_err(process::describe)
+    process::spawn_detached(&program, &words).map(|_| ()).map_err(|error| {
+        let why = process::describe(error);
+        if let Some(file) = &file {
+            // Nobody is there to read it and take it away.
+            let _ = fs::remove(file);
+        }
+        why
+    })
 }
 
 /// Has an archive unpacked: where it is, or into a folder there that is called
@@ -89,8 +96,9 @@ pub fn compress(files: &mut dyn Files, folder: &str, entries: &[(String, bool)])
         [(first, _), ..] => path::file_name(folder).unwrap_or(first),
         [] => return Ok(String::new()),
     };
-    let name = names::free(&alloc::format!("{stem}.zip"), &mut |name| ops::exists(files, &path::join(folder, name)));
+    let archive = ops::free_path(files, &path::join(folder, &alloc::format!("{stem}.zip")));
+    let archive = archive.map_err(|error| String::from(widgets::explain(error)))?;
     let things: Vec<String> = entries.iter().map(|(name, _)| path::join(folder, name)).collect();
-    start(&["-c"], &path::join(folder, &name), None, &things)?;
-    Ok(name)
+    start(&["-c"], &archive, None, &things)?;
+    Ok(String::from(path::file_name(&archive).unwrap_or(&archive)))
 }

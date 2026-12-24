@@ -101,16 +101,8 @@ impl Outcome {
         let contents = Contents::read(&mut Disk, &self.archive, time::zone(), watch)?;
         let into = into.map_or_else(|| folder_for(&contents, path::parent(&self.archive)), String::from);
         self.into = Some(into.clone());
-        let mut missing = Vec::new();
-        let mut chosen = Vec::new();
-        for name in names {
-            match contents.chosen(folder, &[name]) {
-                found if found.is_empty() => missing.push((name.clone(), Failure::Disk(FsError::NotFound))),
-                found => chosen.extend(found),
-            }
-        }
-        chosen.sort_unstable();
-        chosen.dedup();
+        let wanted: Vec<&str> = names.iter().map(String::as_str).collect();
+        let (chosen, missing) = contents.chosen(folder, &wanted);
         let volume = fs::info()?;
         let unpacking = Unpacking {
             contents: &contents,
@@ -122,7 +114,7 @@ impl Outcome {
         };
         let (done, end) = unpack(&mut Disk, &unpacking, watch);
         self.done = done;
-        self.done.failed.extend(missing);
+        self.done.failed.extend(missing.into_iter().map(|name| (String::from(name), Failure::Disk(FsError::NotFound))));
         end
     }
 
