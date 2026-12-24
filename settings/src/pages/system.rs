@@ -15,7 +15,7 @@ use crate::switch::{self, Switch, yes_no};
 const SWITCHES: [Switch; 1] = [Switch {
     name: "OpenDisks",
     label: t!("Open disks that are plugged in"),
-    hint: t!("Nothing on them is started by itself."),
+    hint: t!("Nothing on them starts by itself."),
     is_on: |settings| settings.open_removable_disks,
     set: |settings, on| settings.open_removable_disks = on,
 }];
