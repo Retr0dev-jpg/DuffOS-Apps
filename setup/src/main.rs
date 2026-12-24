@@ -736,7 +736,11 @@ impl App {
                 }
                 return false;
             }
-            WindowEvent::Resized => self.keep_disk_in_view(),
+            WindowEvent::Resized => match self.page {
+                Page::Where => self.keep_disk_in_view(),
+                Page::How => self.keep_choice_in_view(),
+                _ => {}
+            },
             WindowEvent::Key(key) if key.pressed => {
                 if self.key(key) {
                     return true;
