@@ -34,6 +34,7 @@ mod places;
 mod registers;
 mod sound;
 mod threads;
+mod usb;
 mod windows;
 
 use alloc::format;
@@ -107,6 +108,7 @@ const MODES: [(&str, &str, Mode); 43] = [
     ("registry", "changes keys of the registry that are not its own", registry_keys),
     ("replace", "puts files in the place of others, its own and the system's", replace),
     ("sound", "asks for sounds that cannot be", sound::asks_for_the_impossible),
+    ("usb", "asks for devices on the USB, and for what a program does with one", usb::asks_for_what_it_must_not_have),
     ("notify", "tells the user more at once than a program may", notices::tell_too_much),
     ("panic", "panics, as a program with a mistake in it would", panics),
 ];

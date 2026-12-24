@@ -26,6 +26,8 @@
 //!   and makes it do what it must not (`firmware.rs`),
 //! * `crash disks`, and more words behind it: uses the disks past the file system, and
 //!   asks for what nobody gets (`disks.rs`),
+//! * `crash usb`, and more words behind it: drives a device on the USB itself, and asks for
+//!   what nobody gets (`usb.rs`),
 //! * `crash way`, and more words behind it: looks at the way from a program into the
 //!   kernel and back (`way.rs`),
 //! * `crash update <version>`: has the next start try a version that lies in
@@ -97,7 +99,7 @@ use duffos_sdk::system::{self, test};
 use duffos_sdk::{Error, env, mem, sys, thread, time};
 use duffos_shell::Env;
 
-use crate::{PROGRAM_WAIT_MS, Session, disks, firmware, memory, update, way};
+use crate::{PROGRAM_WAIT_MS, Session, disks, firmware, memory, update, usb, way};
 
 /// How long the memory of something that is over may take to come back, and how often is looked.
 const COMES_BACK_MS: u64 = 2_000;
@@ -168,6 +170,10 @@ pub fn command(line: &str, session: &mut Session) -> bool {
     }
     if let Some(words) = line.strip_prefix("crash memory ") {
         memory::command(words, session);
+        return true;
+    }
+    if let Some(words) = line.strip_prefix("crash usb") {
+        usb::command(words, session);
         return true;
     }
     if let Some(words) = line.strip_prefix("crash way") {

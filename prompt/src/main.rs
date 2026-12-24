@@ -26,6 +26,7 @@ mod firmware;
 mod memory;
 mod terminal;
 mod update;
+mod usb;
 mod way;
 
 use alloc::format;

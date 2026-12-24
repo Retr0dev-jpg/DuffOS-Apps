@@ -161,14 +161,14 @@ fn busy(disk: &Disk, first: u64, sectors: u64) -> Result<String, String> {
 
 /// How many answers were as they should be, and what was asked where they were not.
 #[derive(Default)]
-struct Answers {
-    count: u32,
-    right: u32,
-    wrong: String,
+pub struct Answers {
+    pub count: u32,
+    pub right: u32,
+    pub wrong: String,
 }
 
 impl Answers {
-    fn expect(&mut self, what: &str, answer: Result<u64, Error>, expected: Result<u64, Error>) {
+    pub fn expect(&mut self, what: &str, answer: Result<u64, Error>, expected: Result<u64, Error>) {
         self.count += 1;
         if answer == expected {
             self.right += 1;
@@ -180,13 +180,13 @@ impl Answers {
 
 /// Makes a system call. The addresses among the arguments are of bytes that nobody uses
 /// at the same time, or such that the system refuses.
-fn ask(number: u64, arguments: [u64; 6]) -> Result<u64, Error> {
+pub fn ask(number: u64, arguments: [u64; 6]) -> Result<u64, Error> {
     // SAFETY: see above; everybody who calls this hands over such addresses.
     unsafe { sys::ask(number, arguments) }
 }
 
 /// An address of the kernel.
-const OF_THE_KERNEL: u64 = 0xFFFF_8000_0000_0000;
+pub const OF_THE_KERNEL: u64 = 0xFFFF_8000_0000_0000;
 
 fn refused(disk: &Disk) -> Result<String, String> {
     if disk.holds_root || disk.sectors < 4096 {
