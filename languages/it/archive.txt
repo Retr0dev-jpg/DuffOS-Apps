@@ -14,6 +14,9 @@
 "{path} cannot be opened: {why}." = "{path} non si può aprire: {why}."
 "Opening {name}..." = "Apertura di {name}..."
 "Escape stops it." = "Esc la interrompe."
+# Beside three buttons, in the window: 25 characters.
+"Links not listed: {count}" = "Link esclusi: {count}"
+"Unusable names: {count}" = "Nomi non validi: {count}"
 "Links and devices that are not listed: {count}." = "Collegamenti e dispositivi non elencati: {count}."
 "Names that cannot be used, and are not extracted: {count}." = "Nomi che non si possono usare, e non vengono estratti: {count}."
 "Files: {files}, folders: {folders}, {size}; the archive has {packed}." = "File: {files}, cartelle: {folders}, {size}; l'archivio occupa {packed}."

@@ -23,9 +23,9 @@ use duffos_sdk::{test_line, time};
 
 use crate::work;
 
-/// The window as it is while there is only a bar in it. A question has four
-/// buttons next to each other, in the longest language.
-const WIDTH: usize = 480;
+/// The window as it is while there is only a bar in it. A question needs more
+/// room in some languages: it has four buttons next to each other.
+const WIDTH: i32 = 480;
 const HEIGHT: usize = 150;
 /// Blank space between the edge of the window and what is in it.
 const INSET: i32 = 18;
@@ -78,7 +78,7 @@ struct View {
 
 impl View {
     fn new(window: Rc<Window>) -> Self {
-        window.ask_size(WIDTH, HEIGHT);
+        window.ask_size(WIDTH as usize, HEIGHT);
         Self {
             window,
             name: String::new(),
@@ -242,7 +242,10 @@ impl View {
     /// chosen, and says which.
     fn ask(&mut self, sign: Icon, name: String, sentences: &[String], buttons: Vec<&'static str>, tick: Option<&'static str>) -> usize {
         let told = alloc::format!("{name} / {}", sentences.join(" / "));
-        let columns = ((WIDTH as i32 - INSET - TEXT_LEFT) / CELL_W as i32) as usize;
+        // The buttons end at the right, so the first one shows how wide they are.
+        let first = widgets::button_rects(&buttons, 0, 0).first().map_or(0, |first| first.x);
+        let width = WIDTH.max(2 * INSET - first);
+        let columns = ((width - INSET - TEXT_LEFT) / CELL_W as i32) as usize;
         let mut lines = Vec::from([name]);
         lines.extend(sentences.iter().flat_map(|sentence| widgets::wrap(sentence, columns)));
         let around = 2 * INSET + theme::CONTROL_HEIGHT + 10 + if tick.is_some() { TICK_LINE + 10 } else { 0 };
@@ -256,8 +259,9 @@ impl View {
         (self.tick, self.ticked) = (tick, false);
         (self.focus, self.hovered, self.pressed) = (Part::Button(0), None, None);
         self.shows = Shows::Text(sign, lines);
-        if height > self.window.size().1 {
-            self.window.ask_size(WIDTH, height);
+        let (wide, high) = self.window.size();
+        if width as usize > wide || height > high {
+            self.window.ask_size(wide.max(width as usize), high.max(height));
         }
         self.draw();
         let chosen = loop {

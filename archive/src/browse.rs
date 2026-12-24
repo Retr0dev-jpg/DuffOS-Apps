@@ -575,10 +575,11 @@ impl View {
         self.model = Explorer::new(&folder, 1, &mut self.inside);
         self.model.set_sorting(sorting);
         if let Some(contents) = &self.contents {
+            // There is not much room beside the buttons.
             self.message = match (contents.refused(), contents.left_out) {
                 (0, 0) => None,
-                (0, links) => Some(said!("Links and devices that are not listed: {count}.", count = Plain(links))),
-                (names, _) => Some(said!("Names that cannot be used, and are not extracted: {count}.", count = Plain(names))),
+                (0, links) => Some(said!("Links not listed: {count}", count = Plain(links))),
+                (names, _) => Some(said!("Unusable names: {count}", count = Plain(names))),
             };
         }
         self.stale = true;
