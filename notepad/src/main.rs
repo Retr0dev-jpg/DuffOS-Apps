@@ -31,10 +31,11 @@ use duffos_sdk::gui::menu::MenuItem;
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::text::{Document, Position};
 use duffos_sdk::gui::theme;
-use duffos_sdk::gui::widgets::{self, Dialog, Edited, Scrollbar, TextField, Touch};
+use duffos_sdk::gui::widgets::{self, Dialog, Edited, PrintPanel, Scrollbar, TextField, Touch};
 use duffos_sdk::gui::window::{Cursor, MouseButton, Window, WindowEvent};
 use duffos_sdk::lang::{locale, t, tf, tr};
-use duffos_sdk::{env, println, test_line};
+use duffos_sdk::print::{self, Colours, Page, Plain, Progress};
+use duffos_sdk::{env, println, test_line, thread};
 
 duffos_sdk::program! {
     main: main,
@@ -82,6 +83,7 @@ const FILE_OPEN: u16 = 2;
 const FILE_SAVE: u16 = 3;
 const FILE_SAVE_AS: u16 = 4;
 const FILE_CLOSE: u16 = 5;
+const FILE_PRINT: u16 = 6;
 const EDIT_FIND: u16 = 10;
 const EDIT_FIND_NEXT: u16 = 11;
 const EDIT_FIND_PREVIOUS: u16 = 12;
@@ -784,6 +786,37 @@ impl Notepad {
         }
     }
 
+    /// Asks how the text is to be printed, and prints it as it is in the window, saved or
+    /// not. Another thread draws the pages: a text can have thousands of them.
+    fn print(&mut self) {
+        self.arrange();
+        let window = self.window.clone();
+        let name = String::from(self.name());
+        let text = self.document.text();
+        let pages_on = |paper| Plain::new(text.clone(), Page::new(paper)).pages() as u32;
+        let folder = self.start_folder();
+        let order = PrintPanel::new(&name, &pages_on, &folder).run(&window, &mut |canvas| self.paint(canvas));
+        if let Some(order) = order {
+            let progress = Progress::new(&window, &order);
+            let theirs = progress.clone();
+            let work = move || {
+                let plain = Plain::new(text, Page::new(order.paper));
+                print::run(&name, &order, &theirs, &mut |job, number| {
+                    job.page(Colours::Grey, &mut |canvas, top| plain.draw(number as usize - 1, &name, canvas, top))
+                });
+            };
+            if thread::spawn("printing", work).is_err() {
+                self.after_panel();
+                self.tell(tr("The document was not printed"), widgets::explain(FsError::NoMemory));
+                return;
+            }
+            if widgets::show_progress(&window, &mut |canvas| self.paint(canvas), &progress) {
+                self.message = tf!("Saved as {name}.", name = progress.name());
+            }
+        }
+        self.after_panel();
+    }
+
     // --- Editing and finding -----------------------------------------------
 
     /// After something was done to the text.
@@ -874,6 +907,8 @@ impl Notepad {
                 MenuItem::new(FILE_SAVE, tr("Save")).shortcut("Ctrl+S"),
                 MenuItem::new(FILE_SAVE_AS, tr("Save as...")).shortcut("Ctrl+Shift+S"),
                 MenuItem::separator(),
+                MenuItem::new(FILE_PRINT, tr("Print...")).shortcut("Ctrl+P"),
+                MenuItem::separator(),
                 MenuItem::new(FILE_CLOSE, tr("Close")).shortcut("Alt+F4"),
             ],
             _ => {
@@ -901,6 +936,7 @@ impl Notepad {
             FILE_SAVE_AS => {
                 self.save_as();
             }
+            FILE_PRINT => self.print(),
             // The same as the button in the title bar.
             FILE_CLOSE => self.window.request_close(),
             EDIT_FIND => self.show_find(),
@@ -935,6 +971,7 @@ impl Notepad {
             Key::Character('s') if ctrl => {
                 self.save();
             }
+            Key::Character('p') if ctrl => self.print(),
             Key::Character('f') if ctrl => self.show_find(),
             Key::Function(3) => self.find_step(!shift),
             Key::Escape if self.find.is_some() => self.hide_find(),

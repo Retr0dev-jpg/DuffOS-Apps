@@ -19,7 +19,6 @@
 "Properties" = "Proprietà"
 "Rename" = "Rinomina"
 "Refresh" = "Aggiorna"
-"Replace" = "Sostituisci"
 "Create" = "Crea"
 "Made {name}." = "Creato {name}."
 "Kind" = "Tipo"

@@ -8,6 +8,9 @@
 
 "File|menu" = "File"
 "Edit" = "Modifica"
+
+"Open..." = "Apri..."
+"Print..." = "Stampa..."
 "Save as..." = "Salva con nome..."
 "Find..." = "Trova..."
 "Find next" = "Trova successivo"
@@ -28,8 +31,6 @@
 "Unsaved changes" = "Modifiche non salvate"
 "Do you want to save the changes to {name}?" = "Vuoi salvare le modifiche a {name}?"
 "Don't save" = "Non salvare"
-"Replace the file?" = "Sostituire il file?"
-"There is already a file called {name} here. Do you want to replace it?" = "Qui c'è già un file di nome {name}. Vuoi sostituirlo?"
 "The file was not saved" = "Il file non è stato salvato"
 "{name} could not be saved. {why}" = "{name} non si è potuto salvare. {why}"
 "Notepad cannot open this file" = "Blocco note non può aprire questo file"
