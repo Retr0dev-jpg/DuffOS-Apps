@@ -87,9 +87,10 @@ const MENU_COPY: u16 = 1;
 const MENU_PASTE: u16 = 2;
 const MENU_SELECT_ALL: u16 = 3;
 
-/// So many characters of a text that was copied are told: the system takes no
-/// line that is longer than 4 KiB, and the whole window can be copied.
-const MAX_COPIED: usize = 1000;
+/// So many bytes of a line are told, and the rest is left out: the system
+/// takes no line for the tests that is longer than 4 KiB, and a file can have
+/// lines of any length. The whole window can be copied, too.
+const MAX_TOLD: usize = 4000;
 
 /// Test builds of the system only: copies what happens in the terminal to
 /// the serial port, so that the automated tests can follow it without
@@ -115,15 +116,20 @@ impl Mirror {
         }
     }
 
+    /// Tells a line, or the beginning of a long one.
+    fn tell(marker: &str, line: &str) {
+        io::test_line(&format!("{marker} {}", &line[..line.floor_char_boundary(MAX_TOLD)]));
+    }
+
     fn output(&mut self, text: &str) {
         if !self.on {
             return;
         }
         for ch in text.chars() {
             if ch == '\n' {
-                io::test_line(&format!("shell| {}", self.line));
+                Self::tell("shell|", &self.line);
                 self.line.clear();
-            } else if !ch.is_control() {
+            } else if !ch.is_control() && self.line.len() < MAX_TOLD {
                 self.line.push(ch);
             }
         }
@@ -135,27 +141,27 @@ impl Mirror {
             if !self.line.is_empty() {
                 self.output("\n");
             }
-            io::test_line(&format!("shell? {prompt}"));
+            Self::tell("shell?", prompt);
         }
     }
 
     fn entered(&mut self, line: &str) {
         if self.on {
-            io::test_line(&format!("shell! {line}"));
+            Self::tell("shell!", line);
         }
     }
 
     fn copied(&mut self, text: &str) {
         if self.on {
-            let shown = text.chars().take(MAX_COPIED).map(|ch| if ch == '\n' { '|' } else { ch });
-            let shown: String = shown.collect();
-            io::test_line(&format!("shell# copied: {shown}"));
+            // No more of it than is told: it can be all that was shown.
+            let shown: String = text.chars().take(MAX_TOLD).map(|ch| if ch == '\n' { '|' } else { ch }).collect();
+            Self::tell("shell# copied:", &shown);
         }
     }
 
     fn dropped(&mut self, written: &str) {
         if self.on {
-            io::test_line(&format!("shell# let go here: {written}"));
+            Self::tell("shell# let go here:", written);
         }
     }
 }
