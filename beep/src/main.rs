@@ -263,9 +263,7 @@ fn run(arguments: &[&str]) -> Option<Result<(), Error>> {
 }
 
 fn main() -> i32 {
-    // The test build of the Command Prompt has a way to start a program that hands over all
-    // words as one argument.
-    let arguments: Vec<&str> = env::arguments().flat_map(str::split_whitespace).collect();
+    let arguments: Vec<&str> = env::arguments().collect();
     match run(&arguments) {
         Some(Ok(())) => 0,
         // Ctrl+C, for one that would play for ever.

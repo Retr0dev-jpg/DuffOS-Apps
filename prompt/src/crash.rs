@@ -46,7 +46,7 @@
 //!   instance, all but for ever,
 //! * `crash test-program <path>`: writes the program the kernel tests user
 //!   space with at boot to a file, so that it can be started from there,
-//! * `crash detached <path> [argument]`: starts a program and lets go of it
+//! * `crash detached <path> [argument]...`: starts a program and lets go of it
 //!   at once, so that it runs on with nobody waiting for it,
 //! * `crash registers`: the kernel uses the vector registers itself in the
 //!   middle of a call, and this program looks whether its own numbers are still
@@ -162,8 +162,7 @@ pub fn command(line: &str, session: &mut Session) -> bool {
     if let Some(rest) = line.strip_prefix("crash detached ") {
         let mut words = rest.split_whitespace();
         let path = path::normalize(path::ROOT, words.next().unwrap_or_default());
-        // Not an empty argument in the place of none: a Command Prompt would run that.
-        let arguments: Vec<&str> = words.next().into_iter().collect();
+        let arguments: Vec<&str> = words.collect();
         let _ = env::set_folder(path::ROOT);
         if let Err(error) = process::spawn_detached(&path, &arguments) {
             session.print(&format!("crash detached: {path}: {}\n", process::describe(error)));
