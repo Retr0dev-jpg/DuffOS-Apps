@@ -64,4 +64,3 @@
 # --- What an administrator is asked for ---------------------------------------------
 # Below "{program} wants to change this computer", in the panel of the system.
 "Change {key}" = "Modificare {key}"
-"No administrator has allowed it." = "Nessun amministratore lo ha consentito."

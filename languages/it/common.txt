@@ -147,3 +147,5 @@
 # --- What an administrator is asked for ---------------------------------------------
 # Below "{program} wants to change this computer", in the panel of the system.
 "Delete {what}" = "Eliminare {what}"
+# Afterwards, in the window of the program.
+"No administrator has allowed it." = "Nessun amministratore lo ha consentito."

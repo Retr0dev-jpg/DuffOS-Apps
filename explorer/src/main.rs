@@ -1451,7 +1451,7 @@ impl View {
     fn tell_why(&mut self, disk: &Asking, title: &str, text: &str) {
         if disk.was_left() {
             test_line!("explorer", "no administrator has allowed it");
-            self.say(&tf!("{what}: no administrator has allowed it.", what = title));
+            self.say(tr("No administrator has allowed it."));
         } else {
             self.tell(title, text);
         }

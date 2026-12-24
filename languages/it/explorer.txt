@@ -92,5 +92,3 @@
 "Restore {name}" = "Ripristinare {name}"
 "Move {what} to {folder}" = "Spostare {what} in {folder}"
 "Copy {what} to {folder}" = "Copiare {what} in {folder}"
-# At the bottom of the window, behind "Nothing was moved" and the like.
-"{what}: no administrator has allowed it." = "{what}: nessun amministratore lo ha consentito."
