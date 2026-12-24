@@ -28,12 +28,12 @@ here are single programs, each with a version of its own
 
 | Folder | What it is |
 |---|---|
-| `notepad/`, `explorer/`, `prompt/`, `settings/`, `taskmgr/` | The five programs of the desktop. They go to `/System/Apps` on the volume, and the Menu always lists them. The Command Prompt runs files with commands too: `prompt.app <file>` in a window that stays until Enter, `prompt.app -c <commands>` in one that ends with them. Its language and its commands are in `crates/shell` of the system. In a test build of the system it has the command `crash`, whose words are at the top of `prompt/src/crash.rs`. Settings has thirteen pages ([A new page in Settings](#a-new-page-in-settings)). |
+| `notepad/`, `explorer/`, `prompt/`, `settings/`, `taskmgr/` | The five programs of the desktop. They go to `/System/Apps` on the volume, and the Menu always lists them. The Command Prompt runs files with commands too: `prompt.app <file>` in a window that stays until Enter, `prompt.app -c <commands>` in one that ends with them. Its language and its commands are in `crates/shell` of the system. In a test build of the system it has the command `crash`, whose words are at the top of `prompt/src/crash.rs` and of the files beside it. Settings has fourteen pages ([A new page in Settings](#a-new-page-in-settings)). |
 | `calc/` | The sixth, the Calculator, which the Menu lists too: with the keys of a pocket calculator, with functions, and with whole numbers in four bases. What it works out and what its keys do is in `crates/calc` of the system. |
 | `installer/` | The seventh program of the system: installs a program from its package, into the Menu and, unless the user clears the box that offers it, with a shortcut on the desktop. The File Explorer starts it for a file whose name ends with `.duff`. |
 | `desktop/` | The eighth: the icons on the background of the screen, which are the files and folders of `/Home/Desktop`. The system starts it with the desktop, behind every window, and starts it again when it ends. The Menu does not list it. |
 | `message/` | The ninth: a question of another program, or something the user has to know, in a window of its own. A program starts it with the text and the buttons, and reads the answer from the code it ends with. |
-| `regedit/` | The tenth, and the last one in the Menu: the Registry Editor. The registry as folders and values, with the defaults of the system shown where nothing is stored; a value is changed, made or deleted there. |
+| `regedit/` | The tenth, which the Menu lists too: the Registry Editor. The registry as folders and values, with the defaults of the system shown where nothing is stored; a value is changed, made or deleted there. |
 | `archive/` | The eleventh: shows what is in a ZIP, tar or gzip archive, unpacks all or some of it, makes one and adds to one. The File Explorer starts it for its *Extract here* and *Compress to ZIP*, and works on meanwhile. At the Command Prompt it writes lines and has no window; there it is `zip` and `unzip`. What is done with an archive is in `crates/archive` of the system. |
 | `pictures/` | The twelfth: shows BMP, PNG, JPEG and GIF files, those that move too, and goes on to the next one of the folder. The File Explorer starts it for them. What reads a picture is in `crates/picture`, what makes it larger and smaller in `crates/gfx` of the system. |
 | `curl/` | The thirteenth, and the only one of the system without a window: fetches what an address on the web names, encrypted or not, to the screen or into a file. The command `curl` of the Command Prompt starts it. What it does is in `crates/fetch` of the system; this folder is only its beginning and its end. |
@@ -51,7 +51,7 @@ here are single programs, each with a version of its own
 | `beep/` | Plays tones ([Sound](#sound)): one as high, as long and as loud as its arguments say, or one until Ctrl+C. The other words show what the system does with a program that does it badly, which is late, stops, ends too soon, does what it may not or wants too many sounds at once; `beep.app list` says what plays and who. The words are at the top of `beep/src/main.rs`. It has no window. |
 | `clock/` | A program that is distributed as a package: Clock 2.0.0, which brings a text file along (`clock/files/`). Four pages: the time, alarms, a timer, and a stopwatch with laps. An alarm, and a timer that is over, are told by a notification too; the name of a page as its argument (`clock.app Timer`) opens that one. |
 | `clock-seconds/` | Clock 2.1.0: the source of `clock`, built so that the page Clock can show the seconds too. It is there so that a newer version can be installed over an older one. |
-| `faults/` | Does on purpose what a program may not do (reads kernel memory, divides by zero, asks the processor where the kernel has its tables, never ends ...), to show that the system ends it and nothing else. Some modes show what a program may do: `vector` keeps numbers in the vector registers while another program does the same, and `registers` in all others while it calls the system, `replace` puts files in the place of others, `notify` tells the user something, and more of it than it may, `level` asks to go before other programs, and `loop-low` works without an end and says first that nobody waits for it. Others try what threads, further windows and disks do not give: one thread takes memory away that another one is just handing to the system, a program ends in the middle of it, windows of somebody else are drawn into, numbers at the edges of what there can be go into every call there is, sounds are asked for that cannot be (`sound`). Two are for what is to stay in front of every program: `windows-flicker` opens a window and closes it again all the time, and `windows-behind` wants a menu and the front although it has lost the keyboard. `read-kernel <address>` reads at a place that the test names. `places` looks whether it is somewhere else each time it is started. `hold` takes all the memory it gets and goes on using it, until the system ends it because others need it. That makes 43 modes, which `faults.app` alone lists. It also writes damaged copies of itself, and packages that are wrong, for the system and the Installer to refuse. The scenarios of the system run every mode of it but `sse`, for which QEMU does not do what a processor does. |
+| `faults/` | Does on purpose what a program may not do (reads kernel memory, divides by zero, asks the processor where the kernel has its tables, never ends ...), to show that the system ends it and nothing else. Some modes show what a program may do: `vector` keeps numbers in the vector registers while another program does the same, and `registers` in all others while it calls the system, `replace` puts files in the place of others, `notify` tells the user something, and more of it than it may, `level` asks to go before other programs, and `loop-low` works without an end and says first that nobody waits for it. Others try what threads, further windows and disks do not give: one thread takes memory away that another one is just handing to the system, a program ends in the middle of it, windows of somebody else are drawn into, numbers at the edges of what there can be go into every call there is, sounds are asked for that cannot be (`sound`). Two are for what is to stay in front of every program: `windows-flicker` opens a window and closes it again all the time, and `windows-behind` wants a menu and the front although it has lost the keyboard. `read-kernel <address>` reads at a place that the test names. `places` looks whether it is somewhere else each time it is started. `hold` takes all the memory it gets and goes on using it, until the system ends it because others need it, and `memory-kept` takes it to the last page and only keeps it. `usb` asks for USB devices, which are not for a program that is not of the system. That makes 45 modes, which `faults.app` alone lists. `reach <file>` tries fifteen ways to a file that is not its to use, and says which were open. It also writes damaged copies of itself, and packages that are wrong, for the system and the Installer to refuse. The scenarios of the system run every mode of it but `sse`, for which QEMU does not do what a processor does. |
 | `languages/` | The texts of the programs in other languages: a folder for each language, a file for each program ([Texts in other languages](#texts-in-other-languages)). |
 | `xtask/` | The tool of this folder (`cargo xtask ...`). |
 | `programs.txt` | The list of the programs, and where each goes on the volume of DuffOS. |
@@ -88,7 +88,7 @@ here are single programs, each with a version of its own
 | Curves | 0.6.0 | `curves/` | In the image of the system as `/samples/curves.app` |
 | Beep | 0.6.0 | `beep/` | In the image of the system as `/samples/beep.app`. It has no window, so there is no package of it |
 
-The fifteen programs of the system, Peek, Hello, Faults, Threads, Knock,
+The seventeen programs of the system, Peek, Hello, Faults, Threads, Knock,
 Curves and Beep carry the version of the system they belong to, which is the
 version of this workspace (`[workspace.package]` in `Cargo.toml`). Clock has a
 version of its own, in the `Cargo.toml` of its folder. `cargo test` holds this
@@ -237,17 +237,17 @@ fn main() -> i32 {
   battery, the plug, the temperature and the brightness; see "The battery and
   the brightness" below), `mem`, `system` (the computer: its version, its
   processors, how its memory is used, `system::memory()`), `cpu` (what the
-  processor can do that not every one can), `process` (ending,
-  starting another program, reading what it writes, waiting for it, and
-  `set_level`, by which a program says that nobody waits for its work),
-  `thread` and `sync` (several things at the same time; see "Threads" below),
-  `registry` (the program's own keys, `apps/<id>/...`, and reading the rest),
-  `programs` (what a file says about its program, the programs the system
-  knows, the kind of a file), `packages` (reading, installing and removing
-  packages: only a program of the system may write where they go), `net` (the
-  network; see "The network" below). With the feature `float` also
-  `float::math`, and with the feature `web` also `web`, which fetches from the
-  web (see "From the web" below).
+  processor can do that not every one can), `process` (ending, starting another
+  program, reading what it writes, waiting for it, and `set_level`, by which a
+  program says that nobody waits for its work), `thread` and `sync` (several
+  things at the same time; see "Threads" below), `registry` (the program's own
+  keys, `apps/<id>/...`, and reading the settings of the system), `programs`
+  (what a file says about its program, the programs the system knows, the kind
+  of a file), `packages` (reading, installing and removing packages: only a
+  program of the system may write where they go), `net` (the network; see "The
+  network" below). With the feature `float` also `float::math`, and with the
+  feature `web` also `web`, which fetches from the web (see "From the web"
+  below).
 * With the feature `gui` of the SDK: `gui::window` (the windows, their events,
   drawing into them, menus; see "Several windows" below), `gui::canvas`,
   `painter`, `font`, `theme` and `icons` (the drawing code the desktop itself
@@ -260,16 +260,20 @@ fn main() -> i32 {
   `gui::text` (text that is being edited), `gui::keyboard` (the layouts the
   keyboard can have), `clipboard`, `drag` (things carried from one window to
   another with the mouse; see "Dragging" below), `files` (copying, moving and
-  deleting with a report of what was done), and three that are for the programs
+  deleting with a report of what was done), and five that are for the programs
   of the system only: `boot` (how this system was started, in safe mode for
-  instance, which version one could go back to, and what the computer starts, as
-  its firmware has it: so far only a command for the tests asks for the last),
-  `disk` (the disks as such: a program can read any sector, and write to the
-  part it has claimed; nothing but the tests uses it before there is a program
-  that installs DuffOS) and `update` (`prepare` says whether the next start can
-  try a version that lies in `/System/Versions`, and what it would cost, `enter`
-  has it do so; nothing but the tests uses it before there is a program that
-  fetches one).
+  instance, which version one could go back to, and what the computer starts,
+  as its firmware has it: so far only a command for the tests asks for the
+  last), `disk` (the disks as such: a program can read any sector, and write to
+  the part it has claimed; Install DuffOS works with it), `usb` (devices on the
+  USB that no driver of the system wants: a program takes an interface for
+  itself and moves bytes over it; the list is for every program, and
+  `prompt/src/usb.rs` is the example), `users` (who uses the computer, making
+  and changing them, locking the screen, signing out; whoever is needed for it
+  is asked by the system, and no password comes by the program) and `update`
+  (`prepare` says whether the next start can try a version that lies in
+  `/System/Versions`, and what it would cost, `enter` has it do so; nothing but
+  the tests uses it before there is a program that fetches one).
 * The keys a program is told of are those of the layout the user has chosen:
   `Key::Character` is the letter that came out, whatever key it is on, and
   Ctrl+Z is the key that says Z. The right Alt key, where it brings the third
@@ -297,11 +301,31 @@ fn main() -> i32 {
   unsaved work (`set_unsaved`) before one that has some, one that is behind
   before the one the user works in, and then the one that has the most memory.
   Before it comes to that, programs that want more memory get none.
-* A program may read every file. It may change files under `/Home`, and
-  elsewhere outside `/System` and `/Apps`; those two are for the programs
-  of the system, which are the files in `/System/Apps`. The same holds
-  for the registry: a program writes below `apps/<its id>/`, and only a
-  program of the system writes `system/...` and `types/...`.
+* **What a program may do.** It may read what is on the volume, but for the
+  registry's own files, the list of the users and the seed of the random
+  numbers, and change files in `/Home` and `/tmp`; on a computer without users
+  also elsewhere outside `/System` and `/Apps`. Those two are for the programs
+  of the system, which are the files in `/System/Apps`. In the registry a
+  program reads `system/...` and `types/...`, and has `apps/<its id>/` for
+  itself: the keys of another program it does not even see. What is refused
+  comes back as `Error::NotAllowed`, and `fs::describe` puts the reason behind
+  it, in the language of the user: "not allowed (only programs of the system
+  may change this folder)".
+* **A computer can have users**, and a program need not know. `/Home` is the
+  home of whoever is signed in, in every path that a program names or is told,
+  and `/System/Recycle` the bin of that one; the keys under `apps/<its id>/`
+  are that user's too. So nothing of one user is found under these names by a
+  program that another one has started, and what belongs to all users of a
+  program has no place yet. Where the files really are (`/Users/anna`) is not
+  worth writing down anywhere: it changes when the first user comes and when
+  the last one goes. When a user signs out every program is asked to end as at
+  a shutdown.
+* A program of the system that changes something for everybody, or a file
+  outside the home and `/tmp`, gets `Error::NotAllowed` on a computer with
+  users, until programs can have the system ask for an administrator (step 5.8
+  of the plan). A setting that is a matter of taste belongs to the user:
+  `registry::settings_key(system::THEME)` says where it is to be written, and
+  `system::read` looks in both places.
 
 ### Threads
 
@@ -468,8 +492,16 @@ if thread::spawn("printing", work).is_err() {
 let printed = show_progress(&window, &mut paint, &progress);
 ```
 
-* **There is one thing to print on so far, "Save as PDF"** (`print::printers`).
-  A program has nothing to do for printers to come: it draws pages.
+* **The panel offers "Save as PDF" and the printers of the page *Printers* of
+  Settings** (`print::printers`), with copies, both sides and colour as far as
+  each has them. A program has nothing to do for one or the other: it draws
+  pages, and `run` does the rest. For a printer they go into a file in
+  `/tmp/print`, and `print.app` sends that, in a window of its own; so
+  `show_progress` is over when the pages are drawn, and the program may end
+  while the paper is still coming.
+* A program that has a PDF document already hands it over whole with
+  `print::run_pdf`, if the user wants all of it on a printer that reads PDF
+  (`Printer::pdf`); the PDF Viewer does.
 * A page is a `Page` of a paper (A4, A5, Letter, Legal) and has its size in dots
   and its margins. It is asked for in strips of 256 lines, so nobody needs the
   35 MB of a whole one (the PDF Viewer takes them all the same, because its
@@ -1053,7 +1085,7 @@ and the version of the program, as the program says them of itself:
 
 There is a release of every program that has a window and is not part of the
 system: Clock, in both versions, and Peek. (Curves is newer than those releases
-and has none yet.) There is none of the fifteen programs of the system: they
+and has none yet.) There is none of the seventeen programs of the system: they
 come with the system, in every image of it, and the Installer refuses a package
 whose program has the id of one of them. Hello, Faults, Threads, Knock and Beep
 ask for no window, and a program that asks for none cannot be packed. The
@@ -1105,16 +1137,19 @@ see what a tag would publish.
 
 ## A new page in Settings
 
-Each page of Settings is a file in `settings/src/pages/` with a type that
-has the trait `Page`: what it is called, its picture, what it paints, what
-the keyboard can be on (`type Part`) and what happens there, and the line
-the scenarios read. What all pages have in common, such as the list at the
-left, Tab and a button that acts when it is let go, is in `page.rs` and
-`frame.rs`; a row that is on or off is in `switch.rs`, and a list to choose
-from in `list.rs`. A new page is such a file and one line in the list `pages!`
-of `pages/mod.rs`, at the place where it is to stand. A page has to fit into the
+Each page of Settings is a file in `settings/src/pages/` with a type that has
+the trait `Page`: what it is called, its picture, what it paints, what the
+keyboard can be on (`type Part`) and what happens there, and the line the
+scenarios read. What all pages have in common, such as the list at the left,
+Tab and a button that acts when it is let go, is in `page.rs` and `frame.rs`; a
+row that is on or off is in `switch.rs`, and a list to choose from in
+`list.rs`. A new page is such a file and one line in the list `pages!` of
+`pages/mod.rs`, at the place where it is to stand. A page has to fit into the
 smallest window; *Power* can have more than fits, and moves by whole blocks
-(`pages/power.rs`).
+(`pages/power.rs`). A page that shows what changes by itself says how often it
+wants to look (`every_ms`); its `tick` gets the `Place`, so it can ask
+something when an answer has come, as *Printers* does. What it stores goes to
+`registry::settings_key(key)`, so that a matter of taste is the user's own.
 
 ## How a program is linked
 
