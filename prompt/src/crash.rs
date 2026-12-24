@@ -59,7 +59,10 @@
 //!   long with what they can get into each other's way with, halts all but one `n`
 //!   times in between and starts them again; and this program says what memory is
 //!   free before and after,
-//! * `crash acpi-off`: takes power management away from the kernel again.
+//! * `crash acpi-off`: takes power management away from the kernel again,
+//! * `crash acpi [on | off] <name>`: the kernel writes to its log what the devices
+//!   with this name in the tables of the firmware use, or switches them on or off;
+//!   a name like `00:1f.2` is a PCI device.
 //!
 //! A program cannot bring the kernel down by itself. The ones that do it
 //! here ask the kernel to do it, with a call that only a test build of the
@@ -165,6 +168,13 @@ pub fn command(line: &str, session: &mut Session) -> bool {
             Ok(bytes) => format!("The kernel's test program was written to {path} ({bytes} bytes).\n"),
             Err(error) => format!("crash test-program: {path}: {}\n", fs::error(error)),
         });
+        return true;
+    }
+    if let Some(name) = line.strip_prefix("crash acpi ") {
+        match test::acpi_resources(name.trim()) {
+            Ok(count) => session.print(&format!("{count} device(s) with this name; the log says more.\n")),
+            Err(error) => refused(session, "crash acpi", error),
+        }
         return true;
     }
     match line {
