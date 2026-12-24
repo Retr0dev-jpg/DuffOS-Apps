@@ -36,7 +36,6 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use duffos_registry::{key, programs};
-use duffos_sdk::Error;
 use duffos_sdk::appearance::{self, Language};
 use duffos_sdk::gui::canvas::{Canvas, Corners, Rect};
 use duffos_sdk::gui::font::{self, Weight};
@@ -46,9 +45,9 @@ use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Dialog, Edited, Look, Scrollbar, TextField, Touch};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
-use duffos_sdk::lang::{self, t, tf, tr};
+use duffos_sdk::lang::{self, Plain, Said, said, t, tf, tr};
 use duffos_sdk::registry::{self, Value, Watch};
-use duffos_sdk::{env, println, test_line, time};
+use duffos_sdk::{Error, env, println, rights, test_line, time};
 
 // The size of the client area of a new window, and the smallest the
 // program can work with.
@@ -96,9 +95,8 @@ const LOOK_MS: u64 = 500;
 const SEARCH: &str = t!("Search keys and values");
 /// The branches, in the order the list of folders shows them.
 const ROOTS: [&str; 3] = [key::SYSTEM, key::TYPES, key::APPS];
-/// The folder of the volume the registry is kept in, a file for each
-/// branch.
-const REGISTRY_FOLDER: &str = "/System/Registry";
+/// What is said when the question for an administrator was left.
+const NOBODY_ALLOWED: &str = t!("No administrator has allowed it.");
 
 /// Where the keyboard is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -240,23 +238,19 @@ fn kind_width() -> i32 {
     KIND_WIDTH.max(widest + 12)
 }
 
-/// The file of the volume a key is kept in, if it is a key that can be
-/// kept.
-fn file_of(key: &str) -> Option<String> {
-    let (branch, _) = key::place(key).ok()?;
-    Some(format!(
-        "{REGISTRY_FOLDER}/{}",
-        key::file_of_branch(&branch)
-    ))
-}
-
 /// What the line at the bottom says the values of a folder are kept in.
 fn file_of_folder(folder: &str) -> String {
     if folder.eq_ignore_ascii_case(key::APPS) {
         // Every program has a file of its own there.
-        return format!("{REGISTRY_FOLDER}/{}/", key::APPS);
+        let one = registry::file_of(&format!("{folder}/x/x")).unwrap_or_default();
+        return one.rsplit_once('/').map(|(all, _)| format!("{all}/")).unwrap_or_default();
     }
-    file_of(&format!("{folder}/x")).unwrap_or_default()
+    registry::file_of(&format!("{folder}/x")).unwrap_or_default()
+}
+
+/// What an administrator is asked for, if the value at a key is everybody's.
+fn wish_of(key: &str) -> Said {
+    said!("Change {key}", key = Plain(key))
 }
 
 /// What the line below a value says about who uses it.
@@ -586,12 +580,13 @@ impl Editor {
             self.say(tr("Nothing to save: the value is as it was."));
             return;
         }
-        match registry::write(&key, &value) {
+        match rights::with_administrator(&wish_of(&key), || registry::write(&key, &value)) {
             Ok(_) => {
                 self.load();
                 self.fill();
-                self.say(tf!("Saved to {file}.", file = file_of(&key).unwrap_or_default()));
+                self.say(tf!("Saved to {file}.", file = registry::file_of(&key).unwrap_or_default()));
             }
+            Err(Error::Cancelled) => self.say_wrong(tr(NOBODY_ALLOWED)),
             Err(Error::NotAllowed) => {
                 self.say_wrong(tr("The registry does not let this program change this value."))
             }
@@ -633,7 +628,7 @@ impl Editor {
         if self.ask(&mut dialog) != 0 {
             return;
         }
-        match registry::remove(&key) {
+        match rights::with_administrator(&said!("Delete {what}", what = Plain(&key)), || registry::remove(&key)) {
             Ok(_) => {
                 self.load();
                 self.fill();
@@ -643,6 +638,7 @@ impl Editor {
                     self.say(tf!("Deleted {key}.", key = key));
                 }
             }
+            Err(Error::Cancelled) => self.say_wrong(tr(NOBODY_ALLOWED)),
             Err(error) => self.say_wrong(tf!("Not deleted: {why}.", why = lang::shown(&error))),
         }
     }
@@ -687,7 +683,7 @@ impl Editor {
             self.say_wrong(tf!("{key} is there already: choose it to change it.", key = key));
             return;
         }
-        match registry::write(&key, &value) {
+        match rights::with_administrator(&wish_of(&key), || registry::write(&key, &value)) {
             Ok(_) => {
                 self.search.set_text("");
                 self.load();
@@ -707,6 +703,7 @@ impl Editor {
                 }
                 self.say(tf!("Made {name}.", name = key));
             }
+            Err(Error::Cancelled) => self.say_wrong(tr(NOBODY_ALLOWED)),
             Err(error) => self.say_wrong(tf!("Not made: {why}.", why = lang::shown(&error))),
         }
     }
@@ -1330,7 +1327,7 @@ impl Editor {
             (false, count) => tf!("{count} values in {folder}", count = count, folder = folder),
         };
         let file = match (self.searching(), self.chosen()) {
-            (true, Some(entry)) => file_of(&entry.key).unwrap_or_default(),
+            (true, Some(entry)) => registry::file_of(&entry.key).unwrap_or_default(),
             (true, None) => String::new(),
             (false, _) => file_of_folder(folder),
         };

@@ -50,6 +50,7 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cmp::Ordering;
+use core::fmt::Display;
 
 use duffos_desk::shortcut::{self, Shortcut};
 use duffos_desk::standard;
@@ -62,11 +63,11 @@ use duffos_sdk::gui::painter::Painter;
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Dialog, Look, Touch, pick_file};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
-use duffos_sdk::lang::{Name, Plain, locale, said, shown, t, tf, tr, tr_name};
+use duffos_sdk::lang::{Name, Plain, Word, locale, said, shown, t, tf, tr, tr_name};
 use duffos_sdk::notify::{self, Kind, Notification};
 use duffos_sdk::packages::{self, Description, Failure, Head, Here, Key as MakerKey, Maker, Plan, Recovered, fingerprint};
 use duffos_sdk::system::{self, LogLevel};
-use duffos_sdk::{boot, env, println, rights, test_line};
+use duffos_sdk::{boot, env, println, rights, test_line, users};
 use files::Disk;
 
 duffos_sdk::program! {
@@ -718,6 +719,17 @@ fn trust(view: &mut View, name: String, key: MakerKey) -> Result<(), Failure> {
     }
 }
 
+/// Writes to the log that a package was not installed, and why. On a computer with accounts
+/// everybody can read that, and the names of files, which stand in the reason as well, are the
+/// user's own affair.
+fn log_refused(file: &str, why: &dyn Display) {
+    if users::has_accounts() {
+        log(LogLevel::Warn, "Installer — a package of the user was not installed");
+    } else {
+        log(LogLevel::Warn, &format!("Installer — {file} was not installed: {why}"));
+    }
+}
+
 /// Adds a line to the log of the system. A copy of the Installer that is
 /// not the system's own may not; it is refused everything else as well.
 fn log(level: LogLevel, text: &str) {
@@ -758,7 +770,14 @@ fn main() -> i32 {
     // An installation that did not end is undone before another begins.
     // The system does that when it starts; this is for one that failed
     // since then and could not be undone at once.
-    match packages::recover() {
+    let recovered = packages::recover().or_else(|failure| {
+        // What was begun with the leave of an administrator is not put right without it.
+        match rights::as_administrator(&Word(t!("Put right what an installation left behind"))) {
+            Ok(()) => packages::recover(),
+            Err(_) => Err(failure),
+        }
+    });
+    match recovered {
         Ok(Recovered::Nothing) => {}
         Ok(found) => {
             log(LogLevel::Warn, &format!("Installer — {found}"));
@@ -810,7 +829,7 @@ fn main() -> i32 {
     let (head, plan) = match packages::check_file(&mut here, &file, &makers) {
         Ok(found) => found,
         Err(refusal) => {
-            log(LogLevel::Warn, &format!("Installer — {file} was not installed: {refusal}"));
+            log_refused(&file, &refusal);
             test_line!("installer", "refused {file}: {refusal}");
             view.heading = text(t!("This package cannot be installed"));
             view.read_about();
@@ -865,7 +884,8 @@ fn main() -> i32 {
             },
             None => None,
         };
-        // One question for both, before anything is written.
+        // The folder of the programs, the Menu and the makers are everybody's. One question
+        // for all of it, before anything is written.
         let (name, version) = (Name(&description.name), Plain(&description.version));
         let wish = match trusted {
             Some(_) => said!("Install {name} {version}, and trust its maker from now on", name = name, version = version),
@@ -873,7 +893,8 @@ fn main() -> i32 {
         };
         match rights::as_administrator(&wish) {
             Ok(()) => break trusted,
-            Err(error) => test_line!("installer", "not as administrator: {}", error.message()),
+            // Nobody has allowed it: the question stands there as it was.
+            Err(_) => test_line!("installer", "no administrator has allowed it"),
         }
     };
     let on_desktop = view.is_ticked(ON_DESKTOP);
@@ -902,13 +923,16 @@ fn main() -> i32 {
     view.progress = None;
     match result {
         Ok(()) => {
+            // Who has done it is everybody's business where there are users, and what his files are
+            // called is not.
+            let whence = users::signed_in().map_or_else(|| format!("from {file}"), |user| format!("by {}", user.name));
             let done = match &plan.replaces {
                 Some(old) => format!(
-                    "Replaced {} {} with {} {} in {} (from {file})",
+                    "Replaced {} {} with {} {} in {} ({whence})",
                     old.name, old.version, description.name, description.version, plan.folder
                 ),
                 None => format!(
-                    "Installed {} {} in {} (from {file})",
+                    "Installed {} {} in {} ({whence})",
                     description.name, description.version, plan.folder
                 ),
             };
@@ -982,7 +1006,7 @@ fn main() -> i32 {
             0
         }
         Err(error) => {
-            log(LogLevel::Warn, &format!("Installer — {file} was not installed: {error}"));
+            log_refused(file, &error);
             test_line!("installer", "failed {file}: {error}");
             let heading = {
                 let package = package.clone();

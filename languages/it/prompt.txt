@@ -16,3 +16,8 @@
 "it is gone, but that could not be written to the disk ({reason})" = "non c'è più, ma non è stato possibile scriverlo sul disco ({reason})"
 "The system did not take the request: {error}." = "Il sistema non ha accettato la richiesta: {error}."
 "The shutdown was called off." = "Lo spegnimento è stato annullato."
+
+# What an administrator is asked for with the command "admin", below "{program} wants to
+# change this computer" in the panel of the system.
+"The commands that are typed into this window" = "I comandi scritti in questa finestra"
+"no administrator has allowed it" = "nessun amministratore lo ha consentito"

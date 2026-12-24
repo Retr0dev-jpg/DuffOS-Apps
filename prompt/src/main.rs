@@ -42,11 +42,11 @@ use duffos_sdk::gui::grid;
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::menu::MenuItem;
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
-use duffos_sdk::lang::{Say, shown, tf, tr};
+use duffos_sdk::lang::{Say, Word, shown, t, tf, tr};
 use duffos_sdk::process::{self, Child, Exit};
 use duffos_sdk::registry::{self, Value, key};
 use duffos_sdk::net::{self, Ipv4, Neighbour, Pong, SocketInfo, Status};
-use duffos_sdk::{Error, clipboard, env, io, mem, power, println, system, time, volumes};
+use duffos_sdk::{Error, clipboard, env, io, mem, power, println, rights, system, time, volumes};
 use duffos_shell::editor::{Edit, LineEditor};
 use duffos_shell::net::NetError;
 use duffos_shell::{Env, Outcome, ProgramEnd, ProgramRead, Shell, Volume, typed_path};
@@ -201,6 +201,8 @@ fn net_error(error: Error) -> NetError {
         Error::Refused => NetError::Refused,
         Error::ConnectionClosed | Error::NotConnected | Error::NoSuchSocket => NetError::Closed,
         Error::Interrupted => NetError::Interrupted,
+        // It is not about the address: somebody has to be asked first.
+        refused if rights::needs_administrator(refused) => NetError::Other(registry_words(refused)),
         Error::NotAllowed => NetError::NotAllowed,
         other => NetError::Other(words(&other)),
     }
@@ -456,6 +458,17 @@ impl Env for Session {
                 "it is gone, but that could not be written to the disk ({reason})",
                 reason = words(&fs::error(error))
             )),
+        }
+    }
+
+    fn as_administrator(&mut self) -> Result<(), String> {
+        // The question comes from the system, over the window, which shows until it is answered
+        // what was typed.
+        self.terminal.render();
+        match rights::as_administrator(&Word(t!("The commands that are typed into this window"))) {
+            Ok(()) => Ok(()),
+            Err(Error::Cancelled) => Err(tr("no administrator has allowed it").into()),
+            Err(error) => Err(words(&error)),
         }
     }
 

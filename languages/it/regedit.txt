@@ -60,3 +60,8 @@
 
 # When it is started where there is no desktop.
 "The Registry Editor shows itself in a window, and the system has given it none. \"reg\" at the prompt does the same." = "L'Editor del Registro si mostra in una finestra, e il sistema non gliene ha data nessuna. \"reg\" al prompt dei comandi fa lo stesso."
+
+# --- What an administrator is asked for ---------------------------------------------
+# Below "{program} wants to change this computer", in the panel of the system.
+"Change {key}" = "Modificare {key}"
+"No administrator has allowed it." = "Nessun amministratore lo ha consentito."

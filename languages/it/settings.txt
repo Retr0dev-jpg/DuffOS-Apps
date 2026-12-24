@@ -360,3 +360,17 @@
 "Delete files" = "Elimina i file"
 "Lock after" = "Blocca dopo"
 "After how long without a key or the mouse is the screen to lock?" = "Dopo quanto tempo senza toccare tastiera e mouse deve bloccarsi lo schermo?"
+
+# --- What an administrator is asked for ---------------------------------------------
+# Below "{program} wants to change this computer", in the panel of the system.
+"Change the size of the screen" = "Modificare le dimensioni dello schermo"
+"Change how many processors are used" = "Modificare il numero di processori in uso"
+"Change a setting of the whole computer" = "Modificare un'impostazione di tutto il computer"
+"Uninstall {name} {version}" = "Disinstallare {name} {version}"
+"Set the clock" = "Regolare l'orologio"
+"Change the time zone" = "Cambiare il fuso orario"
+"Change where the time comes from" = "Cambiare da dove viene l'ora"
+"Ask for another address" = "Chiedere un altro indirizzo"
+"Change where the address comes from" = "Cambiare da dove viene l'indirizzo"
+"Use the address {address}" = "Usare l'indirizzo {address}"
+"Call this computer {name}" = "Chiamare questo computer {name}"

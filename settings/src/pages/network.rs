@@ -30,7 +30,6 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 
-use duffos_sdk::Error;
 use duffos_sdk::gui::canvas::Rect;
 use duffos_sdk::gui::color::Color;
 use duffos_sdk::gui::font::{self, Weight};
@@ -39,11 +38,12 @@ use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Look, TextField, Touch};
-use duffos_sdk::lang::{english, shown, t, tf, tr};
+use duffos_sdk::lang::{Plain, Say, Word, english, said, shown, t, tf, tr};
 use duffos_sdk::net::{self, Clock, Ipv4, MAX_COMPUTER_NAME, Manual, Source, State, Status, Zone, mask_of, words};
 use duffos_sdk::registry::network::{self as stored, Address, Network};
 use duffos_sdk::registry::system::Settings;
 use duffos_sdk::registry::{self, Value};
+use duffos_sdk::{Error, rights};
 
 use crate::page::{self, Page, Press};
 use crate::switch;
@@ -227,13 +227,20 @@ pub fn stored_network() -> Network {
     stored::read(|key| registry::read(key).ok().flatten()).0
 }
 
+/// What an administrator is asked for before the time comes from the network, or no longer.
+pub const TIME_WISH: Word = Word(t!("Change where the time comes from"));
+
 /// Writes values to the registry, one after the other; the first that
-/// cannot be written ends it.
-pub fn write(values: Vec<(&'static str, Value)>) -> Result<(), Error> {
-    for (key, value) in values {
-        registry::write(key, &value)?;
-    }
-    Ok(())
+/// cannot be written ends it. They are for the whole computer, so an
+/// administrator is asked first, if there is one to ask: `wish` says what
+/// for. [`Error::Cancelled`] if he does not allow it; nothing is written then.
+pub fn write(wish: &dyn Say, values: &[(&'static str, Value)]) -> Result<(), Error> {
+    rights::with_administrator(wish, || {
+        for (key, value) in values {
+            registry::write(key, value)?;
+        }
+        Ok(())
+    })
 }
 
 /// The line below the switch for the time from the network: where the time
@@ -550,7 +557,7 @@ impl NetworkPage {
         self.say(tr("Asking a DHCP server for an address..."));
         place.redraw();
         place.draw(self);
-        let asked = net::renew();
+        let asked = rights::with_administrator(&Word(t!("Ask for another address")), net::renew);
         self.look();
         match (asked, self.status.address) {
             (Ok(()), Some(address)) => match self.status.dhcp_server {
@@ -562,7 +569,7 @@ impl NetworkPage {
             (Err(Error::NotAllowed), _) => {
                 self.say_wrong(tr("The address is set by hand: there is no DHCP server to ask."));
             }
-            (Err(Error::Interrupted), _) => self.say(""),
+            (Err(Error::Interrupted | Error::Cancelled), _) => self.say(""),
             (Err(error), _) => self.say_wrong(sentence(net::describe(error))),
         }
     }
@@ -582,12 +589,13 @@ impl NetworkPage {
             self.say("");
             return;
         }
-        match write(stored::automatic_values()) {
+        match write(&Word(t!("Change where the address comes from")), &stored::automatic_values()) {
             Ok(()) => {
                 self.look();
                 self.automatic = true;
                 self.say(tr("A DHCP server is asked for the address."));
             }
+            Err(Error::Cancelled) => self.say(""),
             Err(error) => self.say_wrong(tf!("The setting could not be changed: {error}.", error = shown(&error))),
         }
     }
@@ -630,11 +638,12 @@ impl NetworkPage {
         // change together with it a moment later.
         let mut values = stored::manual_values(&manual);
         values.rotate_left(1);
-        match write(values) {
+        match write(&said!("Use the address {address}", address = Plain(address)), &values) {
             Ok(()) => {
                 self.look();
                 self.say(tf!("The address is set by hand: {address}.", address = address));
             }
+            Err(Error::Cancelled) => self.say(""),
             Err(error) => {
                 self.look();
                 self.say_wrong(tf!("The setting could not be changed: {error}.", error = shown(&error)));
@@ -659,12 +668,13 @@ impl NetworkPage {
             self.say_computer(tf!("It is called {name} already.", name = name));
             return;
         }
-        match write(vec![value]) {
+        match write(&said!("Call this computer {name}", name = Plain(name)), &[value]) {
             Ok(()) => {
                 let name = String::from(name);
                 self.look();
                 self.say_computer(tf!("The computer is called {name} now.", name = name));
             }
+            Err(Error::Cancelled) => self.say_computer(""),
             Err(error) => self.say_computer_wrong(tf!("Not changed: {error}.", error = shown(&error))),
         }
     }
@@ -672,11 +682,12 @@ impl NetworkPage {
     /// Turns the switch for the time from the network.
     fn flip_time(&mut self) {
         let on = !self.stored.time_from_network;
-        match write(vec![stored::time_value(on)]) {
+        match write(&TIME_WISH, &[stored::time_value(on)]) {
             Ok(()) => {
                 self.look();
                 self.say_computer("");
             }
+            Err(Error::Cancelled) => self.say_computer(""),
             Err(error) => self.say_computer_wrong(tf!("Not changed: {error}.", error = shown(&error))),
         }
     }

@@ -22,11 +22,11 @@ use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Dialog, Look};
-use duffos_sdk::lang::{locale, shown, t, tf, tr, tr_name};
+use duffos_sdk::lang::{Name, Plain, locale, said, shown, t, tf, tr, tr_name};
 use duffos_sdk::packages::{self, Installed};
 use duffos_sdk::registry::system::Settings;
 use duffos_sdk::system::{self, LogLevel};
-use duffos_sdk::test_line;
+use duffos_sdk::{Error, rights, test_line};
 use files::Disk;
 
 use crate::page::{self, Page, Press, activates};
@@ -188,13 +188,21 @@ impl Apps {
         if place.tell(self, Dialog::confirm(tr(UNINSTALL), &question, &[tr(UNINSTALL), tr("Cancel")])) != 0 {
             return;
         }
+        // Its folder and the line in the Menu are everybody's.
+        let wish = said!("Uninstall {name} {version}", name = Name(name), version = Plain(version));
+        if let Err(Error::Cancelled) = rights::as_administrator(&wish) {
+            test_line!("settings", "left {} alone: no administrator has allowed it", program.id);
+            return;
+        }
         match packages::uninstall(&program.id) {
             Ok(removed) => {
                 let _ = system::write_log(LogLevel::Ok, &format!("Uninstalled {name} {version} ({folder})"));
                 test_line!("settings", "uninstalled {} {}", program.id, version);
                 let gone = shortcut::remove_those_to(&mut Disk, standard::FOLDER, &program.id);
                 if !gone.is_empty() {
-                    let _ = system::write_log(LogLevel::Ok, &format!("Took {name} off the desktop ({})", gone.join(", ")));
+                    // What the user has called them is his own affair, and everybody can read the log.
+                    let count = if gone.len() == 1 { String::from("1 shortcut") } else { format!("{} shortcuts", gone.len()) };
+                    let _ = system::write_log(LogLevel::Ok, &format!("Took {name} off the desktop ({count})"));
                     test_line!("settings", "took off the desktop: {}", gone.join(", "));
                 }
                 if let Some(left) = removed.left {

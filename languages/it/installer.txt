@@ -64,3 +64,8 @@
 "An installation did not end, and what it left behind could not be put right: {why}. Nothing can be installed until it is; restarting the system may help." = "Un'installazione non è finita, e quello che ha lasciato non si è potuto sistemare: {why}. Fino ad allora non si può installare nulla. Riavviare il sistema può aiutare."
 
 "The Installer shows itself in a window, and the system has given it none." = "Installazione si mostra in una finestra, e il sistema non gliene ha data nessuna."
+
+# --- What an administrator is asked for ---------------------------------------------
+# Below "{program} wants to change this computer", in the panel of the system.
+"Install {name} {version}" = "Installare {name} {version}"
+"Put right what an installation left behind" = "Sistemare quello che un'installazione ha lasciato a metà"

@@ -24,15 +24,16 @@ use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Dialog, Look, TextField};
-use duffos_sdk::lang::{locale, shown, t, tf, tr};
+use duffos_sdk::lang::{Word, locale, shown, t, tf, tr};
 use duffos_sdk::net::{self, ZONES, Zone};
 use duffos_sdk::registry::Value;
 use duffos_sdk::registry::network::{self as stored, Network};
 use duffos_sdk::registry::system::Settings;
 use duffos_sdk::time::{self, Date, DateTime};
+use duffos_sdk::{Error, rights};
 
 use super::language::moment;
-use super::network::{stored_network, time_words_of, write};
+use super::network::{TIME_WISH, stored_network, time_words_of, write};
 use crate::list::{List, Marks, ROW, Spot};
 use crate::page::{self, Press, activates};
 use crate::switch::{self, SWITCH_ROW, yes_no};
@@ -292,20 +293,24 @@ impl DateAndTime {
     // --- What can be done -------------------------------------------------------
 
     fn flip(&mut self, place: &mut Place<'_>) {
-        self.keep(place, stored::time_value(self.by_hand()));
+        self.keep(place, TIME_WISH, stored::time_value(self.by_hand()));
         self.touched = false;
         self.set = false;
         self.fill();
     }
 
-    /// Writes a value to the registry, and says so if it cannot be kept.
-    fn keep(&mut self, place: &mut Place<'_>, value: (&'static str, Value)) {
-        let kept = write(vec![value]);
+    /// Writes a value to the registry, and says so if it cannot be kept. `wish` is what an
+    /// administrator is asked for; if he does not allow it, that is all there is to it.
+    fn keep(&mut self, place: &mut Place<'_>, wish: Word, value: (&'static str, Value)) {
+        let kept = write(&wish, &[value]);
         self.look();
         place.redraw();
-        if let Err(error) = kept {
-            let text = tf!("The setting could not be changed: {error}.", error = shown(&error));
-            place.tell(self, Dialog::message(tr("Date and time"), &text).warning());
+        match kept {
+            Ok(()) | Err(Error::Cancelled) => {}
+            Err(error) => {
+                let text = tf!("The setting could not be changed: {error}.", error = shown(&error));
+                place.tell(self, Dialog::message(tr("Date and time"), &text).warning());
+            }
         }
     }
 
@@ -314,13 +319,14 @@ impl DateAndTime {
         let Some(wanted) = self.wanted().filter(|_| self.touched) else {
             return;
         };
-        match time::set(&wanted) {
+        match rights::with_administrator(&Word(t!("Set the clock")), || time::set(&wanted)) {
             Ok(()) => {
                 self.touched = false;
                 self.look();
                 self.fill();
                 self.set = true;
             }
+            Err(Error::Cancelled) => {}
             Err(error) => {
                 let text = tf!("The clock could not be set: {error}.", error = shown(&error));
                 place.tell(self, Dialog::message(tr("Date and time"), &text).warning());
@@ -334,7 +340,7 @@ impl DateAndTime {
         self.zones.show_cursor();
         let zone = row.checked_sub(1).and_then(|index| ZONES.get(index)).map(|(zone, _)| *zone);
         if zone != self.stored.zone {
-            self.keep(place, stored::zone_value(zone));
+            self.keep(place, Word(t!("Change the time zone")), stored::zone_value(zone));
         }
     }
 
