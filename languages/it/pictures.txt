@@ -22,6 +22,9 @@
 "Larger (+)" = "Più grande (+)"
 "Turn to the right (R)" = "Ruota a destra (R)"
 
+# There as well, in the place of the name, when the file was copied for the File Explorer.
+"Copied the file {name}." = "Copiato il file {name}."
+
 # --- The menu ---------------------------------------------------------------------
 
 # Every pixel of the picture is one of the screen.

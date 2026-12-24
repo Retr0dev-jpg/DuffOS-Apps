@@ -706,7 +706,9 @@ impl Viewer {
                 let entries: Vec<Metadata> = fs::metadata(&file).into_iter().collect();
                 if !entries.is_empty() {
                     test_line!("pictures", "copied {file}");
-                    self.message = Some(shown(&act::copy(path::parent(&file), &entries, false)).to_string());
+                    // The sentence of the File Explorer is too long for the bar.
+                    act::copy(path::parent(&file), &entries, false);
+                    self.message = Some(tf!("Copied the file {name}.", name = self.name()));
                 }
             }
             DELETE => self.delete(&file),
