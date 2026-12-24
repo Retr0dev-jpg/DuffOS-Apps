@@ -42,14 +42,16 @@ use duffos_sdk::gui::grid;
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::menu::MenuItem;
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
-use duffos_sdk::lang::{Say, Word, shown, t, tf, tr};
+use duffos_sdk::lang::{Name, Plain, Say, Word, said, shown, t, tf, tr};
 use duffos_sdk::process::{self, Child, Exit};
 use duffos_sdk::registry::{self, Value, key};
 use duffos_sdk::net::{self, Ipv4, Neighbour, Pong, SocketInfo, Status};
+use duffos_sdk::packages::{self, Installed};
 use duffos_sdk::{Error, clipboard, env, io, mem, power, println, rights, system, time, volumes};
 use duffos_shell::editor::{Edit, LineEditor};
 use duffos_shell::net::NetError;
 use duffos_shell::{Env, Outcome, ProgramEnd, ProgramRead, Shell, Volume, typed_path};
+use files::installed;
 
 use terminal::Terminal;
 
@@ -424,6 +426,18 @@ impl Env for Session {
         time::utc()
     }
 
+    fn installed(&mut self) -> Vec<Installed> {
+        packages::installed()
+    }
+
+    fn uninstall(&mut self, program: &Installed) -> Result<(), String> {
+        // Its folder and the line in the Menu are everybody's.
+        let wish = said!("Uninstall {name} {version}", name = Name(&program.name), version = Plain(&program.version));
+        self.ask_administrator(&wish)?;
+        // What could not be removed yet is in the log, and goes at the next start.
+        installed::take_off(program, "Command Prompt").map(|_| ()).map_err(|error| words(&error))
+    }
+
     fn registry_list(&mut self, key: &str) -> Result<Vec<(String, String)>, String> {
         key::normalize_prefix(key).map_err(|error| words(&error))?;
         let entries = registry::list(key).map_err(registry_words)?;
@@ -462,14 +476,7 @@ impl Env for Session {
     }
 
     fn as_administrator(&mut self) -> Result<(), String> {
-        // The question comes from the system, over the window, which shows until it is answered
-        // what was typed.
-        self.terminal.render();
-        match rights::as_administrator(&Word(t!("The commands that are typed into this window"))) {
-            Ok(()) => Ok(()),
-            Err(Error::Cancelled) => Err(tr("no administrator has allowed it").into()),
-            Err(error) => Err(words(&error)),
-        }
+        self.ask_administrator(&Word(t!("The commands that are typed into this window")))
     }
 
     // The network. A call that waits ends by itself when Ctrl+C is
@@ -557,6 +564,19 @@ impl Session {
             closing: false,
             takes: None,
             program: None,
+        }
+    }
+
+    /// Has an administrator asked for what a command wants to do. The error is a sentence that
+    /// says why not.
+    fn ask_administrator(&mut self, reason: &dyn Say) -> Result<(), String> {
+        // The question comes from the system, over the window, which shows until it is answered
+        // what was typed.
+        self.terminal.render();
+        match rights::as_administrator(reason) {
+            Ok(()) => Ok(()),
+            Err(Error::Cancelled) => Err(tr("no administrator has allowed it").into()),
+            Err(error) => Err(words(&error)),
         }
     }
 

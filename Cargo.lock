@@ -595,6 +595,7 @@ dependencies = [
  "duffos-kcore",
  "duffos-lang",
  "duffos-net",
+ "duffos-pack",
  "duffos-power",
 ]
 
@@ -1244,6 +1245,7 @@ dependencies = [
  "duffos-registry",
  "duffos-sdk",
  "duffos-shell",
+ "files",
 ]
 
 [[package]]
