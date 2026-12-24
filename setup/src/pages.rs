@@ -338,8 +338,8 @@ impl App {
     /// What a point of the window is on, and for a list which row of it.
     pub fn at(&self, x: i32, y: i32) -> Option<(Stop, usize)> {
         let bounds = self.bounds();
-        // What there is no room for is not there for the mouse.
-        if self.page == Page::How && y >= self.ways_rect(bounds).bottom() && y < self.content(bounds).bottom() {
+        // What of the choices is not in view is not there for the mouse either.
+        if self.page == Page::How && y < self.content(bounds).bottom() && !self.ways_rect(bounds).contains(x, y) {
             return None;
         }
         // What lies on something else comes first.

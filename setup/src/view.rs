@@ -1,6 +1,6 @@
 //! How the parts of the window look: the heading, the picture of a disk, lists,
 //! and text that is longer than its room. Where they are and what a click on them
-//! means is in `main.rs`.
+//! means is in `pages.rs` and `main.rs`.
 
 use alloc::format;
 use alloc::string::String;
