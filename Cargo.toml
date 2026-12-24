@@ -11,7 +11,7 @@ resolver = "3"
 members = [
     "hello", "faults", "threads", "peek", "notepad", "prompt", "explorer", "settings", "taskmgr", "installer",
     "desktop", "message", "regedit", "files", "clock", "clock-seconds", "knock", "beep", "curves", "curl",
-    "pdf", "calc", "archive", "pictures", "pdf-viewer", "player", "print", "xtask"]
+    "pdf", "calc", "archive", "pictures", "pdf-viewer", "player", "print", "setup", "xtask"]
 # A program is built for DuffOS only, so a plain `cargo build` or
 # `cargo test` leaves the programs alone and covers what runs here: the tool,
 # and the part of the PDF Viewer that draws the pages.
@@ -34,6 +34,8 @@ duffos-registry = { path = "../DuffOS/crates/registry" }
 # Disks, partition tables and file systems, for the programs that work below
 # the files.
 duffos-fs = { path = "../DuffOS/crates/fs" }
+# Installing the system on a disk.
+duffos-setup = { path = "../DuffOS/crates/setup" }
 # What a shortcut is, and where the icons of the desktop stand.
 duffos-desk = { path = "../DuffOS/crates/desk" }
 # What the programs that show files have in common: a library of this

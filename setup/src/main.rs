@@ -1,0 +1,840 @@
+//! Install DuffOS: a program of the system that puts the system that runs on a
+//! disk, for itself or beside what is there, and puts one in order that does not
+//! start any more.
+//!
+//! It is the window of `duffos_setup`, which knows everything about disks: what is
+//! on one, what would be done to it in words, and how to do that so that a power
+//! cut costs nothing. What is here asks, shows and waits.
+//!
+//! The pages follow one another:
+//!
+//! 1. Which disk.
+//! 2. How: all of it, beside what is there with a size to choose, or a repair.
+//! 3. The plan, a sentence for each thing that will be done, with the disk as it
+//!    will be. Only now does the program ask the system for the parts of the disk
+//!    that the plan writes to, and for no others ([`OpenDisk::claim`]). The system
+//!    refuses every write anywhere else, whatever goes wrong here.
+//! 4. Where everything is erased, once more in a panel, with the keyboard on
+//!    "Cancel".
+//! 5. The installation, which can be stopped until the boot files are written.
+//! 6. What came of it.
+//!
+//! Up to the last "yes" nothing is written, and "Cancel" ends the program. Nothing
+//! is chosen beforehand that takes something from anybody, and Enter on the page
+//! with the plan does nothing before the keyboard was moved to the button: whoever
+//! holds the key down goes no further than there.
+//!
+//! The disk this system runs from, the one the computer was started from, and disks
+//! Windows uses together with others are shown and cannot be chosen.
+//!
+//! The disks are looked at and written to on another thread, so the window answers
+//! while a slow disk makes everybody wait.
+
+#![no_std]
+#![no_main]
+
+extern crate alloc;
+
+mod computer;
+mod pages;
+mod view;
+mod ways;
+mod work;
+
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+
+use duffos_sdk::disk::OpenDisk;
+use duffos_sdk::gui::canvas::Rect;
+use duffos_sdk::gui::keyboard::{Key, KeyEvent};
+use duffos_sdk::gui::widgets::{Dialog, Scrollbar};
+use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
+use duffos_sdk::lang::{locale, shown, t, tf, tr};
+use duffos_sdk::notify::{self, Kind, Notification};
+use duffos_sdk::thread::{self, JoinHandle};
+use duffos_sdk::{Error, boot, println, system, test_line};
+use duffos_setup::{DiskView, Done, Entry, Failed, Plan, Run, Way, Why};
+
+use computer::{Candidate, Computer};
+use pages::{AGREE, ALONG, about_disk, name_of, title_of};
+use ways::{Reason, Ways};
+use work::Running;
+
+duffos_sdk::program! {
+    main: main,
+    id: "setup",
+    name: "Install DuffOS",
+    version: env!("CARGO_PKG_VERSION"),
+    window: "640x440",
+    window_min: "560x360",
+    icon: "install-disk",
+    single: "yes",
+}
+
+/// How long the program waits before it asks whether a disk was put in or taken out.
+const LOOK_AGAIN_MS: u64 = 1500;
+
+/// Which page the window shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Page {
+    /// The disks are being looked at.
+    Looking,
+    Where,
+    How,
+    Ready,
+    Working,
+    End,
+}
+
+/// What can be pressed, or has the keyboard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stop {
+    /// The disks, or the choices of what to do with one.
+    List,
+    /// How much of the free room DuffOS gets.
+    Size,
+    /// Another piece of free room.
+    Place,
+    /// The plan.
+    Words,
+    /// The box about files and settings.
+    Along,
+    /// The box about what is erased.
+    Agree,
+    /// A button at the lower right, by its number from the left. The first goes on,
+    /// the last ends the program.
+    Button(usize),
+}
+
+/// The page with the plan.
+struct Ready {
+    way: Way,
+    plan: Result<Plan, Reason>,
+    /// The disk with the claims for exactly what the plan writes, and what those are.
+    disk: Option<OpenDisk>,
+    held: Vec<Run>,
+    /// Why the system did not give them.
+    trouble: Option<Error>,
+    agreed: bool,
+    /// The first line of the plan that is in view.
+    top: usize,
+}
+
+/// What came of it.
+enum Outcome {
+    Done(Done),
+    Failed(Failed),
+    /// It could not even be begun.
+    NotBegun(Error),
+}
+
+struct App {
+    window: Rc<Window>,
+    /// The system runs from memory. Nobody has worked with it for long, so what is on
+    /// it is not taken along unless the person wants that.
+    is_live: bool,
+    page: Page,
+    looking: Option<JoinHandle<Computer>>,
+    computer: Option<Computer>,
+    /// The disk that is chosen, by its place in the list, and the first in view.
+    disk: usize,
+    top: usize,
+    ways: Option<Ways>,
+    along: bool,
+    ready: Option<Ready>,
+    running: Option<Running>,
+    /// What is being done, or was, is a repair.
+    is_repair: bool,
+    outcome: Option<Outcome>,
+    /// Somebody wants to close the window while the disk is written to.
+    was_warned: bool,
+    focus: Stop,
+    hovered: Option<(Stop, usize)>,
+    pressed: Option<Stop>,
+    scrollbar: Scrollbar,
+    /// The window is in front, and the number of the notice that says what came of an
+    /// installation to somebody who works elsewhere.
+    in_front: bool,
+    told: Option<u32>,
+}
+
+/// How a box shows in the lines for the test scenarios.
+fn mark(ticked: bool) -> char {
+    if ticked { 'x' } else { ' ' }
+}
+
+impl App {
+    fn bounds(&self) -> Rect {
+        let (width, height) = self.window.size();
+        Rect::new(0, 0, width as i32, height as i32)
+    }
+
+    fn chosen(&self) -> Option<&Candidate> {
+        self.computer.as_ref()?.disks.get(self.disk)
+    }
+
+    fn view(&self) -> Option<&DiskView> {
+        self.chosen()?.view.as_ref().ok()
+    }
+
+    // --- Going from page to page ----------------------------------------------------
+
+    /// Looks at the disks, on a thread of its own.
+    fn look(&mut self) {
+        self.page = Page::Looking;
+        self.focus = Stop::Button(1);
+        (self.ways, self.ready, self.outcome) = (None, None, None);
+        self.was_warned = false;
+        let poster = self.window.poster();
+        let looking = thread::spawn("looking at the disks", move || {
+            let computer = Computer::look();
+            // The window hears of it when this thread is as good as over.
+            let _ = poster.post(0);
+            computer
+        });
+        match looking {
+            Ok(thread) => self.looking = Some(thread),
+            // Then the window waits with everybody else.
+            Err(_) => self.show_disks(Computer::look()),
+        }
+    }
+
+    /// The first page: the disks, with the one chosen that was chosen before.
+    fn show_disks(&mut self, computer: Computer) {
+        let before = self.chosen().map(|candidate| candidate.disk.number);
+        let again = |candidate: &Candidate| Some(candidate.disk.number) == before && candidate.refused().is_none();
+        self.disk = computer.disks.iter().position(again).unwrap_or(0);
+        self.computer = Some(computer);
+        self.go_to_disks();
+    }
+
+    fn go_to_disks(&mut self) {
+        self.page = Page::Where;
+        self.ways = None;
+        self.focus = Stop::List;
+        self.keep_disk_in_view();
+        if let Some(computer) = &self.computer {
+            let disks: Vec<String> =
+                computer.disks.iter().map(|disk| format!("{}: {}", name_of(disk), about_disk(disk))).collect();
+            test_line!("setup", "disks: {}", if disks.is_empty() { "none".into() } else { disks.join(" | ") });
+        }
+    }
+
+    /// The second page: what can be done with the chosen disk.
+    fn show_ways(&mut self) {
+        let (Some(computer), Some(view)) = (&self.computer, self.view()) else {
+            return;
+        };
+        let ways = Ways::of(computer, view, &computer.others(self.disk));
+        self.ways = Some(ways);
+        self.go_to_ways();
+    }
+
+    fn go_to_ways(&mut self) {
+        // What was claimed for the plan goes back.
+        self.ready = None;
+        self.page = Page::How;
+        self.focus = Stop::List;
+        let (Some(ways), Some(view)) = (&self.ways, self.view()) else {
+            return;
+        };
+        let told = ways.choices.iter().map(|choice| match &choice.refused {
+            None => title_of(choice.what, view, ways.repairs()),
+            Some(why) => format!("({}) {}", title_of(choice.what, view, ways.repairs()), shown(why)),
+        });
+        test_line!("setup", "ways: {}", told.collect::<Vec<_>>().join(" | "));
+        self.tell_choice();
+    }
+
+    fn tell_choice(&self) {
+        let Some(ways) = &self.ways else {
+            return;
+        };
+        let chosen = match ways.way() {
+            None => String::from("nothing"),
+            Some(Way::Erase) => String::from("the whole disk"),
+            Some(Way::Beside(run)) => format!("beside, {} from sector {} on", locale().size(run.bytes()), run.first),
+            Some(Way::Repair(number)) => format!("a repair of partition {number}"),
+        };
+        test_line!("setup", "chosen: {chosen}");
+    }
+
+    /// The third page: the plan for what was chosen, and the claims for it.
+    fn show_plan(&mut self) {
+        let Some(way) = self.ways.as_ref().and_then(Ways::way) else {
+            return;
+        };
+        self.page = Page::Ready;
+        self.focus = Stop::Words;
+        self.make_plan(way);
+    }
+
+    /// Makes the plan, and asks the system for what it writes to. That happens before
+    /// the person is asked, so that nobody agrees to something that cannot be done,
+    /// and nobody else gets in between.
+    fn make_plan(&mut self, way: Way) {
+        let before = self.ready.take();
+        let agreed = before.as_ref().is_some_and(|before| before.agreed);
+        let (Some(computer), Some(view), Some(candidate)) = (&self.computer, self.view(), self.chosen()) else {
+            return;
+        };
+        let plan = ways::planned(computer, view, &computer.others(self.disk), way, self.along);
+        let writes = plan.as_ref().map(Plan::writes).unwrap_or_default();
+        let (disk, trouble) = match before {
+            // The same parts of the disk stay claimed.
+            Some(Ready { disk: Some(disk), held, .. }) if held == writes => (Some(disk), None),
+            before => {
+                // Those of the plan before go back first, for some may be the same.
+                drop(before);
+                let mut disk = OpenDisk::new(&candidate.disk);
+                match writes.iter().try_for_each(|run| disk.claim(run.first, run.sectors)) {
+                    Ok(()) => (plan.is_ok().then_some(disk), None),
+                    Err(error) => (None, Some(error)),
+                }
+            }
+        };
+        let ready = Ready { way, plan, disk, held: writes, trouble, agreed, top: 0 };
+        match &ready.plan {
+            Ok(plan) => {
+                for words in plan.in_words() {
+                    test_line!("setup", "plan: {}", shown(&words));
+                }
+                if let Some(error) = ready.trouble {
+                    test_line!("setup", "plan: refused, {}", error.message());
+                }
+            }
+            Err(why) => test_line!("setup", "no plan: {}", shown(why)),
+        }
+        let after = ready.plan.as_ref().map(Plan::after).unwrap_or_default();
+        let after = after.iter().map(|stripe| {
+            let new = if stripe.is_new { "new " } else { "" };
+            format!("{new}{} {}", stripe.name, locale().size(stripe.run.bytes()))
+        });
+        test_line!("setup", "after: {}", after.collect::<Vec<_>>().join(" | "));
+        self.ready = Some(ready);
+    }
+
+    /// Whether the plan can be carried out as things are.
+    fn can_begin(&self) -> bool {
+        let is_agreed = |ready: &Ready| ready.agreed || ready.way != Way::Erase;
+        self.ready.as_ref().is_some_and(|ready| ready.plan.is_ok() && ready.disk.is_some() && is_agreed(ready))
+    }
+
+    /// Asks once more if a disk is to be erased, and begins.
+    fn begin(&mut self) {
+        if !self.can_begin() {
+            return;
+        }
+        if self.ready.as_ref().is_some_and(|ready| ready.way == Way::Erase) && !self.is_sure() {
+            return;
+        }
+        let Some(number) = self.chosen().map(|candidate| candidate.disk.number) else {
+            return;
+        };
+        let Some(Ready { way, plan: Ok(plan), disk: Some(disk), .. }) = self.ready.take() else {
+            return;
+        };
+        self.is_repair = matches!(way, Way::Repair(_));
+        self.page = Page::Working;
+        self.focus = Stop::Button(0);
+        // From here on the system asks before it ends this program.
+        self.window.set_unsaved(true);
+        match work::start(plan, disk, number, self.window.poster()) {
+            Ok(running) => self.running = Some(running),
+            Err(error) => self.show_end(Outcome::NotBegun(error)),
+        }
+    }
+
+    /// The last question before a disk is erased.
+    fn is_sure(&mut self) -> bool {
+        let Some(candidate) = self.chosen() else {
+            return false;
+        };
+        let losses = candidate.view.as_ref().ok().and_then(DiskView::losses);
+        let disk = name_of(candidate);
+        let text = match &losses {
+            Some(losses) => {
+                let losses = shown(losses);
+                tf!("{disk}: {losses}. All of it is lost. This cannot be undone.", disk = disk, losses = losses)
+            }
+            None => tf!("{disk}. This cannot be undone.", disk = disk),
+        };
+        let answers = [tr("Erase"), tr("Cancel")];
+        let mut dialog = Dialog::confirm(tr("Erase this disk?"), &text, &answers).warning().careful();
+        let window = self.window.clone();
+        dialog.run(&window, &mut |canvas| self.paint(canvas)) == 0
+    }
+
+    /// Asks whether the installation is to be stopped. It waits for the answer.
+    fn ask_to_stop(&mut self) {
+        if let Some(running) = &self.running {
+            running.wait(true);
+        }
+        let is_erased = self.view().is_some() && self.is_erasing();
+        let text = if is_erased {
+            t!("What was on the disk is gone already. The computer cannot start from it until DuffOS is installed.")
+        } else {
+            t!("Nothing that was on the disk is lost, and the new partition is not made.")
+        };
+        let answers = [tr("Stop installing"), tr("Continue")];
+        let dialog = Dialog::confirm(tr("Stop the installation?"), tr(text), &answers);
+        let mut dialog = dialog.warning().careful().for_closing();
+        let window = self.window.clone();
+        let stops = dialog.run(&window, &mut |canvas| self.paint(canvas)) == 0;
+        if let Some(running) = &self.running {
+            // It can have come to the boot files before it heard that it was to wait.
+            // Then it is as good as finished, and is.
+            if stops && running.may_stop() {
+                running.stop();
+            }
+            running.wait(false);
+        }
+    }
+
+    /// Whether the installation that runs has the whole disk.
+    fn is_erasing(&self) -> bool {
+        self.ways.as_ref().and_then(Ways::way) == Some(Way::Erase)
+    }
+
+    fn show_end(&mut self, outcome: Outcome) {
+        self.window.set_unsaved(false);
+        self.running = None;
+        self.page = Page::End;
+        self.focus = Stop::Button(0);
+        let (heading, text) = (self.heading_of(&outcome), self.words_of(&outcome).join(" "));
+        test_line!("setup", "says: {heading}. {text} [{}]", self.labels_of(&outcome).join(" | "));
+        self.outcome = Some(outcome);
+        if !self.in_front {
+            let is_done = matches!(self.outcome, Some(Outcome::Done(_)));
+            let kind = if is_done { Kind::Info } else { Kind::Warning };
+            self.told = notify::show(&Notification { title: heading, text: &text, kind, argument: None }).ok();
+        }
+    }
+
+    fn heading_of(&self, outcome: &Outcome) -> &'static str {
+        match outcome {
+            Outcome::Done(_) if self.is_repair => tr("DuffOS is repaired"),
+            Outcome::Done(_) => tr("DuffOS is installed"),
+            Outcome::Failed(failed) if failed.why == Why::Stopped => tr("The installation was stopped"),
+            Outcome::Failed(_) | Outcome::NotBegun(_) if self.is_repair => tr("DuffOS was not repaired"),
+            Outcome::Failed(_) | Outcome::NotBegun(_) => tr("DuffOS was not installed"),
+        }
+    }
+
+    /// What there is to know about it, a paragraph each.
+    fn words_of(&self, outcome: &Outcome) -> Vec<String> {
+        match outcome {
+            Outcome::Done(done) => {
+                let mut words: Vec<String> = Vec::new();
+                if self.is_repair {
+                    words.push(match done.files {
+                        0 => tr("Its files were in order. The files that start it are written again.").into(),
+                        1 => tr("1 file was replaced, and the files that start it are written again.").into(),
+                        count => {
+                            tf!("{count} files were replaced, and the files that start it are written again.", count = count)
+                        }
+                    });
+                }
+                if matches!(done.entry, Entry::Made(_)) {
+                    words.push(tr("From now on the computer starts DuffOS from this disk.").into());
+                }
+                if self.is_live {
+                    words.push(tr("Take out the medium you started the computer from, and restart.").into());
+                }
+                // The first sentence says what the heading does; the others are about a
+                // firmware that did not take an entry.
+                words.extend(done.in_words().iter().skip(1).map(|said| shown(said).to_string()));
+                words
+            }
+            // The heading has said the first half of it.
+            Outcome::Failed(failed) if failed.why == Why::Stopped => Vec::from([shown(&failed.left).to_string()]),
+            Outcome::Failed(failed) => Vec::from([shown(&failed.why).to_string(), shown(&failed.left).to_string()]),
+            Outcome::NotBegun(error) => {
+                let error = shown(error);
+                Vec::from([tf!("It could not be begun: {error}. Nothing on the disk was changed.", error = error)])
+            }
+        }
+    }
+
+    fn labels_of(&self, outcome: &Outcome) -> Vec<&'static str> {
+        match outcome {
+            Outcome::Done(_) => Vec::from([tr("Restart now"), tr("Later")]),
+            _ => Vec::from([tr("Start again"), tr("Close")]),
+        }
+    }
+
+    // --- What the person does --------------------------------------------------------
+
+    fn choose_disk(&mut self, place: usize) {
+        self.disk = place;
+        self.keep_disk_in_view();
+    }
+
+    fn choose_way(&mut self, place: usize) {
+        if let Some(ways) = &mut self.ways
+            && ways.choices[place].refused.is_none()
+            && ways.chosen != Some(place)
+        {
+            ways.chosen = Some(place);
+            self.tell_choice();
+        }
+    }
+
+    /// Moves the plan by so many lines.
+    fn scroll(&mut self, by: i32) {
+        let (lines, rows) = self.plan_lines(self.bounds());
+        if let Some(ready) = &mut self.ready {
+            ready.top = ready.top.saturating_add_signed(by as isize).min(lines.len().saturating_sub(rows));
+        }
+    }
+
+    fn flip(&mut self, stop: Stop) {
+        match (stop, &mut self.ready) {
+            (Stop::Along, Some(ready)) => {
+                let way = ready.way;
+                self.along = !self.along;
+                test_line!("setup", "box ({}) {ALONG}", mark(self.along));
+                self.make_plan(way);
+            }
+            (Stop::Agree, Some(ready)) => {
+                ready.agreed = !ready.agreed;
+                test_line!("setup", "box ({}) {AGREE}", mark(ready.agreed));
+            }
+            _ => {}
+        }
+    }
+
+    fn another_place(&mut self) {
+        if let Some(ways) = &mut self.ways {
+            ways.room = (ways.room + 1) % ways.rooms.len().max(1);
+        }
+        self.tell_choice();
+    }
+
+    /// The person has pressed a button. Returns whether the program is over.
+    fn press(&mut self, button: usize) -> bool {
+        let is_last = button + 1 == self.buttons().len();
+        match (self.page, button) {
+            (Page::Looking, _) => return is_last,
+            (Page::Where | Page::How | Page::Ready, _) if is_last => return true,
+            (Page::Where, _) => self.show_ways(),
+            (Page::How, 0) => self.show_plan(),
+            (Page::How, _) => self.go_to_disks(),
+            (Page::Ready, 0) => self.begin(),
+            (Page::Ready, _) => self.go_to_ways(),
+            (Page::Working, _) => {
+                if self.running.as_ref().is_some_and(Running::may_stop) {
+                    self.ask_to_stop();
+                }
+            }
+            (Page::End, 0) => match &self.outcome {
+                Some(Outcome::Done(_)) => {
+                    if let Err(error) = system::restart() {
+                        test_line!("setup", "no restart: {}", error.message());
+                    }
+                }
+                _ => self.look(),
+            },
+            (Page::End, _) => return true,
+        }
+        // What had the keyboard may not be there any more.
+        let stops = self.stops(self.bounds());
+        if !stops.iter().any(|(stop, _)| *stop == self.focus)
+            && let Some((first, _)) = stops.first()
+        {
+            self.focus = *first;
+        }
+        false
+    }
+
+    /// A key was pressed. Returns whether the program is over.
+    fn key(&mut self, key: KeyEvent) -> bool {
+        let stops = self.stops(self.bounds());
+        let buttons = self.buttons();
+        match (key.key, self.focus) {
+            (Key::Escape, _) => {
+                let last = buttons.len().saturating_sub(1);
+                return buttons.get(last).is_some_and(|(_, can)| *can) && self.press(last);
+            }
+            (Key::Tab, focus) if !stops.is_empty() => {
+                let step = if key.modifiers.shift { stops.len() - 1 } else { 1 };
+                let at = stops.iter().position(|(stop, _)| *stop == focus);
+                self.focus = stops[at.map_or(0, |at| (at + step) % stops.len())].0;
+            }
+            (Key::Enter | Key::Character(' '), Stop::Button(index)) => {
+                return buttons.get(index).is_some_and(|(_, can)| *can) && self.press(index);
+            }
+            (Key::Enter | Key::Character(' '), Stop::Place) => self.another_place(),
+            (Key::Character(' '), Stop::Along | Stop::Agree) => self.flip(self.focus),
+            // On the page with the plan Enter does nothing until the keyboard is on the
+            // button: it may still be held down from the page before.
+            (Key::Enter, _) if self.page != Page::Ready => {
+                return buttons.first().is_some_and(|(_, can)| *can) && self.press(0);
+            }
+            (Key::Left | Key::Right, Stop::Button(index)) => {
+                let next = if key.key == Key::Left { index.checked_sub(1) } else { Some(index + 1) };
+                if let Some(next) = next.filter(|next| buttons.get(*next).is_some_and(|(_, can)| *can)) {
+                    self.focus = Stop::Button(next);
+                }
+            }
+            (moves, Stop::List) => self.move_in_list(moves),
+            (moves, Stop::Size) => self.move_size(moves),
+            (Key::Up, Stop::Words) => self.scroll(-1),
+            (Key::Down, Stop::Words) => self.scroll(1),
+            (Key::PageUp, Stop::Words) => self.scroll(-6),
+            (Key::PageDown, Stop::Words) => self.scroll(6),
+            (Key::Home, Stop::Words) => self.scroll(i32::MIN / 2),
+            (Key::End, Stop::Words) => self.scroll(i32::MAX / 2),
+            _ => {}
+        }
+        false
+    }
+
+    fn move_in_list(&mut self, key: Key) {
+        if self.page == Page::How {
+            if let (Some(ways), Key::Up | Key::Down) = (&mut self.ways, key) {
+                ways.step(key == Key::Down);
+                self.tell_choice();
+            }
+            return;
+        }
+        let count = self.computer.as_ref().map_or(0, |computer| computer.disks.len());
+        let last = count.saturating_sub(1);
+        let to = match key {
+            Key::Up => self.disk.saturating_sub(1),
+            Key::Down => (self.disk + 1).min(last),
+            Key::Home | Key::PageUp => 0,
+            Key::End | Key::PageDown => last,
+            _ => return,
+        };
+        self.choose_disk(to);
+    }
+
+    fn move_size(&mut self, key: Key) {
+        let Some(room) = self.ways.as_mut().and_then(Ways::room_mut) else {
+            return;
+        };
+        match key {
+            Key::Left | Key::Down => room.step(-1),
+            Key::Right | Key::Up => room.step(1),
+            Key::PageDown => room.step(-8),
+            Key::PageUp => room.step(8),
+            Key::Home => room.step(i32::MIN / 2),
+            Key::End => room.step(i32::MAX / 2),
+            _ => return,
+        }
+        self.tell_choice();
+    }
+
+    /// The button that chooses the size follows the mouse.
+    fn drag_size(&mut self, x: i32) {
+        let Some(track) = self.size_line(self.bounds()).map(|line| line.track) else {
+            return;
+        };
+        if let Some(room) = self.ways.as_mut().and_then(Ways::room_mut) {
+            room.go_to((x - track.x).max(0) as u32, track.w as u32);
+        }
+    }
+
+    /// The left button of the mouse went down.
+    fn mouse_down(&mut self, x: i32, y: i32) {
+        if self.page == Page::Ready && self.scrollbar.contains(x, y) {
+            self.focus = Stop::Words;
+            if let Some(top) = self.scrollbar.press(x, y)
+                && let Some(ready) = &mut self.ready
+            {
+                ready.top = top;
+            }
+            return;
+        }
+        let Some((stop, row)) = self.at(x, y) else {
+            return;
+        };
+        self.focus = stop;
+        self.pressed = Some(stop);
+        match (stop, self.page) {
+            (Stop::List, Page::Where) => self.choose_disk(row),
+            (Stop::List, _) => self.choose_way(row),
+            (Stop::Size, _) => self.drag_size(x),
+            (Stop::Along | Stop::Agree, _) => self.flip(stop),
+            _ => {}
+        }
+    }
+
+    /// It was let go. Returns whether the program is over.
+    fn mouse_up(&mut self, x: i32, y: i32) -> bool {
+        self.scrollbar.release();
+        let Some(pressed) = self.pressed.take() else {
+            return false;
+        };
+        let is_there = self.at(x, y).is_some_and(|(stop, _)| stop == pressed);
+        match pressed {
+            Stop::Size => self.tell_choice(),
+            Stop::Place if is_there => self.another_place(),
+            Stop::Button(index) if is_there => return self.press(index),
+            _ => {}
+        }
+        false
+    }
+
+    /// Something happened. Returns whether the program is over.
+    fn handle(&mut self, event: WindowEvent) -> bool {
+        match event {
+            WindowEvent::Close => {
+                // The system ends the program. What is half done on a disk is brought to
+                // a place where it can stay, if there is time for that.
+                if let Some(running) = self.running.take() {
+                    running.stop();
+                    let _ = running.end();
+                }
+                return true;
+            }
+            WindowEvent::CloseRequest => return self.close_request(),
+            WindowEvent::Posted(_) => self.follow(),
+            WindowEvent::Focus(in_front) => {
+                self.in_front = in_front;
+                if let Some(number) = self.told.take_if(|_| in_front) {
+                    let _ = notify::withdraw(number);
+                }
+                return false;
+            }
+            WindowEvent::Resized => self.keep_disk_in_view(),
+            WindowEvent::Key(key) if key.pressed => {
+                if self.key(key) {
+                    return true;
+                }
+            }
+            WindowEvent::MouseMove { x, y } => {
+                if self.pressed == Some(Stop::Size) {
+                    self.drag_size(x);
+                } else if self.scrollbar.dragging() {
+                    if let Some(top) = self.scrollbar.drag(x, y)
+                        && let Some(ready) = &mut self.ready
+                    {
+                        ready.top = top;
+                    }
+                } else {
+                    let over = self.at(x, y);
+                    if core::mem::replace(&mut self.hovered, over) == over {
+                        return false;
+                    }
+                }
+            }
+            WindowEvent::MouseLeave => self.hovered = None,
+            WindowEvent::MouseDown { x, y, button: MouseButton::Left, .. } => self.mouse_down(x, y),
+            WindowEvent::MouseUp { x, y, button: MouseButton::Left } => {
+                if self.mouse_up(x, y) {
+                    return true;
+                }
+            }
+            WindowEvent::Wheel { delta, .. } if self.page == Page::Ready => self.scroll(delta * 3),
+            WindowEvent::Wheel { delta, .. } if self.page == Page::Where => {
+                let count = self.computer.as_ref().map_or(0, |computer| computer.disks.len());
+                let most = count.saturating_sub(self.rows_in_view(self.bounds()));
+                self.top = self.top.saturating_add_signed(delta as isize).min(most);
+            }
+            _ => return false,
+        }
+        self.draw();
+        false
+    }
+
+    /// The window is to be closed. While the disk is written to it stays, and says why.
+    fn close_request(&mut self) -> bool {
+        if self.page != Page::Working {
+            return true;
+        }
+        if self.running.as_ref().is_some_and(Running::may_stop) {
+            self.window.close_prompting();
+            self.ask_to_stop();
+        }
+        self.window.close_declined();
+        self.was_warned = true;
+        test_line!("setup", "says: {}", tr("Do not turn the computer off."));
+        self.draw();
+        false
+    }
+
+    /// The other thread has something to tell.
+    fn follow(&mut self) {
+        if self.page == Page::Looking
+            && let Some(looking) = self.looking.take()
+        {
+            self.show_disks(looking.join());
+        }
+        if self.running.as_ref().is_some_and(Running::is_over)
+            && let Some(running) = self.running.take()
+        {
+            let outcome = match running.end() {
+                Ok(done) => Outcome::Done(done),
+                Err(failed) => Outcome::Failed(failed),
+            };
+            self.show_end(outcome);
+        }
+    }
+
+    fn run(&mut self) {
+        self.look();
+        self.draw();
+        loop {
+            let event = match self.page {
+                Page::Where => self.window.next_event_timeout(LOOK_AGAIN_MS),
+                // The last word of the thread comes a moment before its end.
+                Page::Working => self.window.next_event_timeout(200),
+                _ => Some(self.window.next_event()),
+            };
+            match event {
+                Some(event) => {
+                    if self.handle(event) {
+                        return;
+                    }
+                }
+                None if self.page == Page::Working => {
+                    self.follow();
+                    self.draw();
+                }
+                // A disk was put in or taken out.
+                None if self.computer.as_ref().is_some_and(|computer| computer.listed != computer::disks()) => {
+                    self.look();
+                    self.draw();
+                }
+                None => {}
+            }
+        }
+    }
+}
+
+fn main() -> i32 {
+    let Some(window) = Window::open() else {
+        println!("{}", tr("This program shows itself in a window, and the system has given it none."));
+        return 1;
+    };
+    let is_live = boot::info().is_ok_and(|info| info.live);
+    let mut app = App {
+        window,
+        is_live,
+        page: Page::Looking,
+        looking: None,
+        computer: None,
+        disk: 0,
+        top: 0,
+        ways: None,
+        along: !is_live,
+        ready: None,
+        running: None,
+        is_repair: false,
+        outcome: None,
+        was_warned: false,
+        focus: Stop::List,
+        hovered: None,
+        pressed: None,
+        scrollbar: Scrollbar::new(true),
+        in_front: true,
+        told: None,
+    };
+    app.run();
+    test_line!("setup", "closed");
+    0
+}

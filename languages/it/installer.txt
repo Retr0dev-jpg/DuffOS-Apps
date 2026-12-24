@@ -12,7 +12,6 @@
 "Replace {name} {now} with the older version {version}?" = "Tornare da {name} {now} alla versione {version}?"
 "Install {name} {version} again?" = "Installare di nuovo {name} {version}?"
 # The buttons that say yes to it.
-"Install" = "Installa"
 "Install again" = "Installa di nuovo"
 
 # --- What is known of the package -------------------------------------------------

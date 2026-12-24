@@ -22,7 +22,6 @@
 "It will be {size} after a restart." = "Dopo un riavvio sarà {size}."
 "{size} is set, but it is not offered here." = "È impostata {size}, ma qui non è disponibile."
 "Another size is used from the next start." = "Un'altra dimensione vale dal prossimo avvio."
-"Restart now" = "Riavvia ora"
 
 # --- Desktop ----------------------------------------------------------------------
 

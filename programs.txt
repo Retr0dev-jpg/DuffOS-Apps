@@ -19,6 +19,7 @@ explorer /System/Apps/explorer.app
 settings /System/Apps/settings.app
 taskmgr /System/Apps/taskmgr.app
 regedit /System/Apps/regedit.app
+setup   /System/Apps/setup.app
 installer /System/Apps/installer.app
 desktop /System/Apps/desktop.app
 message /System/Apps/message.app

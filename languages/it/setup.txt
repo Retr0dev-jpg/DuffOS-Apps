@@ -1,0 +1,83 @@
+# Italian: Install DuffOS. What it says about disks, and the plan, are in the file
+# of the same name of the system.
+
+"This program shows itself in a window, and the system has given it none." = "Questo programma si mostra in una finestra, e il sistema non gliene ha data nessuna."
+
+# --- The buttons ------------------------------------------------------------------
+
+"Next" = "Avanti"
+"Back" = "Indietro"
+"Erase and install" = "Cancella e installa"
+"Repair" = "Ripara"
+"Start again" = "Ricomincia"
+"Later" = "Più tardi"
+
+# --- Which disk -------------------------------------------------------------------
+
+"Looking at the disks of this computer..." = "Lettura dei dischi di questo computer..."
+"Where should DuffOS go?" = "Dove installare DuffOS?"
+"Nothing is written before you have read the plan and agreed to it." = "Niente viene scritto prima che tu abbia letto e accettato il piano."
+"There is no disk in this computer that DuffOS can be installed on." = "In questo computer non c'è un disco su cui installare DuffOS."
+"A disk without a name" = "Un disco senza nome"
+# Why it cannot be chosen: one line of 60 characters at 640x480.
+"The computer was started from this disk." = "Il computer è stato avviato da questo disco."
+"Windows uses it together with other disks." = "Windows lo usa insieme ad altri dischi."
+"The disk cannot be read: {error}." = "Il disco non si può leggere: {error}."
+
+# --- What to do with it -----------------------------------------------------------
+
+"What should be done with this disk?" = "Che cosa fare con questo disco?"
+"Use the whole disk" = "Usa tutto il disco"
+"Everything on it is erased: {losses}." = "Viene cancellato tutto quello che contiene: {losses}."
+"There is nothing on it." = "Non contiene niente."
+"Install beside what is there" = "Installa accanto a quello che c'è"
+"DuffOS goes into the free room. Every partition stays as it is." = "DuffOS va nello spazio libero. Tutte le partizioni restano come sono."
+"Repair the DuffOS that is there" = "Ripara il DuffOS che c'è"
+"Repair the DuffOS {version} on partition {number}" = "Ripara il DuffOS {version} sulla partizione {number}"
+"There is no DuffOS on this disk." = "Su questo disco non c'è DuffOS."
+"This system cannot be copied. {why}." = "Questo sistema non si può copiare. {why}."
+# Behind the size: another of several pieces of free room.
+"Another place" = "Altra posizione"
+# Below the picture of the disk.
+"{name} {size} (new)" = "{name} {size} (nuovo)"
+"and {count} more" = "e altri {count}"
+
+# --- The plan ---------------------------------------------------------------------
+
+"Ready to install" = "Pronto a installare"
+"Ready to repair" = "Pronto a riparare"
+# The words beside a box to tick: 70 characters at most.
+"Take my files and settings along" = "Copia anche i miei file e le mie impostazioni"
+"I understand that everything on this disk is erased" = "Ho capito che tutto quello che c'è su questo disco viene cancellato"
+"This disk cannot be written to now: {error}. Close what is using it, go back, and try again." = "Adesso su questo disco non si può scrivere: {error}. Chiudi quello che lo usa, torna indietro e riprova."
+"Erase this disk?" = "Cancellare questo disco?"
+"{disk}: {losses}. All of it is lost. This cannot be undone." = "{disk}: {losses}. Andrà perso tutto. Non si può tornare indietro."
+"{disk}. This cannot be undone." = "{disk}. Non si può tornare indietro."
+"Erase" = "Cancella"
+
+# --- While it is done -------------------------------------------------------------
+
+"Installing DuffOS" = "Installazione di DuffOS"
+"Repairing DuffOS" = "Riparazione di DuffOS"
+"Do not turn the computer off." = "Non spegnere il computer."
+"You can go on working in other windows meanwhile." = "Intanto puoi continuare a lavorare in altre finestre."
+"Stopping..." = "Interruzione in corso..."
+"Stop the installation?" = "Interrompere l'installazione?"
+"What was on the disk is gone already. The computer cannot start from it until DuffOS is installed." = "Quello che c'era sul disco non c'è già più. Il computer non può avviarsi da questo disco finché DuffOS non è installato."
+"Nothing that was on the disk is lost, and the new partition is not made." = "Niente di quello che era sul disco va perso, e la nuova partizione non viene creata."
+"Stop installing" = "Interrompi"
+"Continue" = "Continua"
+
+# --- What came of it --------------------------------------------------------------
+
+"DuffOS is installed" = "DuffOS è installato"
+"DuffOS is repaired" = "DuffOS è riparato"
+"The installation was stopped" = "L'installazione è stata interrotta"
+"DuffOS was not installed" = "DuffOS non è stato installato"
+"DuffOS was not repaired" = "DuffOS non è stato riparato"
+"Its files were in order. The files that start it are written again." = "I suoi file erano in ordine. I file che lo avviano sono stati riscritti."
+"1 file was replaced, and the files that start it are written again." = "È stato sostituito 1 file, e quelli che lo avviano sono stati riscritti."
+"{count} files were replaced, and the files that start it are written again." = "Sono stati sostituiti {count} file, e quelli che lo avviano sono stati riscritti."
+"Take out the medium you started the computer from, and restart." = "Togli il supporto da cui hai avviato il computer, e riavvia."
+"From now on the computer starts DuffOS from this disk." = "D'ora in poi il computer avvia DuffOS da questo disco."
+"It could not be begun: {error}. Nothing on the disk was changed." = "Non è stato possibile cominciare: {error}. Sul disco non è cambiato niente."
