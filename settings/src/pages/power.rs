@@ -372,7 +372,7 @@ impl Page for Power {
         Some(REFRESH_MS)
     }
 
-    fn tick(&mut self) -> bool {
+    fn tick(&mut self, _: &mut Place<'_>) -> bool {
         self.look()
     }
 

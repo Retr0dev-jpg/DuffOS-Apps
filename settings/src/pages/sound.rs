@@ -280,7 +280,7 @@ impl page::Page for SoundPage {
         Some(if self.is_ahead { HELD_MS } else { LOOK_MS })
     }
 
-    fn tick(&mut self) -> bool {
+    fn tick(&mut self, _: &mut Place<'_>) -> bool {
         self.look() || self.is_ahead
     }
 
