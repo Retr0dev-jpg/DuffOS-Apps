@@ -288,8 +288,8 @@ impl Viewer {
     /// Shows another document.
     fn open(&mut self, file: String) {
         let info = memory::info();
-        if self.wrong.is_some() && info.used > info.limit / 2 {
-            // What the thread of the document before had when it ended is lost to this
+        if (self.wrong.is_some() || self.ends > 0) && info.used > info.limit / 2 {
+            // What the threads of the document before had when they ended is lost to this
             // program. Another one begins with all there is.
             if let Ok(Some(_)) = process::spawn_detached(env::path(), &[&file]) {
                 test_line!("pdf", "{file} goes to a program of its own");
@@ -767,7 +767,12 @@ impl Viewer {
             FIND_CLOSE => self.hide_find(),
             COPY => {
                 if let Some(document) = &self.document {
-                    let text = document.marked_text();
+                    if document.is_reading_marked() {
+                        // A part of it would look like all of it.
+                        self.message = Some(String::from(tr("The marked pages are still being read. Try it once more.")));
+                        return;
+                    }
+                    let text = document.marked_text(clipboard::MAX_TEXT_BYTES);
                     self.put_away(&text);
                 }
             }

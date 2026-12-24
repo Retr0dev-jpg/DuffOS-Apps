@@ -5,15 +5,25 @@ use alloc::vec::Vec;
 use core::mem;
 use core::ops::Range;
 
+use duffos_sdk::clipboard::MAX_TEXT_BYTES;
 use duffos_sdk::drag::{self, Carried};
 use duffos_sdk::files as fs;
 use duffos_sdk::gui::window::{Cursor, MouseButton};
+use duffos_sdk::lang::{t, tr};
 use duffos_sdk::test_line;
 
+use super::document::Letter;
 use super::{COPY, Focus, Held, STEP, Spotted, Viewer};
 
 /// What is marked goes over so many pages at most.
 const MOST_MARKED: usize = 64;
+/// What is said to whoever wants more.
+const TOO_MANY: &str = t!("No more than 64 pages can be marked at once.");
+
+/// Whether both can be marked together with all that is between them.
+fn goes_with(from: Letter, to: Letter) -> bool {
+    to.0.abs_diff(from.0) < MOST_MARKED
+}
 
 impl Viewer {
     pub fn mouse_down(&mut self, x: i32, y: i32, button: MouseButton, clicks: u8, extends: bool) {
@@ -94,14 +104,19 @@ impl Viewer {
         document.marked = match (clicks, document.marked) {
             (2, _) => on_page(text.word(letter.1)),
             (3.., _) => on_page(text.line(letter.1)),
-            (_, Some((from, _))) if extends => Some((from, letter)),
+            (_, Some((from, to))) if extends => Some((from, if goes_with(from, letter) { letter } else { to })),
             _ => Some((letter, letter)),
         };
+        if document.marked.is_some_and(|(from, _)| !goes_with(from, letter)) {
+            self.message = Some(String::from(tr(TOO_MANY)));
+        }
         if clicks > 1 {
             // Moving the pointer a little does not take the word away again.
             self.held = Held::Nothing;
             self.tell_marked();
         }
+        // The text of the pages in between is needed as well.
+        self.order();
     }
 
     pub fn scroll_to(&mut self, left: Option<usize>, top: Option<usize>) {
@@ -152,26 +167,30 @@ impl Viewer {
         self.look_at_link();
     }
 
-    /// Marks the text up to where the pointer is.
     /// Something was marked: one line for the tests.
     fn tell_marked(&self) {
         if let Some(document) = &self.document
             && self.can(COPY)
         {
-            test_line!("pdf", "marked \"{}\"", document.marked_text().replace('\n', "|"));
+            test_line!("pdf", "marked \"{}\"", document.marked_text(MAX_TEXT_BYTES).replace('\n', "|"));
         }
     }
 
+    /// Marks the text up to where the pointer is.
     pub fn mark_to_pointer(&mut self) {
         let room = self.areas.room;
         let Some(document) = &mut self.document else { return };
         let Some((from, before)) = document.marked else { return };
         let Some(to) = document.letter_at(self.pointer, room) else { return };
-        if to != before && to.0.abs_diff(from.0) < MOST_MARKED {
+        if !goes_with(from, to) {
+            self.stale |= self.message.is_none();
+            self.message = Some(String::from(tr(TOO_MANY)));
+        } else if to != before {
             document.marked = Some((from, to));
             // The link was only where it was begun.
             self.pressed = None;
             self.stale = true;
+            self.order();
         }
     }
 

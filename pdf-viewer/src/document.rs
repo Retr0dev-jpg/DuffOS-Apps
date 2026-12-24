@@ -138,6 +138,10 @@ impl Document {
     /// Goes to another zoom. What is at a point of the window stays there.
     pub fn set_zoom(&mut self, zoom: f64, at: (i32, i32), room: Rect) {
         let held = self.at(at, room);
+        if zoom != self.zoom {
+            // In another size there may be enough for it.
+            self.faults.retain(|_, fault| *fault != Fault::NoMemory);
+        }
         let before = mem::replace(&mut self.zoom, zoom);
         self.layout = self.strip.layout(zoom);
         if let Some((page, x, y)) = held {
@@ -219,8 +223,8 @@ impl Document {
         let near = visible.start.saturating_sub(TEXTS)..visible.end + TEXTS;
         self.texts.retain(|page, _| near.contains(page) || marked.contains(page));
         let is_missing = |page: &usize| !self.texts.contains_key(page) && !self.silent.contains(page);
-        let mut texts: Vec<usize> = visible.filter(is_missing).collect();
-        texts.extend(marked.filter(is_missing).filter(|page| !near.contains(page)));
+        let mut texts: Vec<usize> = visible.clone().filter(is_missing).collect();
+        texts.extend(marked.filter(is_missing).filter(|page| !visible.contains(page)));
         Wishes { pages, texts, outline: self.outline.is_none(), search: None, ahead }
     }
 
@@ -248,13 +252,32 @@ impl Document {
         start..end
     }
 
-    pub fn marked_text(&self) -> String {
-        let pieces: Vec<String> = self
-            .marked_pages()
-            .filter_map(|page| Some(self.texts.get(&page)?.0.copy(self.marked_on(page))))
-            .filter(|piece| !piece.is_empty())
-            .collect();
-        pieces.join("\n")
+    /// Whether the text of a marked page is still to be read. What is marked is not all there
+    /// until then.
+    pub fn is_reading_marked(&self) -> bool {
+        self.marked_pages().any(|page| !self.texts.contains_key(&page) && !self.silent.contains(&page))
+    }
+
+    /// What is marked, but no more than a little over `most` bytes of it: a page can have more
+    /// letters than there is memory for.
+    pub fn marked_text(&self, most: usize) -> String {
+        let mut marked = String::new();
+        for page in self.marked_pages() {
+            let Some((text, _)) = self.texts.get(&page) else { continue };
+            let Range { start, end } = self.marked_on(page);
+            if start == end {
+                continue;
+            }
+            if !marked.is_empty() {
+                marked.push('\n');
+            }
+            // A character has a byte at least.
+            marked.push_str(&text.copy(start..end.min(start + most + 1)));
+            if marked.len() > most {
+                break;
+            }
+        }
+        marked
     }
 
     /// The character nearest to a point of the window.

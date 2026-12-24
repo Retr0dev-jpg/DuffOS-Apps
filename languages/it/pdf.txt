@@ -68,4 +68,6 @@
 "Copy address" = "Copia indirizzo"
 "Copied {count} characters." = "Copiati {count} caratteri."
 "That is too much for the clipboard." = "È troppo per gli appunti."
+"The marked pages are still being read. Try it once more." = "Le pagine selezionate vengono ancora lette. Riprova."
+"No more than 64 pages can be marked at once." = "Non si possono selezionare più di 64 pagine insieme."
 "Nothing was printed." = "Non è stato stampato nulla."

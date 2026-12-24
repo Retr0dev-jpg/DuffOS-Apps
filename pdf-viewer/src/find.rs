@@ -9,8 +9,11 @@ use duffos_sdk::gui::widgets::TextField;
 use duffos_sdk::lang::tr;
 use pdf::{GAP, Spot, Target};
 
-use super::document::{Document, Letter};
+use super::document::Letter;
 use super::{FIND_HINT, Focus, Viewer};
+
+/// What is marked is looked for if it is not longer than this, in bytes.
+const MOST_MARKED: usize = 60;
 
 /// The words that are looked for, and where they are.
 pub struct Find {
@@ -50,7 +53,7 @@ impl Find {
 
 impl Viewer {
     pub fn show_find(&mut self) {
-        let marked = self.document.as_ref().map(Document::marked_text).unwrap_or_default();
+        let marked = self.document.as_ref().map(|document| document.marked_text(MOST_MARKED)).unwrap_or_default();
         let find = self.find.get_or_insert_with(|| Find {
             field: TextField::new(tr(FIND_HINT)).with_icon(Icon::Search),
             number: 0,
@@ -63,7 +66,7 @@ impl Viewer {
             typed: None,
         });
         // One word, or a few, are what is looked for.
-        if !marked.is_empty() && marked.chars().count() <= 40 && !marked.contains('\n') {
+        if !marked.is_empty() && marked.len() <= MOST_MARKED && !marked.contains('\n') {
             find.field.set_text(&marked);
             find.typed = Some(0);
         }

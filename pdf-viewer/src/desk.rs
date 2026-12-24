@@ -39,6 +39,8 @@ const PLACES: usize = 16;
 const PIECE: usize = 256 * 1024;
 /// Whoever draws a page gives up after so long: some have no end.
 const LONGEST_MS: u64 = 60_000;
+/// And after so long everything else comes first that is wanted meanwhile.
+const LONG_MS: u64 = 10_000;
 /// Where there is too little memory for a page it is drawn smaller, down to this part of
 /// what was wanted.
 const COARSEST: f64 = 0.2;
@@ -183,6 +185,9 @@ pub enum Told {
 struct State {
     wishes: Wishes,
     doing: Option<Job>,
+    /// Pages that have taken long, the last ones of them. What is beside such a page does not
+    /// wait for it.
+    slow: Vec<usize>,
     told: Vec<Told>,
     /// The window knows that something is there.
     has_rung: bool,
@@ -217,6 +222,7 @@ impl Desk {
         let state = State {
             wishes: Wishes::default(),
             doing: Some(Job::Open),
+            slow: Vec::with_capacity(PLACES),
             told: Vec::with_capacity(PLACES),
             has_rung: false,
             is_over: false,
@@ -265,7 +271,7 @@ impl Desk {
         // This one is let go of behind the lock.
         let before = mem::replace(&mut state.wishes, wishes);
         if let Some(doing) = &state.doing
-            && !state.wishes.goes_on(doing)
+            && !state.wishes.goes_on(doing, &state.slow)
         {
             self.stop.store(true, Ordering::Relaxed);
         }
@@ -322,12 +328,30 @@ impl Desk {
             if state.is_over {
                 return None;
             }
-            if let Some(job) = state.wishes.first() {
+            if let Some(job) = state.wishes.first(&state.slow) {
                 self.stop.store(false, Ordering::Relaxed);
                 state.doing = Some(job.clone());
                 return Some(job);
             }
             state = self.bell.wait(state);
+        }
+    }
+
+    /// Whether a page that is being drawn has to wait now that it has taken so long: then
+    /// something else is wanted that has not.
+    fn has_to_wait(&self, page: usize, taken: u64) -> bool {
+        let state = self.state.lock();
+        (taken > LONG_MS || state.slow.contains(&page)) && state.wishes.has_more_than(page, &state.slow)
+    }
+
+    /// Puts a page that has taken long behind all the others, from now on.
+    fn put_behind(&self, page: usize) {
+        let mut state = self.state.lock();
+        if !state.slow.contains(&page) {
+            if state.slow.len() == PLACES {
+                state.slow.remove(0);
+            }
+            state.slow.push(page);
         }
     }
 
@@ -363,32 +387,48 @@ impl Desk {
 }
 
 impl Wishes {
-    /// What is to be done first. Asks for no memory.
-    fn first(&self) -> Option<Job> {
-        if let Some(page) = self.pages.first() {
+    /// What is to be done first. What has to do with a page that is slow comes behind all
+    /// else that is in view. Asks for no memory.
+    fn first(&self, slow: &[usize]) -> Option<Job> {
+        if let Some(page) = self.pages.iter().find(|page| !slow.contains(&page.0)) {
             Some(Job::Page(*page))
-        } else if let Some(page) = self.texts.first() {
+        } else if let Some(page) = self.texts.iter().find(|page| !slow.contains(page)) {
             Some(Job::Text(*page))
         } else if self.outline {
             Some(Job::Outline)
         } else if let Some(search) = &self.search {
             Some(Job::Search(search.clone()))
+        } else if let Some(page) = self.pages.first() {
+            Some(Job::Page(*page))
+        } else if let Some(page) = self.texts.first() {
+            Some(Job::Text(*page))
         } else {
             self.ahead.first().map(|page| Job::Page(*page))
         }
     }
 
+    /// Whether something is wanted that has nothing to do with this page, or with one that
+    /// is slow.
+    fn has_more_than(&self, page: usize, slow: &[usize]) -> bool {
+        let is_other = |other: usize| other != page && !slow.contains(&other);
+        self.pages.iter().any(|other| is_other(other.0))
+            || self.texts.iter().any(|other| is_other(*other))
+            || self.outline
+            || self.search.is_some()
+    }
+
     /// Whether something that is being done is still wanted, and nothing is more urgent.
-    fn goes_on(&self, doing: &Job) -> bool {
+    fn goes_on(&self, doing: &Job, slow: &[usize]) -> bool {
+        let is_urgent = |page: &Wanted| !slow.contains(&page.0);
+        let has_urgent = self.pages.iter().any(is_urgent);
         match doing {
             Job::Open => true,
-            Job::Page(page) => self.pages.contains(page) || self.pages.is_empty() && self.ahead.contains(page),
+            Job::Page(page) if self.pages.contains(page) => is_urgent(page) || !self.has_more_than(page.0, slow),
+            Job::Page(page) => self.pages.is_empty() && self.ahead.contains(page),
             // This takes a moment, and is needed for a page that is there.
-            Job::Text(page) => self.texts.contains(page),
-            Job::Outline => self.pages.is_empty() && self.outline,
-            Job::Search(old) => {
-                self.pages.is_empty() && self.search.as_ref().is_some_and(|search| search.number == old.number)
-            }
+            Job::Text(page) => self.texts.contains(page) && !(has_urgent && slow.contains(page)),
+            Job::Outline => !has_urgent && self.outline,
+            Job::Search(old) => !has_urgent && self.search.as_ref().is_some_and(|search| search.number == old.number),
         }
     }
 
@@ -499,12 +539,22 @@ fn work(desk: &Desk, source: &Source) {
             Job::Open => {}
             Job::Page(wanted) => {
                 let begun = time::uptime_ms();
-                let is_late = || time::uptime_ms() - begun > LONGEST_MS;
+                let taken = || time::uptime_ms() - begun;
+                let is_late = || {
+                    let taken = taken();
+                    taken > LONGEST_MS || desk.has_to_wait(wanted.0, taken)
+                };
                 let sheet = match draw_what_fits(&pdf, &cache, wanted, &|| desk.stops() || is_late()) {
                     Ok(sheet) => Ok(sheet),
                     // Somebody has scrolled on.
                     Err(PageError::Stopped) if desk.stops() => continue,
-                    Err(PageError::Stopped) => Err(Fault::TooSlow),
+                    Err(PageError::Stopped) => {
+                        desk.put_behind(wanted.0);
+                        if taken() <= LONGEST_MS {
+                            continue;
+                        }
+                        Err(Fault::TooSlow)
+                    }
                     Err(PageError::NoMemory | PageError::TooLarge) => Err(Fault::NoMemory),
                 };
                 desk.tell(Told::Page { wanted, sheet });
@@ -533,7 +583,7 @@ fn work(desk: &Desk, source: &Source) {
                     continue;
                 }
                 let Ok(text) = pdf::text(&pdf.pages()[page], &cache, &|| desk.stops()) else { continue };
-                let hits: Vec<Hit> = text.find(&search.needle).into_iter().map(|range| (range.clone(), text.spots(range))).collect();
+                let hits: Vec<Hit> = text.find(&search.needle, MOST_HITS - found).into_iter().map(|range| (range.clone(), text.spots(range))).collect();
                 if !hits.is_empty() {
                     found += hits.len();
                     desk.tell(Told::Found { number, page, hits });
