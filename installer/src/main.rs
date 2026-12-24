@@ -30,6 +30,10 @@
 //! it the user gives the holder of the key a name, which every later package of
 //! theirs is shown with.
 //!
+//! A package can say that its program needs others, or a DuffOS of some version. As
+//! long as one of them is missing it is refused, and the window names what is. If an
+//! older version is to take the place of one that others need, the window says whose.
+//!
 //! What the window says is put together whenever it is drawn, for the user may
 //! choose another language meanwhile. What the package says of its program is in
 //! the language of the user if the package brings it.
@@ -510,8 +514,17 @@ impl View {
     /// say yes and "Cancel" to say no, and with the boxes there are. `signed` is
     /// what there is to say about who has signed the package. Returns whether the
     /// answer was yes.
-    fn ask(&mut self, action: &'static str, signed: Option<&'static str>) -> bool {
-        let sentence = move || signed.map(|signed| format!(" {}", tr(signed))).unwrap_or_default();
+    /// `others` are the names of the programs for which this version is too old.
+    fn ask(&mut self, action: &'static str, signed: Option<&'static str>, others: Vec<String>) -> bool {
+        let sentence = move || {
+            let signed = signed.map(|signed| format!(" {}", tr(signed))).unwrap_or_default();
+            if others.is_empty() {
+                return signed;
+            }
+            let others: Vec<&str> = others.iter().map(|name| tr_name(name)).collect();
+            format!("{signed} {}", tf!("A later version is needed by {programs}.", programs = others.join(", ")))
+        };
+        let words = sentence();
         self.message = Some(Box::new(move || format!("{}{}", tr(WHOLE), sentence())));
         self.warning = false;
         self.status = None;
@@ -522,7 +535,7 @@ impl View {
             "installer",
             "asks: {}{} [{} | {}]{boxes}",
             (self.heading)(),
-            sentence(),
+            words,
             tr(action),
             tr("Cancel")
         );
@@ -875,7 +888,7 @@ fn main() -> i32 {
         view.ticks.push((ON_DESKTOP, true));
     }
     let trusted = loop {
-        if !view.ask(action(plan), signed(plan)) {
+        if !view.ask(action(plan), signed(plan), plan.leaves_without.clone()) {
             test_line!("installer", "left {file} alone");
             return 0;
         }

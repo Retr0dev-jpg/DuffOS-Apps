@@ -30,6 +30,7 @@
 "It is not signed: nothing says who made it." = "Non è firmato: nulla dice chi l'ha fatto."
 "This computer does not know who signed it." = "Questo computer non sa chi l'ha firmato."
 "It was signed by the same unknown maker as the installed version." = "È firmato dallo stesso sconosciuto della versione installata."
+"A later version is needed by {programs}." = "Una versione successiva serve a {programs}."
 "Put a shortcut on the desktop" = "Metti un collegamento sul desktop"
 
 # --- Trusting a maker -------------------------------------------------------------
