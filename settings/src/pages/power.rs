@@ -48,7 +48,7 @@ const WORD_ROOM: i32 = 18;
 
 const BESIDE_THE_SIGN: [Switch; 1] = [Switch {
     name: "BatteryPercentage",
-    label: t!("Battery level in per cent beside the sign"),
+    label: t!("Battery level in per cent by the sign"),
     hint: t!("The sign is at the left of the clock."),
     is_on: |settings| settings.battery_percentage,
     set: |settings, on| settings.battery_percentage = on,

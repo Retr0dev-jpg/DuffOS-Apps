@@ -222,7 +222,7 @@
 
 "Power" = "Energia"
 "The power, and what switches it off." = "La corrente e che cosa spegne il computer."
-"Battery level in per cent beside the sign" = "Carica in percentuale accanto al simbolo"
+"Battery level in per cent by the sign" = "Carica in percentuale accanto al simbolo"
 "The sign is at the left of the clock." = "Il simbolo è a sinistra dell'orologio."
 "When the power button is pressed" = "Quando si preme il pulsante di accensione"
 "When the lid is closed" = "Quando si chiude il coperchio"
