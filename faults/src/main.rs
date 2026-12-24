@@ -18,6 +18,8 @@
 //!                            takes a while to install
 //! faults.app fill <file> <n> writes a file that leaves n KiB of the volume
 //!                            free
+//! faults.app reach <file>    tries every way to a file that is not its to
+//!                            use, or to a folder
 //! ```
 
 #![no_std]
@@ -31,6 +33,7 @@ mod hold;
 mod level;
 mod notices;
 mod places;
+mod reach;
 mod registers;
 mod sound;
 mod threads;
@@ -828,6 +831,7 @@ fn main() -> i32 {
         ["read-kernel", address] => address.parse().map_or(2, read_kernel_at),
         // For so many seconds.
         ["registers", seconds] => general::keep_for(seconds),
+        ["reach", path] => reach::everything(path),
         // The copy that `vector` starts.
         ["vector", "other"] => registers::keep_others(),
         // One of those that `places` starts.
@@ -850,6 +854,7 @@ fn main() -> i32 {
             println!("  {:<13} writes damaged copies of its own file into a folder", "damaged <dir>");
             println!("  {:<13} writes packages that are wrong into a folder", "packages <dir>");
             println!("  {:<13} writes a file that leaves n KiB of the volume free", "fill <file> <n>");
+            println!("  {:<13} tries every way to a file that is not its to use", "reach <file>");
             if arguments.is_empty() { 0 } else { 2 }
         }
     }
