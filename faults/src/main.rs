@@ -3,9 +3,10 @@
 //! Each of its modes is one thing: reading memory of the kernel, dividing
 //! by zero, never ending. The system is expected to end the program, to
 //! say in the log what it did, and to go on as if nothing had happened; or,
-//! where a system call is asked something impossible, to refuse. One mode does
-//! what a program may do, `vector`, and the system is expected to keep others
-//! out of its registers.
+//! where a system call is asked something impossible, to refuse. Two modes do
+//! what a program may do: `vector`, where the system is expected to keep others
+//! out of its registers, and `places`, where it is expected to load the program
+//! somewhere else each time.
 //!
 //! ```text
 //! faults.app                 lists the modes
@@ -27,6 +28,7 @@ extern crate alloc;
 mod edges;
 mod level;
 mod notices;
+mod places;
 mod registers;
 mod threads;
 mod windows;
@@ -60,7 +62,7 @@ const KERNEL_LOW: usize = 0x10_0000;
 /// and returns the code to end with if it was a call that is refused.
 type Mode = fn() -> i32;
 
-const MODES: [(&str, &str, Mode); 37] = [
+const MODES: [(&str, &str, Mode); 38] = [
     ("read-kernel", "reads memory of the kernel", read_kernel),
     ("write-kernel", "writes to memory of the kernel", write_kernel),
     ("jump-kernel", "jumps to an address of the kernel", jump_kernel),
@@ -79,6 +81,7 @@ const MODES: [(&str, &str, Mode); 37] = [
     ("loop", "never ends and never calls the system", endless),
     ("loop-low", "the same, after saying that nobody waits for it", level::endless_in_the_background),
     ("level", "asks to go before other programs", level::choose),
+    ("places", "looks whether it is somewhere else each time it is started", places::compare),
     ("memory", "asks for more memory than a program may have", memory),
     ("given-back", "reads memory that it has given back", given_back),
     ("reads-on", "reads memory while another of its threads gives it back", threads::reads_what_goes_back),
@@ -565,6 +568,7 @@ fn damaged(folder: &str) -> i32 {
     const PLACE: usize = 8;
     const ADDRESS: usize = 16;
     const LOADED: u32 = 1;
+    const LEFT_TO_DO: u32 = 2;
     const NOTE: u32 = 4;
     const MAY_RUN: u32 = 1;
     const MAY_WRITE: u32 = 2;
@@ -587,11 +591,12 @@ fn damaged(folder: &str) -> i32 {
     let find = |wanted: fn(u32, u32) -> bool| {
         (0..entries).map(entry).find(|&at| wanted(u32_at(&file, at + KIND), u32_at(&file, at + RIGHTS)))
     };
-    let (Some(code), Some(note)) = (
+    let (Some(code), Some(note), Some(left_to_do)) = (
         find(|kind, rights| kind == LOADED && rights & MAY_RUN != 0),
         find(|kind, _| kind == NOTE),
+        find(|kind, _| kind == LEFT_TO_DO),
     ) else {
-        println!("faults: I do not find my own code and my own note in {}", env::path());
+        println!("faults: I do not find my own code, my own note and what my linker has left to do in {}", env::path());
         return 1;
     };
 
@@ -616,12 +621,33 @@ fn damaged(folder: &str) -> i32 {
     };
     words[at + version.len()..].iter_mut().take_while(|digit| digit.is_ascii_digit()).for_each(|digit| *digit = b'9');
 
-    let copies: [(&str, &str, &[u8]); 5] = [
+    // What the linker has left to do is a list of tags, each with a number behind it. One of
+    // them says where the list is of the addresses that have to be put right, which begins with
+    // the place of the first one; another one says nothing, and could name a library.
+    const TAG_LIST: u64 = 36;
+    const TAG_NOTHING: u64 = 21;
+    const TAG_LIBRARY: u64 = 1;
+    let tags = u64_at(&file, left_to_do + PLACE) as usize;
+    let tag = |wanted: u64| (tags..file.len()).step_by(16).take_while(|&at| u64_at(&file, at) != 0).find(|&at| u64_at(&file, at) == wanted);
+    let (Some(list), Some(nothing)) = (tag(TAG_LIST), tag(TAG_NOTHING)) else {
+        println!("faults: I do not find where my addresses are in {}", env::path());
+        return 1;
+    };
+    // The list is in the first part of the program, which begins with the file itself.
+    let list = u64_at(&file, list + 8) as usize;
+    let mut address = file.clone();
+    address[list..list + 8].copy_from_slice(&u64_at(&file, code + ADDRESS).to_le_bytes());
+    let mut library = file.clone();
+    library[nothing..nothing + 8].copy_from_slice(&TAG_LIBRARY.to_le_bytes());
+
+    let copies: [(&str, &str, &[u8]); 7] = [
         ("cut.app", "the first half of the file", &cut),
         ("outside.app", "its code is to be loaded into the kernel's memory", &outside),
         ("both.app", "its code may be written to as well as run", &both),
         ("nonote.app", "nothing in it says that it is a DuffOS program", &no_note),
         ("newer.app", "it was built against system calls that are not there yet", &newer),
+        ("address.app", "an address in it is to be put right where its code is", &address),
+        ("library.app", "it is to be loaded with a library", &library),
     ];
     let mut code = 0;
     for (name, what, bytes) in copies {
@@ -786,6 +812,8 @@ fn main() -> i32 {
         ["fill", file, leave] => fill(file, leave),
         // The copy that `vector` starts.
         ["vector", "other"] => registers::keep_others(),
+        // One of those that `places` starts.
+        ["places", "say"] => places::say(),
         [name] => match MODES.iter().find(|(mode, _, _)| mode == name) {
             Some((_, what, run)) => {
                 println!("faults: this program {what}.");
