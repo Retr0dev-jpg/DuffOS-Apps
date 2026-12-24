@@ -69,7 +69,7 @@ const KERNEL_LOW: usize = 0x10_0000;
 /// and returns the code to end with if it was a call that is refused.
 type Mode = fn() -> i32;
 
-const MODES: [(&str, &str, Mode); 44] = [
+const MODES: [(&str, &str, Mode); 45] = [
     ("read-kernel", "reads memory of the kernel", read_kernel),
     ("write-kernel", "writes to memory of the kernel", write_kernel),
     ("jump-kernel", "jumps to an address of the kernel", jump_kernel),
@@ -92,6 +92,7 @@ const MODES: [(&str, &str, Mode); 44] = [
     ("places", "looks whether it is somewhere else each time it is started", places::compare),
     ("memory", "asks for more memory than a program may have", memory),
     ("hold", "takes all the memory it gets, and uses it until the system needs it", hold::holds_all_memory),
+    ("memory-kept", "takes all the memory it gets, to the last page, and keeps it", keep_memory),
     ("given-back", "reads memory that it has given back", given_back),
     ("reads-on", "reads memory while another of its threads gives it back", threads::reads_what_goes_back),
     ("taken-away", "takes memory away that the system is about to use", threads::takes_memory_away),
@@ -274,6 +275,21 @@ fn memory() -> i32 {
         after.used / (1024 * 1024)
     );
     if refusal == Error::NoMemory && after.used <= after.limit { 0 } else { 3 }
+}
+
+fn keep_memory() -> i32 {
+    let mut bytes = 16 * 1024 * 1024;
+    while bytes >= mem::PAGE_BYTES {
+        match mem::map(bytes) {
+            // SAFETY: the block is this program's, `bytes` bytes long.
+            Ok(block) => unsafe { core::ptr::write_bytes(block.as_ptr(), 0xA5, bytes) },
+            Err(_) => bytes /= 2,
+        }
+    }
+    println!("faults: I keep {} KiB, and there is no page more for me.", mem::info().used / 1024);
+    loop {
+        let _ = time::sleep_ms(1000);
+    }
 }
 
 fn given_back() -> i32 {
