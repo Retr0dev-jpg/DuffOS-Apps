@@ -379,9 +379,19 @@ impl Users {
     fn remove(&mut self, place: &mut Place<'_>, user: &User) {
         let title = tr("Remove a user");
         let is_only = self.users.len() == 1;
-        if user.is_signed_in && !is_only {
-            let text = tr("Whoever is signed in can only be removed as the last user. Another administrator can do it.");
-            place.tell(self, Dialog::message(title, text));
+        let rules = |other: &User| other.number != user.number && other.kind == Kind::Administrator;
+        // What the system would refuse is said before anything is asked.
+        let why_not = if is_only {
+            None
+        } else if user.is_signed_in {
+            Some(String::from(tr("Whoever is signed in can only be removed as the last user. Another administrator can do it.")))
+        } else if !self.users.iter().any(rules) {
+            Some(tf!("{name} is the only administrator. Make somebody else one first.", name = user.name))
+        } else {
+            None
+        };
+        if let Some(why_not) = why_not {
+            place.tell(self, Dialog::message(title, &why_not));
             return;
         }
         let files = if is_only {
@@ -396,7 +406,7 @@ impl Users {
                 "What is to become of the files of {name}? Files that are kept go to the administrator who allows this, into a folder in Documents.",
                 name = user.name
             );
-            let buttons = [tr("Keep the files"), tr("Delete the files"), tr("Cancel")];
+            let buttons = [tr("Keep files"), tr("Delete files"), tr("Cancel")];
             match place.tell(self, Dialog::confirm(title, &text, &buttons).warning()) {
                 0 => Some(Files::Keep),
                 1 => Some(Files::Delete),
