@@ -23,6 +23,11 @@
 //! files that go with it; the Installer of DuffOS installs a program from
 //! it. What is in a package and how it is read is in the crate
 //! `duffos-pack` of the system, which this tool makes packages with.
+//!
+//! What `pack` and `release` make is signed if the variable `DUFFOS_SIGNING_KEY`
+//! names the file of a key. The tool of the system does that (`cargo xtask sign`
+//! there, and `cargo xtask keygen` for the key). Without it a package is not signed,
+//! and can be installed all the same: everybody can build.
 
 use std::env;
 use std::fs;
@@ -48,6 +53,8 @@ const PACKED_FOLDER: &str = "files";
 const LANGUAGES_FOLDER: &str = "languages";
 /// The folder below `target` that the packages are written to.
 const PACKAGES_FOLDER: &str = "packages";
+/// The variable that names the file of the key that packages are signed with.
+const KEY_VARIABLE: &str = "DUFFOS_SIGNING_KEY";
 /// Where a new program goes on the volume of DuffOS: as a package among
 /// the samples, to be installed from there.
 const NEW_ON_VOLUME: &str = "/samples";
@@ -86,6 +93,11 @@ COMMANDS:
                translation in one of the languages in the folders
                `languages`, and what is wrong in the files there
     help       Show this text
+
+ENVIRONMENT:
+    DUFFOS_SIGNING_KEY
+               The file of a key: `pack` and `release` sign with it. Such a key
+               is made with `cargo xtask keygen` in the repository of the system
 
 An image of DuffOS with these programs on it is built in the repository of
 the system, with `cargo xtask image` there.
@@ -252,6 +264,22 @@ fn write_package(folder: &Path, program: &Listed, file: &Path) -> Result<duffos_
     Ok(made)
 }
 
+/// Signs the package in `file` if there is a key, and says so if there is none.
+/// Returns whether it is signed.
+fn sign(folder: &Path, file: &Path) -> Result<bool> {
+    let Some(key) = env::var_os(KEY_VARIABLE).filter(|key| !key.is_empty()) else {
+        println!("    not signed (no key given; {KEY_VARIABLE} names the file of one)");
+        return Ok(false);
+    };
+    // The paths are seen from here, and the tool runs in its own folder.
+    let here = env::current_dir()?;
+    let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let mut command = Command::new(cargo);
+    command.current_dir(folder.parent().unwrap_or(folder).join(duffos_pack::host::SYSTEM_FOLDER));
+    command.args(["xtask", "sign"]).arg(here.join(file)).arg("--key").arg(here.join(key));
+    if command.status()?.success() { Ok(true) } else { Err(format!("{} was not signed", file.display()).into()) }
+}
+
 /// Builds every program of the list and says where each of them is.
 fn build() -> Result<()> {
     let folder = folder();
@@ -304,6 +332,7 @@ fn pack(package: &str, file: Option<&str>) -> Result<()> {
         }
     };
     write_package(&folder, &program, &file)?;
+    sign(&folder, &file)?;
     Ok(())
 }
 
@@ -347,8 +376,9 @@ fn system_version(folder: &Path) -> Result<String> {
 
 /// What the page of a release says: its title on the first line, and
 /// after an empty line the rest. `file` is the name of the package; its
-/// checksum is the file whoever publishes the release puts beside it.
-fn notes(made: &duffos_pack::host::Made, file: &str, system: &str) -> String {
+/// checksum is the file whoever publishes the release puts beside it. `signed`
+/// says whether the package is.
+fn notes(made: &duffos_pack::host::Made, file: &str, system: &str, signed: bool) -> String {
     let description = &made.description;
     let title = format!("{} {}", description.name, description.version);
     let mut what = format!("{title}, a program for [DuffOS]({SYSTEM_PAGE}).");
@@ -366,9 +396,14 @@ fn notes(made: &duffos_pack::host::Made, file: &str, system: &str) -> String {
     let made_for = format!("Made for DuffOS {system}: the program was built against the SDK of that version.");
     let reaches = "A package gets to a machine as a file on the volume of the system, where a double click on it in the \
                    File Explorer starts the Installer. `curl -o` with the address of the file fetches it there; the \
-                   README of this repository says how it gets there without a network. A package is not signed: its \
-                   sums show that it arrived as it was made, not who made it.";
-    [title.as_str(), what.as_str(), table.as_str(), made_for.as_str(), reaches].join("\n\n") + "\n"
+                   README of this repository says how it gets there without a network.";
+    let maker = if signed {
+        "The package is signed. The Installer says by whom, as far as the computer knows, and lets only a package of \
+         the same maker take its place later."
+    } else {
+        "The package is not signed: its sums show that it arrived as it was made, not who made it."
+    };
+    [title.as_str(), what.as_str(), table.as_str(), made_for.as_str(), reaches, maker].join("\n\n") + "\n"
 }
 
 /// Builds every program of the list and makes the package of the one that
@@ -393,8 +428,9 @@ fn release(name: &str) -> Result<()> {
         let packed = target_folder(&folder).join(PACKAGES_FOLDER);
         let file = format!("{name}.{}", duffos_pack::ENDING);
         let made = write_package(&folder, program, &packed.join(&file))?;
+        let signed = sign(&folder, &packed.join(&file))?;
         let words = packed.join(format!("{name}.md"));
-        fs::write(&words, notes(&made, &file, &system)).map_err(|error| format!("cannot write {}: {error}", words.display()))?;
+        fs::write(&words, notes(&made, &file, &system, signed)).map_err(|error| format!("cannot write {}: {error}", words.display()))?;
         println!("{}: what the page of the release says, its title first", words.display());
         return Ok(());
     }
@@ -697,7 +733,7 @@ mod tests {
             files: vec!["clock.app".into(), "readme.txt".into()],
             bytes: vec![0; 2049],
         };
-        let words = notes(&made, "clock-1.1.0.duff", "0.4.0");
+        let words = notes(&made, "clock-1.1.0.duff", "0.4.0", false);
         let mut lines = words.lines();
         assert_eq!(lines.next(), Some("Clock 1.1.0"));
         assert_eq!(lines.next(), Some(""));
@@ -708,12 +744,13 @@ mod tests {
         assert!(words.contains("| `clock-1.1.0.duff` | The package, 3 KiB: `clock.app`, `readme.txt`. The Installer"), "{words}");
         assert!(words.contains("`sha256sum --check clock-1.1.0.duff.sha256`"), "{words}");
         assert!(words.contains("Made for DuffOS 0.4.0:"), "{words}");
-        assert!(words.ends_with("not who made it.\n"), "{words}");
+        assert!(words.ends_with("\n\nThe package is not signed: its sums show that it arrived as it was made, not who made it.\n"), "{words}");
         assert!(words.contains("`curl -o` with the address of the file"), "{words}");
 
         // A program that says nothing about itself gets no empty sentence.
         made.description.about.clear();
-        let words = notes(&made, "clock-1.1.0.duff", "0.4.0");
+        let words = notes(&made, "clock-1.1.0.duff", "0.4.0", true);
+        assert!(words.contains("\n\nThe package is signed. ") && !words.contains("not signed"), "{words}");
         assert!(words.contains("(https://github.com/Retr0dev-jpg/DuffOS).\n\n| File |"), "{words}");
     }
 
