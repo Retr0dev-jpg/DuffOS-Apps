@@ -57,7 +57,7 @@ use duffos_sdk::lang::{Said, Word, locale, shown, t, tf, tr};
 use duffos_sdk::notify::{self, Kind, Notification};
 use duffos_sdk::thread::{self, JoinHandle};
 use duffos_sdk::{Error, boot, println, rights, system, test_line};
-use duffos_setup::{DiskView, Done, Entry, Failed, Plan, Reason, Run, Way, Ways, Why};
+use duffos_setup::{DiskView, Done, Entry, Failed, Left, Plan, Reason, Run, Way, Ways, Why};
 
 use computer::{Candidate, Computer};
 use pages::{AGREE, ALONG, FAT32, about_disk, title_of};
@@ -267,6 +267,7 @@ impl App {
             Some(Way::Erase) => String::from("the whole disk"),
             Some(Way::Beside(run)) => format!("beside, {} from sector {} on", locale().size(run.bytes()), run.first),
             Some(Way::Repair(number)) => format!("a repair of partition {number}"),
+            Some(Way::Bring(number)) => format!("a repair of partition {number} that brings this version"),
         };
         test_line!("setup", "chosen: {chosen}");
     }
@@ -347,7 +348,7 @@ impl App {
         let Some(Ready { way, plan: Ok(plan), disk: Some(disk), .. }) = self.ready.take() else {
             return;
         };
-        self.is_repair = matches!(way, Way::Repair(_));
+        self.is_repair = way.is_repair();
         self.page = Page::Working;
         self.focus = Stop::Button(0);
         // From here on the system asks before it ends this program.
@@ -432,6 +433,7 @@ impl App {
             Outcome::Done(_) if self.is_repair => tr("DuffOS is repaired"),
             Outcome::Done(_) => tr("DuffOS is installed"),
             Outcome::Failed(failed) if failed.why == Why::Stopped => tr("The installation was stopped"),
+            Outcome::Failed(failed) if failed.left == Left::NothingNewer => tr("DuffOS is repaired, and has not become newer"),
             Outcome::Failed(_) | Outcome::NotBegun(_) if self.is_repair => tr("DuffOS was not repaired"),
             Outcome::Failed(_) | Outcome::NotBegun(_) => tr("DuffOS was not installed"),
         }
@@ -442,7 +444,12 @@ impl App {
         match outcome {
             Outcome::Done(done) => {
                 let mut words: Vec<String> = Vec::new();
-                if self.is_repair {
+                if let Some(version) = &done.brought {
+                    words.push(tf!(
+                        "The files that start it are written again, and DuffOS {version} is on the disk as well. The next start tries it.",
+                        version = version
+                    ));
+                } else if self.is_repair {
                     words.push(match done.files {
                         0 => tr("Its files were in order. The files that start it are written again.").into(),
                         1 => tr("1 file was replaced, and the files that start it are written again.").into(),

@@ -20,13 +20,37 @@ use crate::computer::ThisSystem;
 /// An installation that is under way.
 pub type Running = work::Running<Step, Result<Done, Failed>>;
 
+/// What is done to the disk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Job {
+    Install,
+    Repair,
+    /// A repair that brings a newer version.
+    Bring,
+}
+
 /// Where a step begins on the bar and where it ends. Copying and comparing take
 /// nearly all of the time.
-fn stretch(step: Step, is_repair: bool) -> (u32, u32) {
+///
+/// A repair that brings a newer version writes the boot files first, so that the system
+/// that is there starts whatever happens later, and again at the end. `has_copied`: the
+/// files are on the disk.
+fn stretch(step: Step, job: Job, has_copied: bool) -> (u32, u32) {
+    if job == Job::Bring {
+        return match step {
+            Step::Prepare => (0, 0),
+            Step::Boot if has_copied => (950, 985),
+            Step::Boot => (0, 40),
+            Step::Table => (40, 50),
+            Step::Copy => (50, 550),
+            Step::Compare => (550, 950),
+            Step::Firmware => (985, WHOLE),
+        };
+    }
     match step {
         Step::Prepare => (0, 50),
         Step::Copy => (50, 550),
-        Step::Compare => (if is_repair { 0 } else { 550 }, 950),
+        Step::Compare => (if job == Job::Repair { 0 } else { 550 }, 950),
         Step::Boot => (950, 970),
         Step::Table => (970, 985),
         Step::Firmware => (985, WHOLE),
@@ -40,10 +64,18 @@ fn log(level: LogLevel, text: &str) {
 /// Begins to do what the plan says. `disk` has the claims for it; they go back when
 /// the installation is over. The window of `poster` hears of every step.
 pub fn start(plan: Plan, mut disk: OpenDisk, number: u32, poster: Poster) -> Result<Running, Error> {
-    let is_repair = matches!(plan.way(), Way::Repair(_));
-    let first = if is_repair { Step::Compare } else { Step::Prepare };
-    Running::start("installing", poster, first, !is_repair, move |progress| {
-        let result = carry_out(&plan, &mut disk, number, is_repair, progress);
+    let job = match plan.way() {
+        Way::Repair(_) => Job::Repair,
+        Way::Bring(_) => Job::Bring,
+        Way::Erase | Way::Beside(_) => Job::Install,
+    };
+    let first = match job {
+        Job::Install => Step::Prepare,
+        Job::Repair => Step::Compare,
+        Job::Bring => Step::Boot,
+    };
+    Running::start("installing", poster, first, job == Job::Install, move |progress| {
+        let result = carry_out(&plan, &mut disk, number, job, progress);
         // Whoever looks at the disk next finds it free.
         drop(disk);
         result
@@ -54,7 +86,7 @@ fn carry_out(
     plan: &Plan,
     disk: &mut OpenDisk,
     number: u32,
-    is_repair: bool,
+    job: Job,
     progress: &Progress<Step>,
 ) -> Result<Done, Failed> {
     let version = plan.version();
@@ -66,12 +98,18 @@ fn carry_out(
             format!("Installing DuffOS {version} on disk {number} (beside what is there, {size})")
         }
         Way::Repair(part) => format!("Repairing DuffOS on disk {number} (partition {part})"),
+        Way::Bring(part) => {
+            let newer = plan.brings().unwrap_or_default();
+            format!("Repairing DuffOS {version} on disk {number} (partition {part}), and bringing version {newer}")
+        }
     };
     log(LogLevel::Info, &begins);
     let mut before: Option<Step> = None;
+    let mut has_copied = false;
     let mut say = |step: Step, done: u64, all: u64| {
+        has_copied |= step == Step::Copy;
         if before != Some(step) {
-            if let Some(line) = before.and_then(|before| finished(before, number, is_repair)) {
+            if let Some(line) = before.and_then(|before| finished(before, number, job)) {
                 log(LogLevel::Ok, &line);
             }
             before = Some(step);
@@ -80,7 +118,7 @@ fn carry_out(
             }
             test_line!("setup", "step: {}", Said::of(&step));
         }
-        progress.is_at(step, work::within(stretch(step, is_repair), done, all));
+        progress.is_at(step, work::within(stretch(step, job, has_copied), done, all));
     };
     // Some computers have no variables to use while a system runs. Then the boot
     // manager makes the entry, when it is started for the first time.
@@ -103,15 +141,15 @@ fn carry_out(
             stop: &mut || progress.is_to_stop(),
         },
     );
-    tell_the_log(&result, version, number, is_repair);
+    tell_the_log(&result, version, number, job);
     result
 }
 
 /// What the log says when a step is over and the next one begins.
-fn finished(step: Step, number: u32, is_repair: bool) -> Option<String> {
+fn finished(step: Step, number: u32, job: Job) -> Option<String> {
     Some(match step {
         Step::Prepare => format!("Made the volume of DuffOS on disk {number}"),
-        Step::Compare if is_repair => format!("Compared the files of DuffOS on disk {number}"),
+        Step::Compare if job == Job::Repair => format!("Compared the files of DuffOS on disk {number}"),
         Step::Compare => format!("Copied the files to disk {number} and compared their sums"),
         Step::Boot => format!("Wrote the files that start DuffOS to the EFI partition of disk {number}"),
         Step::Table => format!("Wrote the partition table of disk {number}"),
@@ -136,7 +174,7 @@ fn tell_what_is_lost(repaired: &Repaired, number: u32) {
     }
 }
 
-fn tell_the_log(result: &Result<Done, Failed>, version: &str, number: u32, is_repair: bool) {
+fn tell_the_log(result: &Result<Done, Failed>, version: &str, number: u32, job: Job) {
     let repaired = match result {
         Ok(done) => &done.repaired,
         Err(failed) => &failed.repaired,
@@ -155,8 +193,11 @@ fn tell_the_log(result: &Result<Done, Failed>, version: &str, number: u32, is_re
                 }
                 Entry::NotOffered => log(LogLevel::Info, "The firmware offers no entries; DuffOS has none there yet"),
             }
-            let (what, files) = if is_repair { ("Repaired", "replaced") } else { ("Installed", "copied") };
+            let (what, files) = if job != Job::Install { ("Repaired", "replaced") } else { ("Installed", "copied") };
             log(LogLevel::Ok, &format!("{what} DuffOS {version} on disk {number} ({} files {files})", done.files));
+            if let Some(newer) = &done.brought {
+                log(LogLevel::Ok, &format!("DuffOS {newer} is on disk {number} as well, and its next start tries it"));
+            }
         }
         Err(failed) if failed.why == Why::Stopped => {
             log(LogLevel::Info, &format!("The installation on disk {number} was stopped. {}", Said::of(&failed.left)));

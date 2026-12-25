@@ -33,6 +33,11 @@
 "DuffOS goes into the free room. Every partition stays as it is." = "DuffOS va nello spazio libero. Tutte le partizioni restano come sono."
 "Repair the DuffOS that is there" = "Ripara il DuffOS che c'è"
 "Repair the DuffOS {version} on partition {number}" = "Ripara il DuffOS {version} sulla partizione {number}"
+"Repair it and bring DuffOS {version}" = "Riparalo e porta DuffOS {version}"
+"Repair it on partition {number} and bring DuffOS {version}" = "Riparalo sulla partizione {number} e porta DuffOS {version}"
+"DuffOS {there} is on this disk. The next start tries {here}, and goes back by itself if that does not work. Your files, your programs and your settings stay." = "Su questo disco c'è DuffOS {there}. Il prossimo avvio prova la {here} e torna indietro da solo se non funziona. I tuoi file, i tuoi programmi e le tue impostazioni restano."
+"DuffOS {there} is on this disk and stays version {there}; this medium has {here}. Your files, your programs and your settings stay." = "Su questo disco c'è DuffOS {there} e resta la versione {there}; questo supporto ha la {here}. I tuoi file, i tuoi programmi e le tue impostazioni restano."
+"DuffOS {there} is on this disk, and lacks files. It becomes version {here}, which this medium has. Your files, your programs and your settings stay." = "Su questo disco c'è DuffOS {there}, a cui mancano dei file. Diventa la versione {here}, che è su questo supporto. I tuoi file, i tuoi programmi e le tue impostazioni restano."
 # Behind the size: another of several pieces of free room.
 "Another place" = "Altra posizione"
 # Below the picture of the disk.
@@ -75,6 +80,8 @@
 "The installation was stopped" = "L'installazione è stata interrotta"
 "DuffOS was not installed" = "DuffOS non è stato installato"
 "DuffOS was not repaired" = "DuffOS non è stato riparato"
+"DuffOS is repaired, and has not become newer" = "DuffOS è riparato, ma non è diventato più recente"
+"The files that start it are written again, and DuffOS {version} is on the disk as well. The next start tries it." = "I file che lo avviano sono stati riscritti, e sul disco c'è anche DuffOS {version}. Il prossimo avvio lo prova."
 "Its files were in order. The files that start it are written again." = "I suoi file erano in ordine. I file che lo avviano sono stati riscritti."
 "1 file was replaced, and the files that start it are written again." = "È stato sostituito 1 file, e quelli che lo avviano sono stati riscritti."
 "{count} files were replaced, and the files that start it are written again." = "Sono stati sostituiti {count} file, e quelli che lo avviano sono stati riscritti."

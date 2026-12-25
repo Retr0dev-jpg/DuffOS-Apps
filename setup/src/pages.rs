@@ -13,6 +13,7 @@ use duffos_sdk::gui::painter::Painter;
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Look, Touch};
 use duffos_sdk::lang::{locale, shown, t, tf, tr};
+use duffos_sdk::system;
 use duffos_setup::{Choice, DiskView, Owner, Stripe, Way, Ways, What, version_on};
 
 use crate::computer::Candidate;
@@ -60,18 +61,56 @@ pub fn title_of(what: What, view: &DiskView, repairs: usize) -> String {
             tf!("Repair the DuffOS {version} on partition {number}", version = version, number = number)
         }
         What::Repair(_) | What::RepairNothing => tr("Repair the DuffOS that is there").into(),
+        What::Bring(number) if repairs > 1 => {
+            let version = system::version();
+            tf!("Repair it on partition {number} and bring DuffOS {version}", version = version, number = number)
+        }
+        What::Bring(_) => {
+            let version = system::version();
+            tf!("Repair it and bring DuffOS {version}", version = version)
+        }
     }
 }
 
 /// What a choice means, for one that can be made.
-pub fn meaning_of(what: What, view: &DiskView) -> String {
-    match what {
+pub fn meaning_of(choice: &Choice, view: &DiskView) -> String {
+    let there = match choice.what {
+        What::Repair(number) | What::Bring(number) => version_on(view, number),
+        _ => None,
+    };
+    match choice.what {
         What::Erase => match view.losses() {
             Some(losses) => tf!("Everything on it is erased: {losses}.", losses = shown(&losses)),
             None => tr("There is nothing on it.").into(),
         },
         What::Beside => tr("DuffOS goes into the free room. Every partition stays as it is.").into(),
-        What::Repair(_) | What::RepairNothing => tr("Your files, your programs and your settings stay.").into(),
+        What::Bring(_) => {
+            let (there, here) = (there.unwrap_or_default(), system::version());
+            tf!(
+                "DuffOS {there} is on this disk. The next start tries {here}, and goes back by itself if that does not work. Your files, your programs and your settings stay.",
+                there = there,
+                here = here
+            )
+        }
+        // Whoever has started from a newer medium expects to have that version afterwards.
+        What::Repair(_) | What::RepairNothing => match (there, &choice.version, system::version()) {
+            (Some(there), Some(after), here) if !there.eq_ignore_ascii_case(&here) => {
+                if after.eq_ignore_ascii_case(&there) {
+                    tf!(
+                        "DuffOS {there} is on this disk and stays version {there}; this medium has {here}. Your files, your programs and your settings stay.",
+                        there = there,
+                        here = here
+                    )
+                } else {
+                    tf!(
+                        "DuffOS {there} is on this disk, and lacks files. It becomes version {here}, which this medium has. Your files, your programs and your settings stay.",
+                        there = there,
+                        here = here
+                    )
+                }
+            }
+            _ => tr("Your files, your programs and your settings stay.").into(),
+        },
     }
 }
 
@@ -93,7 +132,7 @@ impl App {
             Page::Ready => {
                 let action = match self.ready.as_ref().map(|ready| ready.way) {
                     Some(Way::Erase) => tr("Erase and install"),
-                    Some(Way::Repair(_)) => tr("Repair"),
+                    Some(Way::Repair(_) | Way::Bring(_)) => tr("Repair"),
                     _ => tr("Install"),
                 };
                 Vec::from([(action, self.can_begin()), (tr("Back"), true), (tr("Cancel"), true)])
@@ -169,7 +208,7 @@ impl App {
         let height = |(place, choice): (usize, &Choice)| {
             let words = match &choice.refused {
                 Some(why) => shown(why).to_string(),
-                None => meaning_of(choice.what, view),
+                None => meaning_of(choice, view),
             };
             let has_size = ways.chosen() == Some(place) && ways.room().is_some();
             let words = picture::paragraph_height(&words, width - CHOICE_INSET - 8);
@@ -246,7 +285,7 @@ impl App {
         };
         let about_new = [(Stop::Along, ALONG, self.boxes.along), (Stop::Fat32, FAT32, self.boxes.fat32)];
         let boxes = match ready.way {
-            Way::Repair(_) => Vec::new(),
+            Way::Repair(_) | Way::Bring(_) => Vec::new(),
             Way::Beside(_) => Vec::from(about_new),
             Way::Erase => [&about_new[..], &[(Stop::Agree, AGREE, ready.agreed)]].concat(),
         };
@@ -367,7 +406,7 @@ impl App {
                 (tr("Where should DuffOS go?"), about.into())
             }
             Page::How => (tr("What should be done with this disk?"), about_chosen()),
-            Page::Ready if self.ready.as_ref().is_some_and(|ready| matches!(ready.way, Way::Repair(_))) => {
+            Page::Ready if self.ready.as_ref().is_some_and(|ready| ready.way.is_repair()) => {
                 (tr("Ready to repair"), about_chosen())
             }
             Page::Ready => (tr("Ready to install"), about_chosen()),
@@ -469,7 +508,7 @@ impl App {
             view::round_mark(painter, rect.x + 5, rect.y + 6, is_chosen, can);
             let (title, words) = (title_of(choice.what, view, ways.repairs()), match &choice.refused {
                 Some(why) => shown(why).to_string(),
-                None => meaning_of(choice.what, view),
+                None => meaning_of(choice, view),
             });
             let (x, y, width) = (rect.x + CHOICE_INSET, rect.y + 6, rect.w - CHOICE_INSET - 8);
             let color = if can { theme::TEXT } else { theme::TEXT_FAINT };
