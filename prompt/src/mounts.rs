@@ -132,6 +132,8 @@ fn ask_for_what_is_not_there(answers: &mut Answers, volume: &Volume) {
         ("checking one that is closed", abi::CONTROL_CHECK, id, Err(Error::NotMounted)),
         ("repairing one that is closed", abi::CONTROL_REPAIR, id, Err(Error::NotMounted)),
         ("closing one that is not there", abi::CONTROL_EJECT, 9999, Err(Error::NotFound)),
+        ("closing one that is not there, but for its disk", abi::CONTROL_CLOSE, 9999, Err(Error::NotFound)),
+        ("closing the one of the system, but for its disk", abi::CONTROL_CLOSE, 0, Err(Error::NotAllowed)),
         ("nothing at all", 0, id, Err(Error::BadArgument)),
         ("what a later system may do", 5, id, Err(Error::BadArgument)),
         ("the last thing there could be", u64::MAX, id, Err(Error::BadArgument)),
@@ -208,5 +210,8 @@ fn ask_for_two_at_once(answers: &mut Answers, volume: &Volume) {
         Err(error) => answers.expect("its disk for this program, once it is closed", Err(error), Ok(1)),
     }
     answers.expect("opening it then", control(abi::CONTROL_OPEN, id.into()), Ok(0));
+    answers.expect("closing it and nothing else", control(abi::CONTROL_CLOSE, id.into()), Ok(0));
+    answers.expect("closing it and nothing else again", control(abi::CONTROL_CLOSE, id.into()), Ok(0));
+    answers.expect("opening it after that", control(abi::CONTROL_OPEN, id.into()), Ok(0));
     answers.expect("closing it then", control(abi::CONTROL_EJECT, id.into()), Ok(0));
 }
