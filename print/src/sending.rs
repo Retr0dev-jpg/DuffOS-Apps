@@ -10,13 +10,13 @@ use duffos_print::send::{self, Errand, News, Original, Sent, Unsent, Watch};
 use duffos_print::{Language, Stop};
 use duffos_sdk::files::{self as fs, path};
 use duffos_sdk::gui::window::{Poster, Window};
-use duffos_sdk::print::JOBS;
+use duffos_sdk::print::jobs;
 use duffos_sdk::registry::printers::{self, Printer};
 use duffos_sdk::sync::Mutex;
 use duffos_sdk::system::{self, LogLevel};
 use duffos_sdk::thread::Builder;
 use duffos_sdk::web::{self, AGENT, Connection};
-use duffos_sdk::{Error, registry, time};
+use duffos_sdk::{Error, registry, time, users};
 
 use crate::usb;
 
@@ -46,7 +46,7 @@ impl Task {
         let (printer, rest) = rest.split_first()?;
         // Any program can start this one, and it removes the file at the end: it takes none that
         // lies somewhere else.
-        if path::parent(file) != JOBS || path::file_name(file).is_none_or(|name| name == "." || name == "..") {
+        if path::parent(file) != jobs() || path::file_name(file).is_none_or(|name| name == "." || name == "..") {
             return None;
         }
         let mut task = Self {
@@ -136,7 +136,7 @@ impl Sending {
                 paper,
             };
             let mut goes_on = || !theirs.stop.load(Ordering::Relaxed);
-            let mut watch = Worker { shared: theirs.clone(), printer: printer.name.clone() };
+            let mut watch = Worker { shared: theirs.clone(), printer: printer.name.clone(), title: title.clone() };
             let mut document = OnDisk(file);
             let result = match &address {
                 Address::Usb(plug) => usb::send(&errand, (plug, printer.number), &mut document, &mut goes_on, &mut watch),
@@ -177,6 +177,7 @@ impl Shared {
 struct Worker {
     shared: Arc<Shared>,
     printer: String,
+    title: String,
 }
 
 impl Watch for Worker {
@@ -185,7 +186,7 @@ impl Watch for Worker {
     }
 
     fn note(&mut self, note: &str) {
-        log(LogLevel::Info, &alloc::format!("{}: {note}", self.printer));
+        log(LogLevel::Info, &alloc::format!("{}: {}", self.printer, without_name(note, &self.title)));
     }
 
     fn pause(&mut self, ms: u64) -> bool {
@@ -211,9 +212,18 @@ pub fn log(level: LogLevel, text: &str) {
     let _ = system::write_log(level, &alloc::format!("Print — {text}"));
 }
 
+/// What the log says of a document whose name it is not to have. Everybody can read it, and on a
+/// computer with accounts what a user prints is his own affair.
+const NAMELESS: &str = "a document of a user";
+
+/// What a printer has said, for the log. Some repeat what the document is called.
+fn without_name(words: &str, title: &str) -> String {
+    if users::has_accounts() && !title.is_empty() { words.replace(title, NAMELESS) } else { String::from(words) }
+}
+
 /// Writes into the log what has become of a document.
 pub fn note(task: &Task, printer: &str, result: &Result<Sent, Unsent>) {
-    let title = &task.title;
+    let title = if users::has_accounts() { String::from(NAMELESS) } else { alloc::format!("\"{}\"", task.title) };
     match result {
         Ok(sent) => {
             let pages = match sent.pages {
@@ -223,8 +233,11 @@ pub fn note(task: &Task, printer: &str, result: &Result<Sent, Unsent>) {
             };
             let copies = if task.copies > 1 { alloc::format!(", {} copies", task.copies) } else { String::new() };
             let (language, size) = (sent.language.name(), sent.bytes.div_ceil(1024));
-            log(LogLevel::Ok, &alloc::format!("\"{title}\"{pages}{copies}, sent to {printer} ({language}, {size} KiB)"));
+            log(LogLevel::Ok, &alloc::format!("{title}{pages}{copies}, sent to {printer} ({language}, {size} KiB)"));
         }
-        Err(why) => log(LogLevel::Warn, &alloc::format!("\"{title}\" was given up: {}", why.note())),
+        Err(why) => {
+            let why = without_name(&why.note(), &task.title);
+            log(LogLevel::Warn, &alloc::format!("{title} was given up: {why}"));
+        }
     }
 }

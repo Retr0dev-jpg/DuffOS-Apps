@@ -42,7 +42,7 @@ use duffos_print::send::{self, Found};
 use duffos_sdk::files::{self as fs, path};
 use duffos_sdk::gui::window::Window;
 use duffos_sdk::lang::{shown, tf, tr};
-use duffos_sdk::print::{JOBS, LOOK_AT_PLUGGED};
+use duffos_sdk::print::{LOOK_AT_PLUGGED, NOTES, jobs};
 use duffos_sdk::registry::printers::{self, Printer};
 use duffos_sdk::web::{AGENT, Connection};
 use duffos_sdk::{env, println, process, registry, time};
@@ -107,10 +107,14 @@ fn tidy_up() {
     let day = |year: u16, month: u8, day: u8| i32::from(year) * 372 + i32::from(month) * 31 + i32::from(day);
     let Some(now) = time::now() else { return };
     let today = day(now.year, now.month, now.day);
-    for file in fs::list(JOBS).unwrap_or_default() {
-        let is_old = file.modified.is_some_and(|then| today - day(then.year, then.month, then.day) > KEPT_DAYS);
-        if is_old && !file.is_dir {
-            let _ = fs::remove(&path::join(JOBS, &file.name));
+    let folder = jobs();
+    // The notes about printers are in the same folder unless there are accounts.
+    for folder in [folder].into_iter().chain((folder != NOTES).then_some(NOTES)) {
+        for file in fs::list(folder).unwrap_or_default() {
+            let is_old = file.modified.is_some_and(|then| today - day(then.year, then.month, then.day) > KEPT_DAYS);
+            if is_old && !file.is_dir {
+                let _ = fs::remove(&path::join(folder, &file.name));
+            }
         }
     }
 }

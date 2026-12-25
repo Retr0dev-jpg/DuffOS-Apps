@@ -18,7 +18,7 @@ use duffos_print::id::Identity;
 use duffos_print::send::{Errand, News, Original, Sent, Unsent, Watch, ask_by_cable, by_cable, by_ipp_cable};
 use duffos_sdk::files::{self as fs, WriteMode, path};
 use duffos_sdk::lang::{Said, tr};
-use duffos_sdk::print::{self, JOBS};
+use duffos_sdk::print::{self, NOTES};
 use duffos_sdk::registry::printers::{self, Printer, Printers};
 use duffos_sdk::registry::{self, Value};
 use duffos_sdk::system::LogLevel;
@@ -259,7 +259,7 @@ struct Begun(String);
 
 impl Begun {
     fn of(printer: u32) -> Self {
-        Self(path::join(JOBS, &alloc::format!("{printer}.begun")))
+        Self(path::join(NOTES, &alloc::format!("{printer}.begun")))
     }
 
     fn is_there(&self) -> bool {
@@ -268,7 +268,7 @@ impl Begun {
 
     /// Without the file nothing is worse than it was before there were any.
     fn begin(&self) {
-        let _ = fs::write(&self.0, &[], WriteMode::Replace);
+        let _ = fs::create_dirs(NOTES).and_then(|()| fs::write(&self.0, &[], WriteMode::Replace));
     }
 
     /// The document is through, or the printer has been told to forget it: unless it is not

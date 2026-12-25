@@ -36,13 +36,8 @@ pub fn folder_of(archive: &str) -> &str {
 /// Writes names into a file, one on each line, which the program Archive removes
 /// when it has read them. Says where it is.
 fn write_names(names: &[String]) -> Result<String, FsError> {
-    let mut folder = String::from(path::ROOT);
-    for part in path::components(temporary()) {
-        folder = path::join(&folder, part);
-        if fs::metadata(&folder) == Err(FsError::NotFound) {
-            fs::create_dir(&folder)?;
-        }
-    }
+    let folder = temporary();
+    fs::create_dirs(folder)?;
     let mut number = time::uptime_ms();
     let file = loop {
         let file = alloc::format!("{folder}/archive-{number}.txt");
