@@ -1,4 +1,4 @@
-//! The volume, the way every program reaches it: through the file system
+//! The disks, the way every program reaches them: through the file system
 //! service.
 
 use alloc::vec::Vec;
@@ -7,14 +7,18 @@ use core::fmt;
 use duffos_explorer::{Files, is_private};
 use duffos_sdk::files::{self as fs, FsError, Metadata, WriteMode};
 use duffos_sdk::lang::{Said, Say, Speaker, shown};
-use duffos_sdk::{Error, rights, users};
+use duffos_sdk::{Error, rights, users, volumes};
 
-/// The volume of the system, for the code that copies, moves and deletes.
+/// All volumes that are open, for the code that copies, moves and deletes.
 pub struct Disk;
 
 impl Files for Disk {
     fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
-        fs::list(path)
+        let mut entries = fs::list(path)?;
+        // What is on the other volumes is not on that of the system, though its
+        // paths lead there.
+        volumes::hide_their_folder(path, &mut entries);
+        Ok(entries)
     }
 
     fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {

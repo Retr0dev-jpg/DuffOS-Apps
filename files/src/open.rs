@@ -17,6 +17,7 @@ use duffos_sdk::lang::{self, t, tf, tr};
 use duffos_sdk::process;
 use duffos_sdk::programs::{self, Content, types};
 
+use crate::act::{missing_disk, said_path};
 use crate::kinds::{Kinds, SAMPLE_BYTES, Shown, Unreadable, holds, read_shortcut};
 
 /// How many shortcuts in a row are followed: a shortcut may lead to a
@@ -239,9 +240,22 @@ fn follow(kinds: &mut Kinds, target: &str, name: &str, steps: usize) -> Result<O
         Points::Target(to) => {
             let found = match fs::metadata(&to) {
                 Ok(found) => found,
+                // The thing may well be there still: the shortcut is not to be
+                // deleted for that.
+                Err(_) if let Some(disk) = missing_disk(&to) => {
+                    return Err(Refusal::new(
+                        NOT_OPENED,
+                        tf!(
+                            "{name} leads to something on the disk {disk}, and that disk is not open. Put it into the computer if it is not there, or open it under Computer in the File Explorer.",
+                            name = name,
+                            disk = disk
+                        ),
+                        format!("the shortcut {target} leads to {to}, on a disk that is not open"),
+                    ));
+                }
                 Err(FsError::NotFound) => {
                     return Err(Refusal::nowhere(
-                        tf!("{name} leads to {path}, and that is not there any more.", name = name, path = to),
+                        tf!("{name} leads to {path}, and that is not there any more.", name = name, path = said_path(&to)),
                         format!("the shortcut {target} leads to {to}, which is not there"),
                     ));
                 }
@@ -251,7 +265,7 @@ fn follow(kinds: &mut Kinds, target: &str, name: &str, steps: usize) -> Result<O
                         tf!(
                             "{name} leads to {path}, which could not be read. {why}",
                             name = name,
-                            path = to,
+                            path = said_path(&to),
                             why = widgets::explain(error)
                         ),
                         format!("could not read {to}"),

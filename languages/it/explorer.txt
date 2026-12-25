@@ -19,7 +19,7 @@
 # --- The disks of the computer ----------------------------------------------------
 
 "Disks" = "Dischi"
-"Local Disk" = "Disco locale"
+"Removable disks" = "Dischi rimovibili"
 "{free} free of {total}" = "{free} liberi su {total}"
 "1 disk" = "1 disco"
 "{count} disks" = "{count} dischi"
@@ -29,6 +29,39 @@
 # In front of a number, in the properties of a disk.
 "Disk size" = "Capacità"
 "Free space" = "Libero"
+"Format" = "Formato"
+"Where" = "Posizione"
+"{format}, with a password" = "{format}, con password"
+# Of the format of a disk.
+"Unknown" = "Sconosciuto"
+"None" = "Nessuno"
+"Select a disk first." = "Seleziona prima un disco."
+
+# --- What is done with a disk -----------------------------------------------------
+
+"Safely remove" = "Rimozione sicura"
+"Closing {disk}..." = "Chiusura di {disk}..."
+"{disk} was not opened" = "{disk} non è stato aperto"
+"{disk} cannot be opened: {why}" = "{disk} non si può aprire: {why}"
+"{disk} can be opened when the check is over." = "{disk} si potrà aprire alla fine del controllo."
+"{disk} cannot be taken out yet" = "{disk} non si può ancora rimuovere"
+"A program is at work with something on it. Close that program and try again." = "Un programma sta usando qualcosa su questo disco. Chiudi il programma e riprova."
+"Check..." = "Controlla..."
+"Check {disk} for errors?" = "Controllare se {disk} ha errori?"
+"It can take some minutes. Until it is done, nothing on this disk can be opened." = "Può richiedere qualche minuto. Fino alla fine non si potrà aprire nulla su questo disco."
+"Check" = "Controlla"
+"The system checks one disk at a time. Try again when it is done with the other one." = "Il sistema controlla un disco alla volta. Riprova quando avrà finito con l'altro."
+"{disk} was not checked" = "{disk} non è stato controllato"
+"Checking {disk}" = "Controllo di {disk}"
+"Repairing {disk}" = "Riparazione di {disk}"
+"You can go on with something else: the File Explorer says what was found when it is done." = "Puoi continuare con altro: alla fine Esplora file dirà che cosa è stato trovato."
+"Hide" = "Nascondi"
+"Check of {disk}" = "Controllo di {disk}"
+"Repair..." = "Ripara..."
+"Repair {disk}?" = "Riparare {disk}?"
+"Repair" = "Ripara"
+"What the check says is lost cannot be brought back afterwards. Copy the files that can still be read to another disk first." = "Quello che il controllo dà per perso poi non si potrà recuperare. Copia prima su un altro disco i file che si possono ancora leggere."
+"The disk {disk} is being checked. What is on it is shown again when that is done." = "Il disco {disk} è sotto controllo. Quello che contiene si rivedrà quando sarà finito."
 
 # --- Menus ------------------------------------------------------------------------
 

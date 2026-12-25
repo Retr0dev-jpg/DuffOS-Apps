@@ -19,6 +19,8 @@ use duffos_sdk::lang::{shown, tf, tr, tr_name};
 use duffos_sdk::packages;
 use duffos_sdk::programs::{self, Content, Kind, types};
 
+use crate::act::{self, said_path};
+
 /// How much of a file is looked at to tell what it holds.
 pub const SAMPLE_BYTES: usize = 4096;
 
@@ -222,8 +224,8 @@ impl Kinds {
                         _ => Led { icon: Some(shown.icon), ..Led::default() },
                     }
                 }
-                Err(FsError::NotFound) => Led::NOWHERE,
-                // The volume did not say: the shortcut may be a good one.
+                Err(FsError::NotFound) if act::missing_disk(target).is_none() => Led::NOWHERE,
+                // The volume did not say, or is not there: the shortcut may be a good one.
                 Err(_) => Led::default(),
             },
         };
@@ -262,8 +264,11 @@ pub fn leads_to(file: &str) -> String {
             None => tf!("The program \"{id}\", which this system does not have", id = id),
         },
         Points::Target(target) => match fs::metadata(&target) {
-            Err(FsError::NotFound) => tf!("{path}, which is not there any more", path = target),
-            _ => target,
+            Err(_) if let Some(disk) = act::missing_disk(&target) => {
+                tf!("{path}, but the disk {disk} is not open", path = said_path(&target), disk = disk)
+            }
+            Err(FsError::NotFound) => tf!("{path}, which is not there any more", path = said_path(&target)),
+            _ => said_path(&target),
         },
     }
 }

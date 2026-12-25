@@ -42,7 +42,7 @@ use alloc::vec::Vec;
 
 use duffos_desk::grid::{Cell, Direction, Grid};
 use duffos_desk::{bin, places, shortcut, standard};
-use duffos_explorer::drop::Dropping;
+use duffos_explorer::drop::{Dropping, Wish};
 use duffos_explorer::{Selection, names, ops, several};
 use duffos_sdk::drag::{self, Carried, Effect};
 use duffos_sdk::files::{self as fs, Metadata, WriteMode, path};
@@ -236,18 +236,18 @@ enum Drop {
 
 /// What letting go of things that are carried here would do: things from
 /// another window, and icons of the desktop with the key for a copy held.
-/// (Icons of the desktop that are dragged without that key go as they
-/// always did: [`View::drop_at`].)
+/// (Icons of the desktop that are dragged without that key go to other places
+/// on it: [`View::drop_at`].)
 enum Landing {
     /// Nothing takes them here.
     Nothing,
     /// They go into the folder of this icon; the Recycle Bin is one.
-    Folder { index: usize, folder: String, copy: bool },
+    Folder { index: usize, folder: String, dropping: Dropping },
     /// They are opened with the program of this icon.
     Program { index: usize },
     /// They come to the desktop, moved or as copies, and stand in this
     /// cell and the free ones after it.
-    Desktop { cell: Option<Cell>, copy: bool },
+    Desktop { cell: Option<Cell>, dropping: Dropping },
     /// They lie on the desktop already: their icons go to this cell and
     /// the free ones after it.
     Places { cell: Cell },
@@ -331,10 +331,10 @@ struct View {
     /// and whether a program can be handed all of them. Asked for once,
     /// when it comes.
     carried: Option<(Vec<String>, bool)>,
-    /// Where the pointer has carried things over the desktop, whether a copy
-    /// of them is to be made, and whether they come from here; `None` while
-    /// nothing is carried over it.
-    over: Option<(i32, i32, bool, bool)>,
+    /// Where the pointer has carried things over the desktop, what the keys
+    /// say is to be done with them, and whether they come from here; `None`
+    /// while nothing is carried over it.
+    over: Option<(i32, i32, Wish, bool)>,
     /// What the test scenarios were last told letting go would do.
     told_over: String,
     /// The name that is being typed.
@@ -1067,9 +1067,10 @@ impl View {
         self.mark_leaving();
     }
 
-    /// Puts what was copied or cut on the desktop.
-    fn paste(&mut self) {
-        match act::paste(&mut Disk, FOLDER, PLACE, &mut || true) {
+    /// Puts what was copied or cut on the desktop. `moves` says that Shift is
+    /// held.
+    fn paste(&mut self, moves: bool) {
+        match act::paste(&mut Disk, FOLDER, PLACE, moves, &mut || true) {
             Pasted::Nothing => test_line!("icons", "{}", several::NOTHING_TO_PASTE),
             Pasted::Done { names, .. } => {
                 test_line!("icons", "pasted {} into {FOLDER}", names.join(", "));
@@ -1490,7 +1491,7 @@ impl View {
         {
             // Not a folder into itself, and nothing to where it is.
             let sources = act::paths_of(FOLDER, &self.chosen_entries());
-            return match act::would_drop(&sources, &folder, false) {
+            return match act::would_drop(&sources, &folder, Wish::None) {
                 Dropping::Nothing => Drop::Nowhere,
                 Dropping::Move | Dropping::Copy => Drop::Into(over),
             };
@@ -1517,24 +1518,35 @@ impl View {
         Drop::Cells(moving.iter().map(|(index, _)| *index).zip(placed).collect())
     }
 
-    /// Moves what is chosen into the folder of an icon.
-    fn move_into(&mut self, index: usize) {
+    /// Puts what is chosen into the folder of an icon.
+    fn move_into(&mut self, index: usize, wish: Wish) {
         let Some(folder) = self.takes(index) else {
             return;
         };
         let sources = act::paths_of(FOLDER, &self.chosen_entries());
-        self.put_into(&sources, &folder, false);
+        let dropping = act::would_drop(&sources, &folder, wish);
+        self.put_into(&sources, &folder, dropping);
+    }
+
+    /// What letting go of what is chosen over the icon of a folder would do.
+    fn effect_into(&mut self, index: usize, wish: Wish) -> Effect {
+        let sources = act::paths_of(FOLDER, &self.chosen_entries());
+        let folder = self.takes(index);
+        folder.map_or(Effect::Nothing, |folder| act::effect_of(act::would_drop(&sources, &folder, wish)))
     }
 
     /// Puts the things at these paths into a folder that an icon stands
     /// for: moved, or as copies. Into the Recycle Bin they go as Delete
     /// puts them there.
-    fn put_into(&mut self, sources: &[String], folder: &str, copy: bool) {
+    fn put_into(&mut self, sources: &[String], folder: &str, dropping: Dropping) {
         if folder.eq_ignore_ascii_case(bin::FOLDER) {
-            self.bin_now(sources);
+            match act::delete_question_at_bin(&mut Disk, sources) {
+                Some(words) => self.ask_delete(&words, sources.to_vec()),
+                None => self.bin_now(sources),
+            }
             return;
         }
-        match act::drop_into(&mut Disk, sources, copy, folder, IN_THAT_FOLDER, &mut || true) {
+        match act::drop_into(&mut Disk, sources, dropping, folder, IN_THAT_FOLDER, &mut || true) {
             Pasted::Done { names, cut } => {
                 let done = if cut { "moved" } else { "copied" };
                 test_line!("icons", "{done} {} into {folder}", names.join(", "));
@@ -1559,11 +1571,12 @@ impl View {
     }
 
     /// The icons that were dragged inside the desktop are let go: `drop`
-    /// is what that does, one of the things [`Self::drop_at`] says.
-    fn let_go(&mut self, drop: Drop) {
+    /// is what that does, one of the things [`Self::drop_at`] says, and `wish`
+    /// what the keys say.
+    fn let_go(&mut self, drop: Drop, wish: Wish) {
         match drop {
             Drop::Nowhere | Drop::From(_) | Drop::Open(_) => test_line!("icons", "dropped where they were"),
-            Drop::Into(index) => self.move_into(index),
+            Drop::Into(index) => self.move_into(index, wish),
             Drop::Cells(cells) => self.move_to(&cells),
         }
     }
@@ -1589,22 +1602,17 @@ impl View {
     }
 
     /// What letting go of the things at `paths` at a point would do; the
-    /// table in the plan of this phase, row by row. `copy` says that the
-    /// key for a copy is held, `can_open` that a program can be handed
-    /// them all.
-    fn landing(&mut self, x: i32, y: i32, paths: &[String], copy: bool, can_open: bool) -> Landing {
+    /// table in the plan of this phase, row by row. `wish` is what the keys
+    /// say, `can_open` that a program can be handed them all.
+    fn landing(&mut self, x: i32, y: i32, paths: &[String], wish: Wish, can_open: bool) -> Landing {
         if !self.shown || paths.is_empty() {
             return Landing::Nothing;
         }
         if let Some(index) = self.item_at(x, y) {
             if let Some(folder) = self.takes(index) {
-                return match act::would_drop(paths, &folder, copy) {
+                return match act::would_drop(paths, &folder, wish) {
                     Dropping::Nothing => Landing::Nothing,
-                    dropping => Landing::Folder {
-                        index,
-                        folder,
-                        copy: dropping == Dropping::Copy,
-                    },
+                    dropping => Landing::Folder { index, folder, dropping },
                 };
             }
             if self.opens(index).is_some() {
@@ -1613,14 +1621,13 @@ impl View {
         }
         // The empty desktop, and the icon of a file: onto the desktop.
         let cell = self.grid.nearest_cell(x, y);
-        match act::would_drop(paths, FOLDER, copy) {
-            Dropping::Move => Landing::Desktop { cell, copy: false },
-            Dropping::Copy => Landing::Desktop { cell, copy: true },
+        match act::would_drop(paths, FOLDER, wish) {
+            dropping @ (Dropping::Move | Dropping::Copy) => Landing::Desktop { cell, dropping },
             // They are on the desktop already, as a File Explorer shows it
             // that shows this folder: their icons go to where they are let
             // go. The desktop itself, and what it lies in, goes nowhere.
             Dropping::Nothing => match cell {
-                Some(cell) if !copy && paths.iter().all(|source| path::parent(source).eq_ignore_ascii_case(FOLDER)) => {
+                Some(cell) if wish != Wish::Copy && paths.iter().all(|source| path::parent(source).eq_ignore_ascii_case(FOLDER)) => {
                     Landing::Places { cell }
                 }
                 _ => Landing::Nothing,
@@ -1631,14 +1638,14 @@ impl View {
     /// Something is carried over the desktop, and the pointer is here:
     /// shows where the things would go, and tells the system what letting
     /// go would do.
-    fn carried_over(&mut self, x: i32, y: i32, copy: bool, own: bool) {
-        self.over = Some((x, y, copy, own));
+    fn carried_over(&mut self, x: i32, y: i32, wish: Wish, own: bool) {
+        self.over = Some((x, y, wish, own));
         let before = self.hovered.take();
         self.change_item(before);
         let taken = match &self.drag {
             Drag::Icons {
                 grabbed, from, carried: true, ..
-            } if own && !copy => Some((*grabbed, *from)),
+            } if own && wish != Wish::Copy => Some((*grabbed, *from)),
             _ => None,
         };
         // Icons of the desktop go with the pointer, where they can be seen
@@ -1649,7 +1656,8 @@ impl View {
             let drop = self.drop_at(x, y, grabbed, from);
             let effect = match drop {
                 Drop::Nowhere | Drop::From(_) | Drop::Open(_) => Effect::Nothing,
-                Drop::Into(_) | Drop::Cells(_) => Effect::Move,
+                Drop::Into(index) => self.effect_into(index, wish),
+                Drop::Cells(_) => Effect::Move,
             };
             (drop, effect, String::new())
         } else {
@@ -1661,19 +1669,20 @@ impl View {
                 let can_open = act::can_open_all(&mut Disk, &paths);
                 (paths, can_open)
             });
-            let landing = self.landing(x, y, &paths, copy, can_open);
+            let landing = self.landing(x, y, &paths, wish, can_open);
             self.carried = Some((paths, can_open));
             let label = |index: usize| self.items.get(index).map_or("?", |item| item.label.as_str());
-            let how = |copy: bool| if copy { (Effect::Copy, "copy") } else { (Effect::Move, "move") };
             match landing {
                 Landing::Nothing => (Drop::Nowhere, Effect::Nothing, String::from("nothing")),
-                Landing::Folder { index, folder, copy } => {
-                    (Drop::Into(index), how(copy).0, format!("{} into {folder}, on {}", how(copy).1, label(index)))
+                Landing::Folder { index, folder, dropping } => {
+                    let effect = act::effect_of(dropping);
+                    (Drop::Into(index), effect, format!("{} into {folder}, on {}", effect.name(), label(index)))
                 }
                 Landing::Program { index } => (Drop::Open(index), Effect::Use, format!("open with {}", label(index))),
-                Landing::Desktop { cell, copy } => {
+                Landing::Desktop { cell, dropping } => {
                     let at = cell.map_or_else(|| String::from("no cell"), places::name_of);
-                    (cell.map_or(Drop::Nowhere, Drop::From), how(copy).0, format!("{} onto the desktop, at {at}", how(copy).1))
+                    let effect = act::effect_of(dropping);
+                    (cell.map_or(Drop::Nowhere, Drop::From), effect, format!("{} onto the desktop, at {at}", effect.name()))
                 }
                 Landing::Places { cell } => {
                     (Drop::From(cell), Effect::Move, format!("the icons go to {}", places::name_of(cell)))
@@ -1707,14 +1716,14 @@ impl View {
     }
 
     /// What was carried was let go over the desktop, at this point.
-    fn dropped(&mut self, x: i32, y: i32, copy: bool, own: bool) {
+    fn dropped(&mut self, x: i32, y: i32, wish: Wish, own: bool) {
         self.carried_away();
         // What was being typed is the name.
         self.end_naming(true);
         let taken = match &self.drag {
             Drag::Icons {
                 grabbed, from, carried: true, ..
-            } if own && !copy => Some((*grabbed, *from)),
+            } if own && wish != Wish::Copy => Some((*grabbed, *from)),
             _ => None,
         };
         if own {
@@ -1725,7 +1734,7 @@ impl View {
             // Icons of the desktop, on the desktop: as they always went.
             // Decided again, from where the button was let go.
             let drop = self.drop_at(x, y, grabbed, from);
-            self.let_go(drop);
+            self.let_go(drop, wish);
             return;
         }
         let paths = match drag::carried() {
@@ -1733,11 +1742,11 @@ impl View {
             _ => Vec::new(),
         };
         let can_open = act::can_open_all(&mut Disk, &paths);
-        match self.landing(x, y, &paths, copy, can_open) {
+        match self.landing(x, y, &paths, wish, can_open) {
             Landing::Nothing => test_line!("icons", "let go where nothing takes it"),
-            Landing::Folder { folder, copy, .. } => self.put_into(&paths, &folder, copy),
+            Landing::Folder { folder, dropping, .. } => self.put_into(&paths, &folder, dropping),
             Landing::Program { index } => self.open_with(index, &paths),
-            Landing::Desktop { cell, copy } => match act::drop_into(&mut Disk, &paths, copy, FOLDER, PLACE, &mut || true) {
+            Landing::Desktop { cell, dropping } => match act::drop_into(&mut Disk, &paths, dropping, FOLDER, PLACE, &mut || true) {
                 Pasted::Done { names, cut } => {
                     let done = if cut { "moved" } else { "copied" };
                     test_line!("icons", "{done} {} into {FOLDER}", names.join(", "));
@@ -1935,7 +1944,7 @@ impl View {
             OPEN => self.open_chosen(),
             CUT => self.copy(true),
             COPY => self.copy(false),
-            PASTE => self.paste(),
+            PASTE => self.paste(false),
             PASTE_SHORTCUT => self.paste_shortcuts(),
             RENAME => self.rename(),
             DELETE => self.delete(false),
@@ -2027,7 +2036,8 @@ impl View {
             Key::Character('x') if ctrl => self.copy(true),
             Key::Character('v') if ctrl => {
                 self.wanted = None;
-                self.paste();
+                // With Shift, what comes from another disk is moved.
+                self.paste(held.shift);
             }
             Key::Character('n') if ctrl && held.shift => {
                 self.wanted = None;
@@ -2198,7 +2208,7 @@ impl View {
                 self.go_with(None);
                 let drop = core::mem::replace(&mut self.drop, Drop::Nowhere);
                 self.change_drop(&drop);
-                self.let_go(drop);
+                self.let_go(drop, Wish::None);
             }
             Drag::Frame { from, to, .. } => {
                 for side in sides_of(frame_of(from, to)) {
@@ -2250,9 +2260,13 @@ impl View {
                     }
                 }
             }
-            WindowEvent::DragOver { x, y, modifiers, own } if self.shown => self.carried_over(x, y, modifiers.ctrl, own),
+            WindowEvent::DragOver { x, y, modifiers, own } if self.shown => {
+                self.carried_over(x, y, Wish::of(modifiers.ctrl, modifiers.shift), own);
+            }
             WindowEvent::DragLeave => self.carried_away(),
-            WindowEvent::Drop { x, y, modifiers, own } => self.dropped(x, y, modifiers.ctrl, own),
+            WindowEvent::Drop { x, y, modifiers, own } => {
+                self.dropped(x, y, Wish::of(modifiers.ctrl, modifiers.shift), own);
+            }
             WindowEvent::DragEnd { taken } => self.drag_ended(taken),
             WindowEvent::Menu(Some(id)) => self.chose(id),
             WindowEvent::Menu(None) => self.wanted = None,
@@ -2334,8 +2348,8 @@ impl View {
             // before it lets go.
             self.drop = Drop::Nowhere;
             self.all_changed = true;
-            if let Some((x, y, copy, own)) = self.over {
-                self.carried_over(x, y, copy, own);
+            if let Some((x, y, wish, own)) = self.over {
+                self.carried_over(x, y, wish, own);
             }
         }
     }

@@ -9,7 +9,8 @@
 //!
 //! Deleting puts a thing into the Recycle Bin (`duffos_desk::bin`), from
 //! where it can be brought back; what the bin does not take, and what is
-//! deleted with Shift held, is deleted for good after a question.
+//! deleted with Shift held, is deleted for good after a question. The bin is on
+//! the volume of the system, and takes nothing from any other.
 //!
 //! What is said is in the language in use. The name of a folder is not
 //! translated: it is what the folder is called on the disk.
@@ -20,7 +21,7 @@ use alloc::vec::Vec;
 use duffos_desk::bin::{self, Thing, Trouble};
 use duffos_desk::shortcut::{self, Points, Shortcut};
 use duffos_desk::standard;
-use duffos_explorer::drop::{self, Dropping};
+use duffos_explorer::drop::{self, Dropping, Wish};
 use duffos_explorer::ops::{self, Halt, Measure};
 use duffos_explorer::several::{self, Words};
 use duffos_explorer::{Files, Place, names, words};
@@ -28,8 +29,9 @@ use duffos_sdk::clipboard;
 use duffos_sdk::drag::Effect;
 use duffos_sdk::files::{FsError, Metadata, path};
 use duffos_sdk::gui::widgets;
-use duffos_sdk::lang::{Said, shown, tf, tr, tr_name};
+use duffos_sdk::lang::{Plain, Said, said, shown, tf, tr, tr_name};
 use duffos_sdk::programs::{self, Content};
+use duffos_sdk::{Error, volumes};
 
 use crate::{Kinds, Refusal, kinds};
 
@@ -39,10 +41,28 @@ pub const MAX_OPENED: usize = 8;
 
 /// The folders on the way to a folder, from the top: the names the user
 /// reads, not the path.
-pub fn way_to(folder: &str) -> Vec<&str> {
-    let mut way = alloc::vec![tr(Place::Computer.label())];
-    way.extend(path::components(folder));
-    way
+pub use duffos_sdk::gui::widgets::way_to;
+
+/// The disk that a path leads to, if nobody can tell what is there: it is not
+/// in the computer, or it is closed.
+pub fn missing_disk(path: &str) -> Option<&str> {
+    path::volume_of(path).filter(|_| volumes::of(path).is_err())
+}
+
+/// What to say of the disk that a path leads to, if that is not open any more.
+pub fn what_became_of_disk(target: &str) -> Option<Said> {
+    let disk = Plain(path::volume_of(target)?);
+    match volumes::of(target) {
+        Ok(_) => None,
+        Err(Error::DiskRemoved) => Some(said!("The disk {disk} was taken out.", disk = disk)),
+        Err(_) => Some(said!("The disk {disk} was closed.", disk = disk)),
+    }
+}
+
+/// A path as a window says it. On another disk it is the way there, for the
+/// folder that the volumes are in is one that people do not see.
+pub fn said_path(target: &str) -> String {
+    if path::volume_of(target).is_some() { way_to(target).join(" > ") } else { String::from(target) }
 }
 
 /// The names of entries, for the words about them.
@@ -72,10 +92,26 @@ pub fn measure(files: &mut dyn Files, folder: &str, entries: &[Metadata]) -> Mea
 
 // --- Deleting ------------------------------------------------------------------
 
-/// The question before the things are deleted for good.
+/// The question before the things are deleted for good. On a disk that the
+/// Recycle Bin takes nothing from, it says so.
 pub fn delete_question(files: &mut dyn Files, folder: &str, entries: &[Metadata]) -> Words {
     let things: Vec<(&str, bool)> = entries.iter().map(|entry| (entry.name.as_str(), entry.is_dir)).collect();
-    several::delete_question(&things, measure(files, folder, entries))
+    let mut words = several::delete_question(&things, measure(files, folder, entries));
+    if let Some(disk) = path::volume_of(folder) {
+        words.text.push(' ');
+        words.text.push_str(&several::no_bin_on(disk));
+    }
+    words
+}
+
+/// The same for things that were let go over the Recycle Bin, and are known
+/// by their paths. `None` if the bin takes them, or if they lie where the
+/// system keeps its own: those nobody deletes in passing.
+pub fn delete_question_at_bin(files: &mut dyn Files, targets: &[String]) -> Option<Words> {
+    let folder = path::parent(targets.first()?);
+    path::volume_of(folder)?;
+    let entries: Vec<Metadata> = targets.iter().filter_map(|target| files.metadata(target).ok()).collect();
+    (!entries.is_empty()).then(|| delete_question(files, folder, &entries))
 }
 
 /// How deleting went.
@@ -204,10 +240,13 @@ fn put(
 
 /// Puts what was copied or cut into the folder `into`. `place` is what
 /// the folder is called in a sentence: "in this folder", "on the desktop".
-pub fn paste(files: &mut dyn Files, into: &str, place: &'static str, go_on: &mut dyn FnMut() -> bool) -> Pasted {
+/// `moves` says that what was copied is to be moved if it comes from another
+/// volume (Shift is held): within a volume there is Cut for that.
+pub fn paste(files: &mut dyn Files, into: &str, place: &'static str, moves: bool, go_on: &mut dyn FnMut() -> bool) -> Pasted {
     let Some((sources, cut)) = clipboard::files() else {
         return Pasted::Nothing;
     };
+    let cut = pastes_by_moving(&sources, cut, into, moves);
     let pasted = put(files, &sources, cut, into, place, go_on);
     // What was cut has arrived, and is not pasted a second time.
     if cut && matches!(pasted, Pasted::Done { .. }) && clipboard::files().is_some_and(|(now, _)| now == sources) {
@@ -231,12 +270,12 @@ pub fn move_into(
 // --- Things that are dragged -----------------------------------------------------
 
 /// What letting go of the things at `sources` over the folder `into`
-/// would do: nothing, a move, or a copy if `copy` says that the key for
-/// one is held (`duffos_explorer::drop` has the rule). The Recycle Bin
-/// takes things as Delete does, whatever key is held: for it the answer is
-/// a move or nothing, and the one who asked puts them there with [`bin`].
-pub fn would_drop(sources: &[String], into: &str, copy: bool) -> Dropping {
-    drop::into_folder(sources, into, copy && !into.eq_ignore_ascii_case(bin::FOLDER))
+/// would do, with the keys that say `wish`: nothing, a move or a copy
+/// (`duffos_explorer::drop` has the rule). The Recycle Bin takes things as
+/// Delete does, whatever key is held: for it the answer is a move or nothing,
+/// and the one who asked puts them there with [`bin`].
+pub fn would_drop(sources: &[String], into: &str, wish: Wish) -> Dropping {
+    drop::into_folder(sources, into, if into.eq_ignore_ascii_case(bin::FOLDER) { Wish::Move } else { wish })
 }
 
 /// What a window answers the system about things that are dragged over a
@@ -250,18 +289,18 @@ pub fn effect_of(dropping: Dropping) -> Effect {
 }
 
 /// Things that were dragged are let go over the folder `into`: they are
-/// moved there, or copied, or left where they are, as [`would_drop`] says.
+/// moved there, or copied, or left where they are, as [`would_drop`] has said.
 /// `place` is what the folder is called in a sentence, as for [`paste`].
 /// The clipboard has no part in it. Not for the Recycle Bin: see [`bin`].
 pub fn drop_into(
     files: &mut dyn Files,
     sources: &[String],
-    copy: bool,
+    dropping: Dropping,
     into: &str,
     place: &'static str,
     go_on: &mut dyn FnMut() -> bool,
 ) -> Pasted {
-    match would_drop(sources, into, copy) {
+    match dropping {
         Dropping::Nothing => Pasted::Nothing,
         Dropping::Move => put(files, sources, true, into, place, go_on),
         Dropping::Copy => put(files, sources, false, into, place, go_on),
@@ -287,12 +326,18 @@ pub fn can_paste() -> bool {
 }
 
 /// What "Moving..." or "Copying..." the status line says while a paste
-/// goes on.
-pub fn pasting() -> &'static str {
+/// goes on; `moves` as for [`paste`].
+pub fn pasting(into: &str, moves: bool) -> &'static str {
     match clipboard::files() {
-        Some((_, true)) => tr("Moving..."),
+        Some((sources, cut)) if pastes_by_moving(&sources, cut, into, moves) => tr("Moving..."),
         _ => tr("Copying..."),
     }
+}
+
+/// Whether a paste into the folder `into` moves the things at `sources`: what was
+/// `cut`, and with `moves` as for [`paste`] what comes from another volume.
+pub fn pastes_by_moving(sources: &[String], cut: bool, into: &str, moves: bool) -> bool {
+    cut || moves && !sources.iter().any(|source| path::on_one_volume(source, into))
 }
 
 // --- Shortcuts -------------------------------------------------------------------

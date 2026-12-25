@@ -12,11 +12,12 @@
 //! done there is another matter than in a folder: a thing is brought back
 //! or deleted for good, and nothing is opened, named, made or pasted.
 //!
-//! "Computer" is another: it shows the disks, each with a bar that says
-//! how full it is and with the room that is left on it. A disk is opened
-//! like a folder, and what is shown then is the folder at its top. The bar
-//! at the top of the window says the way from there to the folder that is
-//! shown, and a click on a step of it goes there.
+//! "Computer" is another: it shows the disks as cards, which are in
+//! [`disks`]. A disk is opened like a folder, and what is shown then is the
+//! folder at its top. The bar at the top of the window says the way from there
+//! to the folder that is shown, and a click on a step of it goes there. When
+//! the disk goes that a window shows something of, the window shows what is
+//! left: the disks.
 //!
 //! Everything is said in the language of the user, and follows at once when
 //! another one is chosen. The places have a name in it too; the folders are
@@ -30,6 +31,8 @@
 
 extern crate alloc;
 
+mod disks;
+
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::rc::Rc;
@@ -38,7 +41,8 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 
 use duffos_desk::bin::{self, Thing};
-use duffos_explorer::drop::Dropping;
+use duffos_explorer::cards::Way;
+use duffos_explorer::drop::{Dropping, Wish};
 use duffos_explorer::ops::{self, Halt};
 use duffos_explorer::several;
 use duffos_explorer::words;
@@ -58,9 +62,12 @@ use duffos_sdk::gui::window::{Cursor, MouseButton, Window, WindowEvent};
 use duffos_sdk::lang::{self, Plain, Said, said, t, tf, tr, tr_name};
 use duffos_sdk::programs::{Content, types};
 use duffos_sdk::registry;
+use duffos_sdk::volumes::{self, Volume};
 use duffos_sdk::{clipboard, env, println, process, test_line, time};
 use files::act::{self, Back, Pasted};
 use files::{Asker, Asking, Disk, Kinds, Opening, archive};
+
+use disks::{Disks, Found};
 
 // The size of the client area of a new window, and the smallest the
 // program can work with.
@@ -87,10 +94,6 @@ const FIRST_FOLDER: &str = "/Home";
 /// the folder that is shown: the disks. It is no folder, and nothing on a
 /// disk can be called so, because no name has a colon in it.
 const COMPUTER: &str = "/:computer";
-/// What a disk is called that has no name of its own.
-const DISK: &str = t!("Local Disk");
-/// The picture of a disk: a flat box with a slot and a light.
-const DISK_ICON: &str = "#5B7083 block 4 16 56 32 6; #FFFFFF line 14 38 32 38 4; #BFDCF5 disc 49 38 3";
 /// The picture of the place "Recycle Bin": a bin in lines of the colour of
 /// the text, like the pictures of the other places. The picture the system
 /// has for the bin is a coloured one, for the desktop and for menus.
@@ -99,6 +102,9 @@ const BIN_ICON: &str =
 /// What the status bar says where something is asked for among the disks
 /// that is done with files and folders.
 const OPEN_THE_DISK: &str = t!("Open the disk to work with what is on it.");
+/// What it says where something is asked for about a disk, and none is
+/// selected.
+const SELECT_A_DISK: &str = t!("Select a disk first.");
 /// Where something is, in a sentence: in the folder that is shown, and in
 /// another one.
 const IN_THIS_FOLDER: &str = t!("in this folder");
@@ -107,17 +113,6 @@ const IN_THAT_FOLDER: &str = t!("in that folder");
 const CELL: i32 = CELL_W as i32;
 const SMALL: i32 = icons::SMALL as i32;
 const HUGE: i32 = icons::HUGE as i32;
-/// A disk among the disks of the computer: how large it is shown, at least,
-/// and the room between two of them.
-const DISK_W: i32 = 264;
-const DISK_H: i32 = 70;
-const DISK_GAP: i32 = 10;
-/// Room at the left of the disks and of the heading above them, and where
-/// the first disk begins below the top of the list.
-const DISKS_LEFT: i32 = 16;
-const DISKS_TOP: i32 = 40;
-/// Height of the bar that shows how full a disk is.
-const BAR: i32 = 12;
 /// Room around the name of a step of the way, where a click counts and the
 /// pointer shows.
 const STEP_ROOM: i32 = 5;
@@ -186,6 +181,9 @@ const SHORTCUT: u16 = 19;
 const EXTRACT_HERE: u16 = 40;
 const EXTRACT_TO: u16 = 41;
 const COMPRESS: u16 = 42;
+/// What is done with a disk.
+const EJECT: u16 = 43;
+const CHECK: u16 = 44;
 /// The items for the places follow from these numbers on.
 const PLACE_OPEN: u16 = 20;
 const PLACE_WINDOW: u16 = 30;
@@ -211,24 +209,11 @@ type Things = Rc<RefCell<Vec<Thing>>>;
 /// it lies below the folder of the bin), with the moment it was deleted
 /// for a date.
 ///
-/// "Computer" is no folder at all: what is listed there are the disks,
-/// and there is one, called as its volume is.
+/// "Computer" is no folder at all: what is listed there are the disks.
 struct Shown {
     things: Things,
+    disks: Found,
     disk: Asking,
-}
-
-/// What a disk is called: as its volume, if that has a name.
-fn disk_name(disk: Option<&fs::VolumeInfo>) -> String {
-    match disk.map(|disk| disk.label.trim()) {
-        Some(label) if !label.is_empty() => String::from(label),
-        _ => String::from(tr(DISK)),
-    }
-}
-
-/// How much room is left on a disk, in words: "81.8 MB free of 95.9 MB".
-fn disk_room(disk: &fs::VolumeInfo) -> Said {
-    said!("{free} free of {total}", free = words::Size(disk.free_bytes), total = words::Size(disk.total_bytes))
 }
 
 impl Files for Shown {
@@ -236,13 +221,7 @@ impl Files for Shown {
         let mut things = self.things.borrow_mut();
         things.clear();
         if folder == COMPUTER {
-            let disk = fs::info().ok();
-            return Ok(alloc::vec![Metadata {
-                name: disk_name(disk.as_ref()),
-                is_dir: true,
-                size: 0,
-                modified: None,
-            }]);
+            return disks::entries(&self.disks);
         }
         if Place::of(folder) != Some(Place::Bin) {
             return self.disk.list(folder);
@@ -286,16 +265,21 @@ impl Files for Shown {
     fn sync(&mut self, path: &str) -> Result<(), FsError> {
         self.disk.sync(path)
     }
+
+    fn is_in_order(&self, path: &str) -> bool {
+        path == COMPUTER
+    }
 }
 
 /// The volume for things that come into a folder, and what an administrator is asked for if he
 /// has to allow that.
 fn bringing(paths: &[String], moves: bool, folder: &str) -> Asking {
     let what = several::called(&act::names_in(paths));
+    let place = act::said_path(folder);
     let reason = if moves {
-        said!("Move {what} to {folder}", what = what, folder = Plain(folder))
+        said!("Move {what} to {folder}", what = what, folder = Plain(&place))
     } else {
-        said!("Copy {what} to {folder}", what = what, folder = Plain(folder))
+        said!("Copy {what} to {folder}", what = what, folder = Plain(&place))
     };
     Asking::to(reason, paths.iter().map(String::as_str).chain([folder]))
 }
@@ -338,6 +322,9 @@ enum Target {
     /// An entry of the list, by its number in the list. Among the disks
     /// of the computer, a disk.
     Row(usize),
+    /// Among the disks, the part of one that closes it so that it can be taken
+    /// out.
+    Eject(usize),
     /// The part of the list where no entry is.
     List,
     Scrollbar,
@@ -368,10 +355,10 @@ enum Drag {
 /// let go now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Over {
-    /// Where the pointer is, and whether the key for a copy is held.
+    /// Where the pointer is, and what the keys say that are held.
     x: i32,
     y: i32,
-    copy: bool,
+    wish: Wish,
     /// The part of the window the pointer is over.
     under: Target,
     /// The part that stands for the folder that would take the things: a
@@ -460,11 +447,14 @@ struct View {
     model: Explorer,
     /// What the Recycle Bin holds, while it is the bin that is shown.
     things: Things,
-    /// The disk: what it is called, how large it is and how much of it is
-    /// free. Asked for when the window opens, for the name, and again
-    /// whenever the disks are what is shown.
-    disk: Option<fs::VolumeInfo>,
-    disk_icon: Icon,
+    /// The disk of the system, for what it is called. Asked for when the window
+    /// opens.
+    disk: Option<Volume>,
+    /// The disks of the computer, for when they are what is shown.
+    disks: Disks,
+    /// A click has just opened a disk: the second one of a double click is not
+    /// for what the list has shown since at that place.
+    clicked_disk: bool,
     /// What the kinds of files are called and look like.
     kinds: Rc<RefCell<Kinds>>,
     /// Says when the registry names a kind differently.
@@ -566,7 +556,9 @@ impl View {
         let kinds_watch = registry::Watch::new(types::BRANCH).ok();
         let kinds = Rc::new(RefCell::new(Kinds::default()));
         let things: Things = Rc::new(RefCell::new(Vec::new()));
-        let mut model = Explorer::new(folder, 1, &mut Shown { things: things.clone(), disk: Asking::nobody() });
+        let disks = Disks::new();
+        let shown = &mut Shown { things: things.clone(), disks: disks.found.clone(), disk: Asking::nobody() };
+        let mut model = Explorer::new(folder, 1, shown);
         let namer = kinds.clone();
         let binned = things.clone();
         // The column of the kinds says, in the bin, where a thing was, and
@@ -575,14 +567,13 @@ impl View {
             Some(thing) => where_was(thing),
             None => lang::shown(&namer.borrow_mut().name_of(entry)).to_string(),
         }));
-        Self {
+        let mut view = Self {
             window,
             model,
             things,
-            disk: fs::info().ok(),
-            // The picture the system has for a computer, should the
-            // drawing not be read.
-            disk_icon: Icon::from_description(DISK_ICON).unwrap_or(Icon::Computer),
+            disk: volumes::of(path::ROOT).ok(),
+            disks,
+            clicked_disk: false,
             kinds,
             kinds_watch,
             language: appearance::look().language,
@@ -611,7 +602,13 @@ impl View {
             told: String::new(),
             told_list: String::new(),
             told_selected: String::new(),
+        };
+        if view.in_computer() {
+            view.sync();
+        } else {
+            view.leave_if_gone();
         }
+        view
     }
 
     // --- Where things are --------------------------------------------------
@@ -626,14 +623,14 @@ impl View {
         self.model.folder() == COMPUTER
     }
 
-    /// What the disk is called.
+    /// What the disk of the system is called.
     fn disk_name(&self) -> String {
-        disk_name(self.disk.as_ref())
+        String::from(self.disk.as_ref().map_or(tr(Place::Computer.label()), Volume::title))
     }
 
     /// What a folder is called where the window names it: as
-    /// [`title_of`] calls it, but the folder at the top of the disk as the
-    /// disk, and what is above it "Computer".
+    /// [`title_of`] calls it, but the folder at the top of the disk of the
+    /// system as that disk, and what is above it "Computer".
     fn name_of(&self, folder: &str) -> String {
         if folder == COMPUTER {
             String::from(tr(Place::Computer.label()))
@@ -650,6 +647,7 @@ impl View {
             return self.model.status();
         }
         match self.model.total() {
+            _ if self.disks.is_looking() => said!("Looking at the disks..."),
             1 => said!("1 disk"),
             disks => said!("{count} disks", count = Plain(disks)),
         }
@@ -708,25 +706,9 @@ impl View {
             size_x,
             date_x,
             right,
-            // All the disks are shown at once: there are few.
+            // The disks are scrolled by themselves.
             rows: if in_computer { self.model.entries().len().max(1) } else { (list.h / ROW).max(1) as usize },
         }
-    }
-
-    /// Where a disk stands among the disks: side by side, as many as there
-    /// is room for, and the others below.
-    fn disk_rect(&self, layout: &Layout, index: usize) -> Rect {
-        let room = (layout.right - layout.list.x - 2 * DISKS_LEFT).max(0);
-        // Wide enough for the line about the room that is left.
-        let words = self.disk.as_ref().map_or(0, |disk| font::text_width(&lang::shown(&disk_room(disk)).to_string()));
-        let width = DISK_W.max(12 + HUGE + 12 + words + 12);
-        let across = ((room + DISK_GAP) / (width + DISK_GAP)).max(1) as usize;
-        Rect::new(
-            layout.list.x + DISKS_LEFT + (index % across) as i32 * (width + DISK_GAP),
-            layout.list.y + DISKS_TOP + (index / across) as i32 * (DISK_H + DISK_GAP),
-            width.min(room),
-            DISK_H,
-        )
     }
 
     /// The way to what the window shows, a step for each thing on it: the
@@ -740,12 +722,18 @@ impl View {
         } else {
             steps.push((String::from(tr(Place::Computer.label())), String::from(COMPUTER)));
             if !self.in_computer() {
-                steps.push((self.disk_name(), String::from(path::ROOT)));
+                // The folder the other volumes are in is none that people see.
+                let is_beside = path::volume_of(self.model.folder()).is_some();
+                if !is_beside {
+                    steps.push((self.disk_name(), String::from(path::ROOT)));
+                }
                 let mut folder = String::new();
-                for name in path::components(self.model.folder()) {
+                for (index, name) in path::components(self.model.folder()).enumerate() {
                     folder.push(path::SEPARATOR);
                     folder.push_str(name);
-                    steps.push((String::from(name), folder.clone()));
+                    if index > 0 || !is_beside {
+                        steps.push((String::from(name), folder.clone()));
+                    }
                 }
             }
         }
@@ -821,16 +809,12 @@ impl View {
         if let Some(index) = (0..Place::ALL.len()).find(|&index| self.place_rect(&layout, index).contains(x, y)) {
             return Target::Place(index);
         }
+        if self.scrollbar.contains(x, y) {
+            return Target::Scrollbar;
+        }
         if self.in_computer() {
             // The disks stand where the list of a folder does.
-            if !layout.list.contains(x, y) {
-                return Target::Nothing;
-            }
-            let disk = (0..self.model.entries().len()).find(|&index| self.disk_rect(&layout, index).contains(x, y));
-            return disk.map_or(Target::List, Target::Row);
-        }
-        if self.scrollbar.needed() && self.scrollbar.contains(x, y) {
-            return Target::Scrollbar;
+            return if layout.list.contains(x, y) { self.disk_target(&layout, x, y) } else { Target::Nothing };
         }
         for column in [Column::Name, Column::Kind, Column::Size, Column::Modified] {
             if self.header_rect(&layout, column).contains(x, y) {
@@ -854,8 +838,32 @@ impl View {
         let layout = self.layout();
         self.search.place(layout.search);
         self.model.set_rows(layout.rows);
-        self.scrollbar
-            .set(layout.scrollbar, self.model.entries().len(), layout.rows, self.model.top());
+        if self.in_computer() {
+            self.arrange_disks(&layout);
+        } else {
+            self.scrollbar
+                .set(layout.scrollbar, self.model.entries().len(), layout.rows, self.model.top());
+        }
+    }
+
+    /// The scroll bar was moved.
+    fn scroll_to(&mut self, top: usize) {
+        if self.in_computer() {
+            self.disks.top = top as i32;
+        } else {
+            self.model.scroll_to(top);
+        }
+        self.stale = true;
+    }
+
+    /// Scrolls by so many entries. Returns whether there was room for that.
+    fn scroll(&mut self, rows: isize) -> bool {
+        if self.in_computer() {
+            return self.scroll_disks(rows);
+        }
+        let top = self.model.top();
+        self.model.scroll(rows);
+        self.model.top() != top
     }
 
     // --- Drawing -----------------------------------------------------------
@@ -877,19 +885,19 @@ impl View {
         painter.fill(layout.status, theme::CHROME_INACTIVE);
         painter.fill(Rect::new(0, layout.status.y, bounds.w, 1), theme::DIVIDER);
         let y = text_y(layout.status) + 1;
-        let after = painter.text(theme::PADDING, y, &lang::shown(&self.status()).to_string(), theme::TEXT_MUTED);
+        // While the disks are looked for, that stands where they will be.
+        let status = if self.in_computer() && self.disks.is_looking() {
+            String::new()
+        } else {
+            lang::shown(&self.status()).to_string()
+        };
+        let after = painter.text(theme::PADDING, y, &status, theme::TEXT_MUTED);
         let about;
         let words = if !self.message.is_empty() {
             &self.message
         } else if self.in_computer() {
             // The disk that is selected, and the room on it.
-            about = match (self.model.selected_entry(), &self.disk) {
-                (Some(entry), Some(disk)) => {
-                    format!("{} - {}, {}", entry.name, tr("Disk"), lang::shown(&disk_room(disk)))
-                }
-                (Some(entry), None) => format!("{} - {}", entry.name, tr("Disk")),
-                (None, _) => String::new(),
-            };
+            about = self.about_chosen_disk();
             &about
         } else if let Some(entry) = self.model.selected_entry() {
             let kind = self.kinds.borrow_mut().name_of(entry);
@@ -924,6 +932,9 @@ impl View {
                 theme::TEXT_MUTED,
                 Weight::Regular,
             );
+        }
+        if self.in_computer() {
+            self.paint_disk_hint(&mut painter, &layout);
         }
     }
 
@@ -1016,66 +1027,6 @@ impl View {
         }
     }
 
-    /// The disks of the computer, where the list of a folder is otherwise:
-    /// each with its picture, its name, a bar that shows how full it is,
-    /// and the room that is left on it.
-    fn paint_disks(&self, painter: &mut Painter<'_, '_>, layout: &Layout) {
-        let left = layout.list.x + DISKS_LEFT;
-        let right = layout.right - DISKS_LEFT;
-        // The heading, and a line from it to the right.
-        let heading = Rect::new(left, layout.list.y + 10, (right - left).max(0), 20);
-        let after = painter.bold(left, text_y(heading), tr("Disks"), theme::TEXT);
-        painter.fill(Rect::new(after + 10, heading.y + heading.h / 2, (right - after - 10).max(0), 1), theme::DIVIDER);
-
-        let entries = self.model.entries();
-        let active = self.focused && !self.search.is_focused();
-        for (index, entry) in entries.iter().enumerate() {
-            let area = self.disk_rect(layout, index);
-            if area.bottom() > layout.list.bottom() {
-                break;
-            }
-            if self.takes() == Some(Target::Row(index)) {
-                // What is carried would go onto this disk.
-                painter.panel(area, theme::RADIUS_CONTROL, theme::SELECTION, theme::ACCENT_MARK);
-            } else if self.model.is_chosen(index) {
-                let color = if active { theme::SELECTION } else { theme::HOVER_CHROME };
-                painter.round(area, theme::RADIUS_CONTROL, color);
-            } else if self.hover == Target::Row(index) {
-                painter.round(area, theme::RADIUS_CONTROL, theme::HOVER);
-            }
-            painter.icon(self.disk_icon, icons::HUGE, area.x + 12, area.y + (area.h - HUGE) / 2, theme::TEXT);
-            let x = area.x + 12 + HUGE + 12;
-            let room = (area.right() - 12 - x).max(0);
-            let name = Rect::new(x, area.y + 7, room, 18);
-            painter.text_fitted(x, text_y(name), label_of(&entry.name), room, theme::TEXT, Weight::Regular);
-
-            // The bar: as much of it filled as of the disk, and in another
-            // colour once less than a tenth of the disk is free.
-            let bar = Rect::new(x, name.bottom() + 3, room, BAR);
-            painter.fill(bar, theme::BORDER);
-            let inside = Rect::new(bar.x + 1, bar.y + 1, (bar.w - 2).max(0), bar.h - 2);
-            painter.fill(inside, theme::CHROME_INACTIVE);
-            let Some(disk) = self.disk.as_ref().filter(|disk| disk.total_bytes > 0) else {
-                continue;
-            };
-            let used = disk.total_bytes.saturating_sub(disk.free_bytes);
-            let filled = (u128::from(used) * inside.w as u128 / u128::from(disk.total_bytes)) as i32;
-            // A disk with something on it shows that, however little it is.
-            let filled = if used > 0 { filled.max(2).min(inside.w) } else { 0 };
-            let color = if disk.free_bytes < disk.total_bytes / 10 { theme::DANGER } else { theme::ACCENT_MARK };
-            painter.fill(Rect::new(inside.x, inside.y, filled, inside.h), color);
-            let free = Rect::new(x, bar.bottom() + 4, room, 18);
-            painter.text_fitted(x, text_y(free), &lang::shown(&disk_room(disk)).to_string(), room, theme::TEXT_MUTED, Weight::Regular);
-        }
-        if entries.is_empty() {
-            let words = match self.model.error() {
-                Some(error) => tf!("The disks cannot be shown. {why}", why = widgets::explain(error)),
-                None => tf!("No disk has \"{words}\" in its name.", words = self.model.search()),
-            };
-            painter.text(left, layout.list.y + DISKS_TOP + 4, &words, theme::TEXT_MUTED);
-        }
-    }
-
     fn paint_list(&self, painter: &mut Painter<'_, '_>, layout: &Layout) {
         let entries = self.model.entries();
         let folder = self.model.folder();
@@ -1165,9 +1116,13 @@ impl View {
             }
         }
         if entries.is_empty() {
-            let words = match self.model.error() {
-                Some(error) => tf!("This folder cannot be shown. {why}", why = widgets::explain(error)),
-                None => match (self.model.search(), self.in_bin()) {
+            let words = match (self.model.error(), path::volume_of(folder)) {
+                // Nobody can use the files of a disk meanwhile.
+                (Some(FsError::InUse), Some(disk)) => {
+                    tf!("The disk {disk} is being checked. What is on it is shown again when that is done.", disk = disk)
+                }
+                (Some(error), _) => tf!("This folder cannot be shown. {why}", why = widgets::explain(error)),
+                (None, _) => match (self.model.search(), self.in_bin()) {
                     ("", true) => String::from(tr(several::BIN_IS_EMPTY)),
                     ("", false) => String::from(tr("This folder is empty.")),
                     (words, true) => tf!("Nothing in the Recycle Bin has \"{words}\" in its name.", words = words),
@@ -1304,8 +1259,8 @@ impl View {
             // What the selected entry is taken for.
             let selected = match self.model.selected_entry() {
                 // Of a disk, the room on it.
-                Some(entry) if self.in_computer() => match &self.disk {
-                    Some(disk) => format!("kind of {}: Disk, {}", entry.name, disk_room(disk)),
+                Some(entry) if self.in_computer() => match self.chosen_disk() {
+                    Some(disk) => format!("kind of {}: Disk, {}", entry.name, disks::about(&disk)),
                     None => format!("kind of {}: Disk", entry.name),
                 },
                 Some(entry) => {
@@ -1330,11 +1285,7 @@ impl View {
     fn with_disk(&mut self, disk: Asking, read: impl FnOnce(&mut Explorer, &mut Shown)) {
         // Asked first: a change that comes in the middle must not be missed.
         self.generation = fs::generation();
-        read(&mut self.model, &mut Shown { things: self.things.clone(), disk });
-        // Among the disks, how full the disk is shows as well.
-        if self.in_computer() {
-            self.disk = fs::info().ok();
-        }
+        read(&mut self.model, &mut Shown { things: self.things.clone(), disks: self.disks.found.clone(), disk });
         self.read_at = time::uptime_ms();
         self.read_clock();
         self.stale = true;
@@ -1349,9 +1300,16 @@ impl View {
         self.clock_at = time::uptime_ms();
     }
 
-    /// Reads the folder again.
+    /// Reads the folder again, or asks again which disks there are.
     fn sync(&mut self) {
+        let generation = fs::generation();
+        if self.in_computer() {
+            self.ask_for_disks();
+        } else if self.leave_if_gone() {
+            return;
+        }
         self.with_disk(Asking::nobody(), |model, disk| model.refresh(disk));
+        self.generation = generation;
     }
 
     /// Looks whether something else changed the disk, or the day, and shows
@@ -1362,10 +1320,13 @@ impl View {
         if self.kinds_watch.as_mut().is_some_and(|watch| watch.wait(0).unwrap_or(false)) {
             self.forget_kinds();
         }
+        self.follow_disks();
         let now = time::uptime_ms();
         if fs::generation() != self.generation && now.saturating_sub(self.read_at) >= SETTLE_MS {
             // What a shortcut leads to may have come or gone.
             self.kinds.borrow_mut().forget_shortcuts();
+            self.sync();
+        } else if self.in_computer() && self.disks_are_busy() && now.saturating_sub(self.read_at) >= WATCH_MS {
             self.sync();
         } else if now.saturating_sub(self.clock_at) >= CLOCK_MS {
             let day = self.now.day;
@@ -1431,7 +1392,12 @@ impl View {
         self.arrange();
         let window = self.window.clone();
         let choice = dialog.run(&window, &mut |canvas| self.paint(canvas));
-        // The window is the program's own again.
+        self.window_is_back();
+        (choice, dialog.value())
+    }
+
+    /// The window is the program's own again, after a dialog had it.
+    fn window_is_back(&mut self) {
         self.drag = Drag::Nothing;
         self.start.release();
         self.forget_carried();
@@ -1441,7 +1407,6 @@ impl View {
         let (width, height) = self.window.size();
         self.size = (width as i32, height as i32);
         self.stale = true;
-        (choice, dialog.value())
     }
 
     fn tell(&mut self, title: &str, text: &str) {
@@ -1496,8 +1461,13 @@ impl View {
     /// Shows another folder. Where only an administrator may look, one is asked: the user wants
     /// to go there. For what the window reads by itself nobody is asked, nor for going back.
     fn go_to(&mut self, folder: &str) {
+        if folder == COMPUTER || volumes::is_their_folder(folder) {
+            self.show_disks(None);
+            return;
+        }
         self.with_disk(Self::looking_into(folder), |model, disk| model.go_to(folder, disk));
         self.moved();
+        self.leave_if_gone();
     }
 
     fn looking_into(folder: &str) -> Asking {
@@ -1505,38 +1475,40 @@ impl View {
     }
 
     fn go_back(&mut self) {
-        if self.model.can_go_back() {
-            // Coming back out of a disk, that disk is the selected one.
-            let out_of_disk = self.model.folder() == path::ROOT;
-            self.with_disk(Asking::nobody(), |model, disk| {
-                model.go_back(disk);
-            });
-            if out_of_disk && self.in_computer() {
-                self.model.select(Some(0));
-            }
-            self.moved();
+        if !self.model.can_go_back() {
+            return;
         }
+        // Coming back out of a disk, that disk is the selected one.
+        let from = String::from(self.model.folder());
+        self.with_disk(Asking::nobody(), |model, disk| {
+            model.go_back(disk);
+        });
+        if self.in_computer() {
+            self.sync();
+            if path::is_a_volume(&from) {
+                self.select_disk(path::volume_of(&from).unwrap_or(""));
+            }
+        }
+        self.moved();
+        self.leave_if_gone();
     }
 
     /// Shows what is above what is shown: the folder a folder lies in, and
-    /// above the folder at the top of the disk the disks, with that disk
+    /// above the folder at the top of a disk the disks, with that disk
     /// selected.
     fn go_up(&mut self) {
         if self.in_computer() {
             return;
         }
-        if self.model.folder() == path::ROOT {
-            self.with_disk(Asking::nobody(), |model, disk| {
-                model.go_to(COMPUTER, disk);
-                model.select(Some(0));
-            });
-            self.moved();
-        } else if self.model.can_go_up() {
-            let above = Self::looking_into(path::parent(self.model.folder()));
-            self.with_disk(above, |model, disk| {
+        let from = String::from(self.model.folder());
+        if path::is_a_volume(&from) {
+            self.show_disks(Some(path::volume_of(&from).unwrap_or("")));
+        } else {
+            self.with_disk(Self::looking_into(path::parent(&from)), |model, disk| {
                 model.go_up(disk);
             });
             self.moved();
+            self.leave_if_gone();
         }
     }
 
@@ -1657,9 +1629,7 @@ impl View {
     fn open_selected(&mut self, choosing: bool) {
         // A disk is opened as the folder at its top.
         if self.in_computer() {
-            if !self.model.chosen().is_empty() {
-                self.go_to(path::ROOT);
-            }
+            self.open_disk();
             return;
         }
         // A thing in the bin is brought back before it is opened.
@@ -2079,7 +2049,9 @@ impl View {
         self.tell(&title, &tf!("{name} was not started: {why}.", name = tr_name("Archive"), why = why));
     }
 
-    fn paste(&mut self) {
+    /// Pastes what was copied or cut into the folder that is shown. `moves` says
+    /// that Shift is held: what was copied on another disk is moved then.
+    fn paste(&mut self, moves: bool) {
         if self.only_on_a_disk() || self.nothing_into_bin() {
             return;
         }
@@ -2089,11 +2061,12 @@ impl View {
         }
         let here = String::from(self.model.folder());
         let mut disk = match clipboard::files() {
-            Some((paths, cut)) => bringing(&paths, cut, &here),
+            Some((paths, cut)) => bringing(&paths, act::pastes_by_moving(&paths, cut, &here, moves), &here),
             None => Asking::nobody(),
         };
-        let result =
-            self.busy(act::pasting(), &mut disk, |files, go_on| act::paste(files, &here, IN_THIS_FOLDER, go_on));
+        let result = self.busy(act::pasting(&here, moves), &mut disk, |files, go_on| {
+            act::paste(files, &here, IN_THIS_FOLDER, moves, go_on)
+        });
         self.search.set_text("");
         self.model.set_search("");
         self.sync();
@@ -2155,9 +2128,12 @@ impl View {
         let shown = || String::from(if self.in_bin() { Place::Bin.path() } else { self.model.folder() });
         match under {
             Target::Place(index) => (under, Some(String::from(Place::ALL[index].path()))),
-            // Among the disks, a disk takes what is carried into the
+            // Among the disks, one that is open takes what is carried into the
             // folder at its top, and the room around the disks nothing.
-            Target::Row(_) if self.in_computer() => (under, Some(String::from(path::ROOT))),
+            Target::Row(index) | Target::Eject(index) if self.in_computer() => {
+                let folder = self.disk_at(index).filter(|disk| disk.remark().is_none()).and_then(|disk| disk.path);
+                (if folder.is_some() { Target::Row(index) } else { Target::Nothing }, folder)
+            }
             Target::List if self.in_computer() => (Target::Nothing, None),
             Target::Row(index) if !self.in_bin() => {
                 let here = self.model.folder();
@@ -2178,7 +2154,7 @@ impl View {
 
     /// Works out what letting go at this point would do with what is
     /// carried, shows where it would go, and tells the system.
-    fn aim(&mut self, x: i32, y: i32, copy: bool) {
+    fn aim(&mut self, x: i32, y: i32, wish: Wish) {
         if self.carried.is_none() {
             self.carried = Some(match drag::carried() {
                 Some(Carried::Files(paths)) => paths,
@@ -2192,7 +2168,7 @@ impl View {
             _ => self.drop_place(under),
         };
         let effect = match (&self.carried, &folder) {
-            (Some(paths), Some(folder)) => act::effect_of(act::would_drop(paths, folder, copy)),
+            (Some(paths), Some(folder)) => act::effect_of(act::would_drop(paths, folder, wish)),
             _ => Effect::Nothing,
         };
         // The system first, then whoever reads along: a button that is let go
@@ -2214,7 +2190,7 @@ impl View {
         self.over = Some(Over {
             x,
             y,
-            copy,
+            wish,
             under,
             target,
             folder,
@@ -2223,12 +2199,12 @@ impl View {
     }
 
     /// Something is carried over the window, and the pointer is here.
-    fn carried_over(&mut self, x: i32, y: i32, copy: bool) {
+    fn carried_over(&mut self, x: i32, y: i32, wish: Wish) {
         if self.hover != Target::Nothing {
             self.hover = Target::Nothing;
             self.stale = true;
         }
-        self.aim(x, y, copy);
+        self.aim(x, y, wish);
         let list = self.layout().list;
         self.edge = if !list.contains(x, y) {
             0
@@ -2254,15 +2230,13 @@ impl View {
             return;
         }
         self.edged_at = now;
-        let top = self.model.top();
-        self.model.scroll(self.edge);
-        if self.model.top() == top {
+        if !self.scroll(self.edge) {
             return;
         }
         self.stale = true;
         // Another entry is under the pointer now.
-        if let Some((x, y, copy)) = self.over.as_ref().map(|over| (over.x, over.y, over.copy)) {
-            self.aim(x, y, copy);
+        if let Some((x, y, wish)) = self.over.as_ref().map(|over| (over.x, over.y, over.wish)) {
+            self.aim(x, y, wish);
         }
     }
 
@@ -2279,7 +2253,7 @@ impl View {
     /// moved or copied into the folder that part of the window stands for,
     /// and into the Recycle Bin as Delete would put it there. What comes
     /// of it is said as for a paste.
-    fn dropped(&mut self, x: i32, y: i32, copy: bool, own: bool) {
+    fn dropped(&mut self, x: i32, y: i32, wish: Wish, own: bool) {
         self.forget_carried();
         if own {
             // The drag that began here is over with this.
@@ -2295,13 +2269,16 @@ impl View {
             test_line!("explorer", "let go where nothing takes it");
             return;
         };
-        let dropping = act::would_drop(&paths, &folder, copy);
+        let dropping = act::would_drop(&paths, &folder, wish);
         if dropping == Dropping::Nothing {
             test_line!("explorer", "let go over {folder}: nothing to do");
             return;
         }
         if Place::of(&folder) == Some(Place::Bin) {
-            self.bin_now(&paths);
+            match act::delete_question_at_bin(&mut Disk, &paths) {
+                Some(question) => self.delete_after(&question, &paths),
+                None => self.bin_now(&paths),
+            }
             return;
         }
         let copy = dropping == Dropping::Copy;
@@ -2310,7 +2287,7 @@ impl View {
         let what = if copy { tr("Copying...") } else { tr("Moving...") };
         let mut disk = bringing(&paths, !copy, &folder);
         let result =
-            self.busy(what, &mut disk, |files, go_on| act::drop_into(files, &paths, copy, &folder, place, go_on));
+            self.busy(what, &mut disk, |files, go_on| act::drop_into(files, &paths, dropping, &folder, place, go_on));
         if shown {
             // What came is to be seen, whatever was searched for.
             self.search.set_text("");
@@ -2350,10 +2327,12 @@ impl View {
     /// selected.
     fn properties(&mut self) {
         let kinds = self.kinds.clone();
-        // Among the disks, the disk: there is the one.
+        // Among the disks, the one that is selected.
         if self.in_computer() {
-            let facts = self.disk_facts();
-            self.ask(Dialog::facts(tr("Properties"), &facts));
+            match self.disk_facts() {
+                Some(facts) => _ = self.ask(Dialog::facts(tr("Properties"), &facts)),
+                None => self.say(tr(SELECT_A_DISK)),
+            }
             return;
         }
         if self.in_bin() {
@@ -2379,9 +2358,11 @@ impl View {
             } else {
                 work(&mut Disk)
             }
-        } else if here == path::ROOT {
+        } else if path::is_a_volume(&here)
+            && let Some(facts) = self.disk_facts()
+        {
             // The disk as a whole.
-            self.disk_facts()
+            facts
         } else {
             // The folder that is shown.
             match fs::metadata(&here) {
@@ -2396,22 +2377,6 @@ impl View {
             }
         };
         self.ask(Dialog::facts(tr("Properties"), &facts));
-    }
-
-    /// What there is to know about the disk as a whole.
-    fn disk_facts(&mut self) -> Vec<(&'static str, String)> {
-        let mut facts: Vec<(&'static str, String)> = Vec::new();
-        facts.push((tr("Name"), self.disk_name()));
-        facts.push((tr("Kind"), String::from(tr("Disk"))));
-        match self.busy(tr("Counting..."), &mut Asking::nobody(), |files, _| ops::measure(files, path::ROOT)) {
-            Ok(measure) => facts.push((tr("Contains"), several::contents(measure))),
-            Err(error) => facts.push((tr("Contains"), String::from(widgets::explain(error)))),
-        }
-        if let Ok(info) = fs::info() {
-            facts.push((tr("Disk size"), words::size(info.total_bytes)));
-            facts.push((tr("Free space"), words::size(info.free_bytes)));
-        }
-        facts
     }
 
     // --- Menus -------------------------------------------------------------
@@ -2438,15 +2403,6 @@ impl View {
     /// nothing from.
     fn delete_label(targets: &[String]) -> &'static str {
         if act::go_to_bin(targets) { tr("Delete") } else { tr("Delete...") }
-    }
-
-    /// The menu for a disk among the disks of the computer.
-    fn disk_menu(&self) -> Vec<MenuItem> {
-        alloc::vec![
-            MenuItem::new(OPEN, tr("Open")).shortcut("Enter"),
-            MenuItem::separator(),
-            MenuItem::new(PROPERTIES, tr("Properties")).shortcut("Alt+Enter"),
-        ]
     }
 
     /// The menu for an entry of the list.
@@ -2495,9 +2451,6 @@ impl View {
     /// The menu for several entries that are selected together: what can
     /// be done with all of them at once.
     fn several_menu(&self) -> Vec<MenuItem> {
-        if self.in_computer() {
-            return self.disk_menu();
-        }
         if self.in_bin() {
             return self.thing_menu();
         }
@@ -2520,10 +2473,7 @@ impl View {
         let layout = self.layout();
         let row = self.model.mark().and_then(|mark| mark.checked_sub(self.model.top())).filter(|&row| row < layout.rows);
         let (x, y) = match row {
-            Some(row) if self.in_computer() => {
-                let area = self.disk_rect(&layout, row);
-                (area.x + 12 + HUGE + 12, area.bottom() - 4)
-            }
+            Some(row) if self.in_computer() => self.disk_menu_place(&layout, row),
             Some(row) => {
                 let area = self.row_rect(&layout, row);
                 (area.x + 14 + SMALL + 8, area.bottom() - 4)
@@ -2542,10 +2492,7 @@ impl View {
     fn folder_menu(&self) -> Vec<MenuItem> {
         // Nothing is made or pasted among the disks either.
         if self.in_computer() {
-            return alloc::vec![
-                MenuItem::new(REFRESH, tr("Refresh")).shortcut("F5"),
-                MenuItem::new(PROPERTIES, tr("Properties")).shortcut("Alt+Enter"),
-            ];
+            return alloc::vec![MenuItem::new(REFRESH, tr("Refresh")).shortcut("F5")];
         }
         // The Recycle Bin is emptied; nothing is made or pasted there.
         if self.in_bin() {
@@ -2612,7 +2559,7 @@ impl View {
         match id {
             OPEN => self.open_selected(false),
             OPEN_WITH => self.open_selected(true),
-            // A disk has no path that another window could be told.
+            // The menu of a disk has no such item.
             OPEN_WINDOW if self.in_computer() => {}
             OPEN_WINDOW => {
                 if let Some((_, target)) = self.chosen() {
@@ -2621,12 +2568,14 @@ impl View {
             }
             CUT => self.copy(true),
             COPY => self.copy(false),
-            PASTE => self.paste(),
+            PASTE => self.paste(false),
             RENAME => self.rename(),
             SHORTCUT => self.shortcut_on_desktop(),
             EXTRACT_HERE => self.extract(false),
             EXTRACT_TO => self.extract(true),
             COMPRESS => self.compress(),
+            EJECT => self.eject_disk(),
+            CHECK => self.check_disk(),
             DELETE => self.delete(false),
             RESTORE => self.restore(),
             EMPTY_BIN => self.empty_bin(),
@@ -2712,6 +2661,15 @@ impl View {
             Key::Left if alt => self.go_back(),
             Key::Enter if alt => self.properties(),
             _ if alt => {}
+            // The disks stand beside each other as well, and are dealt with one
+            // at a time.
+            Key::Up if self.in_computer() => self.step_disks(Way::Up),
+            Key::Down if self.in_computer() => self.step_disks(Way::Down),
+            Key::Left if self.in_computer() => self.step_disks(Way::Left),
+            Key::Right if self.in_computer() => self.step_disks(Way::Right),
+            Key::Home | Key::PageUp if self.in_computer() => self.choose_disk(last.map(|_| 0)),
+            Key::End | Key::PageDown if self.in_computer() => self.choose_disk(last),
+            Key::Character(' ' | 'a') if self.in_computer() && (ctrl || key.key == Key::Character(' ')) => {}
             Key::Up => self.step(-1, ctrl, shift),
             Key::Down => self.step(1, ctrl, shift),
             Key::PageUp => self.step(-page, ctrl, shift),
@@ -2737,7 +2695,7 @@ impl View {
             Key::Tab => self.search.set_focused(true),
             Key::Character('c') if ctrl => self.copy(false),
             Key::Character('x') if ctrl => self.copy(true),
-            Key::Character('v') if ctrl => self.paste(),
+            Key::Character('v') if ctrl => self.paste(shift),
             Key::Character('n') if ctrl && shift => self.create(true),
             Key::Character('f') if ctrl => {
                 self.search.set_focused(true);
@@ -2758,6 +2716,9 @@ impl View {
     fn mouse_down(&mut self, x: i32, y: i32, button: MouseButton, clicks: u8, held: Modifiers, new_closed: bool) {
         // Shift goes on from where the last click was, Ctrl adds to it.
         let (extend, add) = (held.shift, held.ctrl);
+        if core::mem::take(&mut self.clicked_disk) && clicks > 1 {
+            return;
+        }
         let target = self.target_at(x, y);
         if target == Target::Search {
             self.search.set_focused(true);
@@ -2789,6 +2750,14 @@ impl View {
                     self.open_new_menu();
                 }
             }
+            // A disk is opened when the button is let go on it, like a place.
+            (MouseButton::Left, Target::Row(index) | Target::Eject(index)) if self.in_computer() => {
+                self.choose_disk(Some(index));
+                self.message.clear();
+                self.drag = Drag::Button(target);
+                self.hover = target;
+                self.stale = true;
+            }
             (MouseButton::Left, Target::Back | Target::Up | Target::Way(_) | Target::Place(_) | Target::Header(_)) => {
                 self.drag = Drag::Button(target);
                 self.hover = target;
@@ -2797,7 +2766,7 @@ impl View {
             (MouseButton::Left, Target::Scrollbar) => {
                 self.drag = Drag::Scroll;
                 if let Some(top) = self.scrollbar.press(x, y) {
-                    self.model.scroll_to(top);
+                    self.scroll_to(top);
                 }
                 self.stale = true;
             }
@@ -2830,7 +2799,7 @@ impl View {
                 self.message.clear();
                 self.stale = true;
             }
-            (MouseButton::Right, Target::Row(index)) => {
+            (MouseButton::Right, Target::Row(index) | Target::Eject(index)) => {
                 // On one of several that are selected, the menu is for all
                 // of them; anywhere else, for the entry under the pointer.
                 if self.model.is_chosen(index) && self.model.chosen().len() > 1 {
@@ -2868,8 +2837,7 @@ impl View {
         match self.drag {
             Drag::Scroll => {
                 if let Some(top) = self.scrollbar.drag(x, y) {
-                    self.model.scroll_to(top);
-                    self.stale = true;
+                    self.scroll_to(top);
                 }
             }
             Drag::Search => {
@@ -2879,8 +2847,8 @@ impl View {
             // The system has the mouse: this was on its way before.
             Drag::Carried => {}
             // Nothing is dragged out of the Recycle Bin: a thing there is
-            // brought back first. And a disk stays where it is.
-            Drag::Rows { .. } if !self.in_bin() && !self.in_computer() && self.start.moved(x, y) => self.begin_drag(),
+            // brought back first.
+            Drag::Rows { .. } if !self.in_bin() && self.start.moved(x, y) => self.begin_drag(),
             Drag::Button(_) | Drag::Rows { .. } | Drag::Nothing => {
                 let hover = self.target_at(x, y);
                 if hover != self.hover {
@@ -2921,6 +2889,11 @@ impl View {
                 }
                 Target::Place(index) => self.go_to(shown_at(Place::ALL[index])),
                 Target::Header(column) => self.model.sort_by(column),
+                Target::Row(_) => {
+                    self.clicked_disk = true;
+                    self.open_disk();
+                }
+                Target::Eject(_) => self.eject_disk(),
                 _ => {}
             },
             _ => {}
@@ -2965,13 +2938,13 @@ impl View {
                 }
             }
             WindowEvent::Wheel { delta, .. } => {
-                let top = self.model.top();
-                self.model.scroll(delta as isize * WHEEL_ROWS);
-                self.stale |= self.model.top() != top;
+                self.stale |= self.scroll(delta as isize * WHEEL_ROWS);
             }
-            WindowEvent::DragOver { x, y, modifiers, .. } => self.carried_over(x, y, modifiers.ctrl),
+            WindowEvent::DragOver { x, y, modifiers, .. } => self.carried_over(x, y, Wish::of(modifiers.ctrl, modifiers.shift)),
             WindowEvent::DragLeave => self.forget_carried(),
-            WindowEvent::Drop { x, y, modifiers, own } => self.dropped(x, y, modifiers.ctrl, own),
+            WindowEvent::Drop { x, y, modifiers, own } => {
+                self.dropped(x, y, Wish::of(modifiers.ctrl, modifiers.shift), own);
+            }
             WindowEvent::DragEnd { taken } => self.drag_ended(taken),
             WindowEvent::Menu(chosen) => {
                 self.new_closed = core::mem::take(&mut self.new_open);
@@ -2994,7 +2967,8 @@ impl View {
             // The window has asked already how things are to look, and says
             // `Resized` in its place.
             WindowEvent::Appearance => {}
-            // No thread of this program posts anything.
+            // A disk has answered: what it says is looked for before the next
+            // event is.
             WindowEvent::Posted(_) => {}
             // The keys for music are for a program that plays something.
             WindowEvent::Media(_) => {}
@@ -3009,16 +2983,7 @@ impl Asker for View {
         self.arrange();
         let window = self.window.clone();
         let choice = chooser.run(&window, &mut |canvas| self.paint(canvas));
-        // The window is the program's own again.
-        self.drag = Drag::Nothing;
-        self.start.release();
-        self.forget_carried();
-        self.hover = Target::Nothing;
-        self.scrollbar.release();
-        self.search.release();
-        let (width, height) = self.window.size();
-        self.size = (width as i32, height as i32);
-        self.stale = true;
+        self.window_is_back();
         choice
     }
 
@@ -3042,8 +3007,10 @@ fn run(window: Rc<Window>, open: Option<String>) {
     // is what the icon "Computer" on the desktop asks for, and "Open in a
     // new window" at the place of that name.
     let folder = match open.as_deref() {
-        Some(folder) if path::normalize(path::ROOT, folder) == path::ROOT => COMPUTER,
-        Some(folder) => folder,
+        Some(folder) => match path::normalize(path::ROOT, folder) {
+            folder if folder == path::ROOT || volumes::is_their_folder(&folder) => COMPUTER,
+            _ => folder,
+        },
         None => FIRST_FOLDER,
     };
     let mut view = View::new(window, folder);
@@ -3054,10 +3021,11 @@ fn run(window: Rc<Window>, open: Option<String>) {
     }
     loop {
         view.follow_disk();
+        view.follow_disk_hint();
         view.refresh();
         // While the list moves under something that is carried at its
         // edge, the wait is as short as the steps of that.
-        let wait = if view.edge == 0 { WATCH_MS } else { EDGE_MS };
+        let wait = if view.edge == 0 && !view.disks.is_waiting() { WATCH_MS } else { EDGE_MS };
         let Some(mut event) = view.window.next_event_timeout(wait) else {
             view.edge_scroll();
             continue;

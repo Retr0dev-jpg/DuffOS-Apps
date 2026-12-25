@@ -71,6 +71,9 @@
 "The program \"{id}\"" = "Il programma \"{id}\""
 "The program \"{id}\", which this system does not have" = "\"{id}\", un programma che non c'è"
 "{path}, which is not there any more" = "{path}, che non c'è più"
+"The disk {disk} was taken out." = "Il disco {disk} è stato rimosso."
+"The disk {disk} was closed." = "Il disco {disk} è stato chiuso."
+"{path}, but the disk {disk} is not open" = "{path}, ma il disco {disk} non è aperto"
 "Nowhere: {why}" = "Da nessuna parte: {why}"
 "Unknown: the shortcut could not be read" = "Non si sa: non si può leggere"
 
@@ -124,6 +127,7 @@
 "This shortcut leads nowhere" = "Questo collegamento non porta da nessuna parte"
 "{name} stands for the program \"{id}\", and this system has no program of that name." = "{name} porta al programma \"{id}\", e in questo sistema non c'è un programma con quel nome."
 "{name} leads to {path}, and that is not there any more." = "{name} porta a {path}, che non c'è più."
+"{name} leads to something on the disk {disk}, and that disk is not open. Put it into the computer if it is not there, or open it under Computer in the File Explorer." = "{name} porta a qualcosa sul disco {disk}, e quel disco non è aperto. Se non c'è, inseriscilo nel computer; altrimenti aprilo da Computer in Esplora file."
 "{name} leads to {path}, which could not be read. {why}" = "{name} porta a {path}, che non si è potuto leggere. {why}"
 "{name} leads to a shortcut that leads to a shortcut, and so on. Nothing was opened." = "{name} porta a un collegamento che porta a un altro, e così via. Non è stato aperto nulla."
 
