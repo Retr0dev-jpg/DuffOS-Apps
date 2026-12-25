@@ -10,7 +10,7 @@ use duffos_print::send::{self, Errand, News, Original, Sent, Unsent, Watch};
 use duffos_print::{Language, Stop};
 use duffos_sdk::files::{self as fs, path};
 use duffos_sdk::gui::window::{Poster, Window};
-use duffos_sdk::print::jobs;
+use duffos_sdk::print::is_for_jobs;
 use duffos_sdk::registry::printers::{self, Printer};
 use duffos_sdk::sync::Mutex;
 use duffos_sdk::system::{self, LogLevel};
@@ -45,8 +45,8 @@ impl Task {
         let (&file, rest) = arguments.split_first()?;
         let (printer, rest) = rest.split_first()?;
         // Any program can start this one, and it removes the file at the end: it takes none that
-        // lies somewhere else.
-        if path::parent(file) != jobs() || path::file_name(file).is_none_or(|name| name == "." || name == "..") {
+        // lies somewhere else. That the other program may do so as well the system has looked at.
+        if !is_for_jobs(path::parent(file)) || path::file_name(file).is_none_or(|name| name == "." || name == "..") {
             return None;
         }
         let mut task = Self {
