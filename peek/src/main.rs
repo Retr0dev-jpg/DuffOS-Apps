@@ -27,6 +27,7 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use duffos_sdk::abi::Error;
 use duffos_sdk::gui::canvas::{Canvas, Rect};
 use duffos_sdk::gui::font::{CELL_H, CELL_W};
 use duffos_sdk::gui::keyboard::Key;
@@ -42,6 +43,7 @@ duffos_sdk::program! {
     id: "peek",
     name: "Peek",
     version: env!("CARGO_PKG_VERSION"),
+    asks: "files-read",
     window: "600x400",
     window_min: "320x200",
     icon: "#1F8A70 block 2 2 60 60 14; #FFFFFF ring 32 32 17 5, disc 32 32 6",
@@ -114,6 +116,12 @@ fn byte_lines(bytes: &[u8]) -> Vec<String> {
         .collect()
 }
 
+/// The lines in place of a file that cannot be read. The reason has one of its own: it can be a
+/// long one, and the list does not break lines.
+fn unreadable(name: &str, error: Error) -> Vec<String> {
+    alloc::vec![format!("{name} cannot be read:"), format!("{}.", shown(&fs::describe(error)))]
+}
+
 /// Reads the file and decides how to show it.
 fn look_at(path: &str) -> Shown {
     let name = path.rsplit('/').next().unwrap_or(path);
@@ -127,7 +135,7 @@ fn look_at(path: &str) -> Shown {
         Ok(found) => found.size,
         Err(error) => {
             return Shown {
-                lines: alloc::vec![format!("{name} cannot be read: {}.", shown(&fs::describe(error)))],
+                lines: unreadable(name, error),
                 about: String::from("Nothing to show"),
             };
         }
@@ -140,7 +148,7 @@ fn look_at(path: &str) -> Shown {
             Ok(count) => read += count,
             Err(error) => {
                 return Shown {
-                    lines: alloc::vec![format!("{name} cannot be read: {}.", shown(&fs::describe(error)))],
+                    lines: unreadable(name, error),
                     about: String::from("Nothing to show"),
                 };
             }
