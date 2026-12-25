@@ -80,7 +80,7 @@ fn about(next: Option<NextStart>) -> &'static str {
         None => t!("The next start is one like any other."),
         Some(NextStart::Safe) => t!("Only what is needed to put something right is started."),
         Some(NextStart::Recovery) => t!("DuffOS is put right before it is used again."),
-        Some(NextStart::Choices) => t!("The computer shows what it can start and waits for you."),
+        Some(NextStart::Choices) => t!("The computer shows what it can start and waits half a minute for you."),
         Some(NextStart::Previous) => t!("It runs once. The version that is used every day stays the same."),
         Some(NextStart::Firmware) => t!("The computer shows its own settings before it starts anything."),
         Some(NextStart::Check) => t!("The disk of the system is looked through for damage."),

@@ -398,7 +398,7 @@
 "The next start is one like any other." = "Il prossimo avvio è come tutti gli altri."
 "Only what is needed to put something right is started." = "Parte solo il necessario per rimettere a posto qualcosa."
 "DuffOS is put right before it is used again." = "DuffOS viene rimesso a posto prima di usarlo di nuovo."
-"The computer shows what it can start and waits for you." = "Il computer mostra che cosa può avviare e ti aspetta."
+"The computer shows what it can start and waits half a minute for you." = "Il computer mostra che cosa può avviare e ti aspetta per mezzo minuto."
 "It runs once. The version that is used every day stays the same." = "Vale una volta. La versione che si usa ogni giorno resta la stessa."
 "The computer shows its own settings before it starts anything." = "Il computer mostra le sue impostazioni prima di avviare qualcosa."
 "The disk of the system is looked through for damage." = "Si cercano danni sul disco del sistema."
