@@ -29,11 +29,16 @@
 //! The program keeps no picture of the whole desktop: it draws the
 //! rectangles that changed and hands each over. When it has something to
 //! ask or to tell, the program Message shows that in a window of its own.
+//!
+//! One thing it does has nothing to do with icons: as long as it runs, it has the
+//! computer look for new versions once a day (`daily.rs`).
 
 #![no_std]
 #![no_main]
 
 extern crate alloc;
+
+mod daily;
 
 use alloc::format;
 use alloc::rc::Rc;
@@ -2427,6 +2432,7 @@ fn main() -> i32 {
     );
     view.read();
     view.show();
+    let mut daily = daily::Daily::new();
     loop {
         let mut event = view.window.next_event_timeout(WATCH_MS);
         while let Some(happened) = event {
@@ -2441,5 +2447,6 @@ fn main() -> i32 {
         }
         view.look();
         view.show();
+        daily.look();
     }
 }

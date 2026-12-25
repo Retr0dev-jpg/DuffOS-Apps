@@ -6,7 +6,7 @@ publish.workspace = true
 description = "Desktop, a program of DuffOS: the icons on the background, which are the files and folders of /Home/Desktop."
 
 [dependencies]
-duffos-sdk = { workspace = true, features = ["gui"] }
+duffos-sdk = { workspace = true, features = ["gui", "catalogue"] }
 # What a shortcut is, where the icons stand and which ones a new desktop has.
 duffos-desk = { workspace = true }
 # Which icons are chosen, and the words for one thing and for several.
