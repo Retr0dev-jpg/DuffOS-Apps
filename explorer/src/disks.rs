@@ -17,7 +17,8 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 
 use duffos_explorer::cards::{Cards, Measures, Way};
-use duffos_explorer::{ops, several, words};
+use duffos_explorer::ops::{self, Halt};
+use duffos_explorer::{several, words};
 use duffos_sdk::files::{self as fs, FsError, Metadata, path};
 use duffos_sdk::gui::canvas::Rect;
 use duffos_sdk::gui::font::{self, Weight};
@@ -532,6 +533,11 @@ impl View {
         {
             self.disks.asked = None;
             self.disks_are_found(found);
+            // The answer to the next question may be there at once: only then is what the
+            // window knows shown.
+            if core::mem::take(&mut self.disks.again) {
+                self.ask_for_disks();
+            }
             if self.in_computer() {
                 let generation = self.generation;
                 self.with_disk(Asking::nobody(), |model, disk| model.refresh(disk));
@@ -539,9 +545,6 @@ impl View {
                 if let Some(name) = self.disks.wanted.take().filter(|_| self.model.selected().is_none()) {
                     self.select_disk(&name);
                 }
-            }
-            if core::mem::take(&mut self.disks.again) {
-                self.ask_for_disks();
             }
         }
         if let Some(mut work) = self.disks.work.take() {
@@ -617,7 +620,10 @@ impl View {
                 let title = tf!("{disk} was not opened", disk = disk.title());
                 self.tell(&title, explain(error));
             }
-            (Kind::Eject, Ok(())) => self.message = tf!("The disk {disk} was closed.", disk = disk.title()),
+            (Kind::Eject, Ok(())) => {
+                self.message = tf!("The disk {disk} was closed.", disk = disk.title());
+                self.disks.gone = Some((disk.name, self.message.clone()));
+            }
             (Kind::Eject, Err(error)) => {
                 let title = tf!("{disk} cannot be taken out yet", disk = disk.title());
                 let why = match error {
@@ -657,15 +663,15 @@ impl View {
         if self.is_at_work() {
             return;
         }
-        // The one that was asked for comes last: the notice is about that one.
-        let is_beside = |other: &&Volume| other.disk == disk.disk && other.id != disk.id && other.path.is_some();
-        let mut ids: Vec<u32> = match &*self.disks.found.borrow() {
-            Ok(disks) => disks.iter().filter(is_beside).map(|other| other.id).collect(),
-            Err(_) => Vec::new(),
-        };
-        ids.push(disk.id);
-        let what = tf!("Closing {disk}...", disk = disk.title());
-        self.begin(disk, Kind::Eject, &what, move || ids.iter().try_for_each(|&id| volumes::eject(id)).map_err(fs::error));
+        let checked = self.disks.found.borrow().as_ref().is_ok_and(|disks| {
+            disks.iter().any(|other| other.disk == disk.disk && other.progress.is_some())
+        });
+        if checked {
+            self.say(&tf!("{disk} can be taken out when the check is over.", disk = disk.title()));
+            return;
+        }
+        let (id, what) = (disk.id, tf!("Closing {disk}...", disk = disk.title()));
+        self.begin(disk, Kind::Eject, &what, move || volumes::take_out(id).map_err(fs::error));
     }
 
     // --- Looking for damage -------------------------------------------------------
@@ -738,20 +744,19 @@ impl View {
         if self.in_computer() {
             self.sync();
         }
-        let now = volumes::of(&path_of(disk));
+        let folder = path_of(disk);
         let title = tf!("Check of {disk}", disk = disk.title());
-        let found = match (&now, volumes::report(disk.id)) {
-            (Ok(_), Ok(found)) => found,
-            _ => {
-                self.message = tf!("The disk {disk} was taken out.", disk = disk.title());
-                self.stale = true;
-                return;
+        let (Ok(now), Ok(found)) = (volumes::of(&folder), volumes::report(disk.id)) else {
+            // Its disk is gone, or somebody has closed it by now.
+            if let Some(words) = act::what_became_of_disk(&folder) {
+                self.say(&shown(&words));
             }
+            return;
         };
         let found = found.trim_end();
         // Only a volume of DuffOS can be put right by it, and the text of the
         // others says what to do instead.
-        let is_damaged = now.is_ok_and(|now| now.is_damaged);
+        let is_damaged = now.is_damaged;
         if !is_damaged || disk.content != Content::Duff {
             let dialog = Dialog::message(&title, found);
             self.ask(if is_damaged { dialog.warning() } else { dialog });
@@ -809,11 +814,14 @@ impl View {
             facts.push((tr("State"), shown(&remark)));
         }
         if let Some(folder) = disk.path.as_deref().filter(|_| disk.progress.is_none()) {
-            let contains = match self.busy(tr("Counting..."), &mut Asking::nobody(), |files, _| ops::measure(files, folder)) {
-                Ok(measure) => several::contents(measure),
-                Err(error) => widgets::explain(error).into(),
-            };
-            facts.push((tr("Contains"), contains));
+            let counted = self
+                .busy(tr("Counting..."), &mut Asking::nobody(), |files, go_on| ops::measure_while(files, folder, go_on));
+            match counted {
+                Ok(measure) => facts.push((tr("Contains"), several::contents(measure))),
+                Err(Halt::Error(error)) => facts.push((tr("Contains"), widgets::explain(error).into())),
+                // The user does not want to wait for that.
+                Err(Halt::Stopped) => {}
+            }
         }
         facts.push((tr("Disk size"), words::size(disk.total_bytes)));
         if disk.path.is_some() {

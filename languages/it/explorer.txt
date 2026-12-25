@@ -44,6 +44,7 @@
 "{disk} was not opened" = "{disk} non è stato aperto"
 "{disk} cannot be opened: {why}" = "{disk} non si può aprire: {why}"
 "{disk} can be opened when the check is over." = "{disk} si potrà aprire alla fine del controllo."
+"{disk} can be taken out when the check is over." = "{disk} si potrà rimuovere alla fine del controllo."
 "{disk} cannot be taken out yet" = "{disk} non si può ancora rimuovere"
 "A program is at work with something on it. Close that program and try again." = "Un programma sta usando qualcosa su questo disco. Chiudi il programma e riprova."
 "Check..." = "Controlla..."

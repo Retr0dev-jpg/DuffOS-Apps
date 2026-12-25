@@ -1249,11 +1249,14 @@ impl View {
     /// that is free and ready to be typed over.
     fn create(&mut self, folder: bool) {
         let wanted = if folder { tr("New folder") } else { tr("New text file.txt") };
-        let name = names::free(wanted, &mut |name| ops::exists(&mut Disk, &path::join(FOLDER, name)));
-        let target = path::join(FOLDER, &name);
-        let made = if folder { fs::create_dir(&target) } else { fs::write(&target, &[], WriteMode::Replace) };
+        let wanted = path::join(FOLDER, wanted);
+        let target = ops::free_path(&mut Disk, &wanted);
+        let name: String = path::file_name(target.as_ref().unwrap_or(&wanted)).unwrap_or_default().into();
+        let made = target.and_then(|target| {
+            if folder { fs::create_dir(&target) } else { fs::write(&target, &[], WriteMode::Replace) }.map(|()| target)
+        });
         match made {
-            Ok(()) => {
+            Ok(target) => {
                 test_line!("icons", "made {target}");
                 self.put_at_wanted(core::slice::from_ref(&name));
                 self.read();
@@ -1335,7 +1338,7 @@ impl View {
         }
         let (source, target) = (path::join(FOLDER, &naming.name), path::join(FOLDER, &name));
         // The same name in other letters is no other thing.
-        if !name.eq_ignore_ascii_case(&naming.name) && ops::exists(&mut Disk, &target) {
+        if !name.eq_ignore_ascii_case(&naming.name) && ops::is_there(&mut Disk, &target) == Ok(true) {
             test_line!("icons", "the name stays {}", naming.name);
             let words = several::name_taken(&typed, PLACE);
             self.tell(&words.title, &words.text);

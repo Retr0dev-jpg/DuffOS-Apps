@@ -608,10 +608,10 @@ pub enum Back {
 pub fn restore(files: &mut dyn Files, thing: &Thing, keep_both: bool) -> Back {
     match bin::restore(files, thing, keep_both) {
         Ok(back) => Back::Done(back),
-        Err(Trouble::Taken) => {
-            let other = bin::name_beside(files, thing);
-            Back::Taken(several::restore_taken(&thing.name, &way_to(thing.home()).join(" > "), &other))
-        }
+        Err(Trouble::Taken) => match bin::name_beside(files, thing) {
+            Ok(other) => Back::Taken(several::restore_taken(&thing.name, &way_to(thing.home()).join(" > "), &other)),
+            Err(error) => Back::Failed(several::not_restored(&thing.name, widgets::explain(error))),
+        },
         Err(Trouble::Disk(error)) => Back::Failed(several::not_restored(&thing.name, widgets::explain(error))),
         Err(Trouble::Never) => Back::Failed(several::not_restored(&thing.name, tr("It is not in the Recycle Bin."))),
     }

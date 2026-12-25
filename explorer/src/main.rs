@@ -1345,7 +1345,8 @@ impl View {
 
     /// Does something that can take a while: the status bar says what, and
     /// what the user types and clicks in the meantime is not kept for
-    /// later. The work is told to stop when the window has to close.
+    /// later. The work is told to stop with Escape, and when the window has to
+    /// close.
     fn busy<R>(
         &mut self,
         what: &str,
@@ -1370,6 +1371,7 @@ impl View {
                         kept.retain(|other| core::mem::discriminant(other) != core::mem::discriminant(&event));
                         kept.push(event);
                     }
+                    WindowEvent::Key(key) if key.pressed && key.key == Key::Escape => stopped = true,
                     _ => {}
                 }
             }
@@ -1744,14 +1746,17 @@ impl View {
         } else {
             (tr("New text file"), tr("Name of the new text file:"), tr("New text file.txt"))
         };
-        let mut offered = names::free(wanted, &mut |name| ops::exists(&mut Disk, &path::join(&here, name)));
+        // A disk that does not say what is there refuses the thing itself as well, and that
+        // is told then.
+        let free = ops::free_path(&mut Disk, &path::join(&here, wanted)).unwrap_or_default();
+        let mut offered = String::from(path::file_name(&free).unwrap_or(wanted));
         loop {
             let Some(typed) = self.ask_name(title, question, &offered, tr("Create"), !folder) else {
                 return;
             };
             let name = if folder { typed } else { names::with_text_ending(&typed) };
             let target = path::join(&here, &name);
-            if ops::exists(&mut Disk, &target) {
+            if ops::is_there(&mut Disk, &target) == Ok(true) {
                 let words = several::name_taken(&name, IN_THIS_FOLDER);
                 self.tell(&words.title, &words.text);
                 offered = name;
@@ -1802,7 +1807,7 @@ impl View {
             }
             let target = path::join(&here, &name);
             // The same name in other letters is no other thing.
-            if !name.eq_ignore_ascii_case(&entry.name) && ops::exists(&mut Disk, &target) {
+            if !name.eq_ignore_ascii_case(&entry.name) && ops::is_there(&mut Disk, &target) == Ok(true) {
                 let words = several::name_taken(&name, IN_THIS_FOLDER);
                 self.tell(&words.title, &words.text);
                 offered = name;
