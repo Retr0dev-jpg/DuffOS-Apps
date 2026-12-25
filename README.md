@@ -28,7 +28,7 @@ here are single programs, each with a version of its own
 
 | Folder | What it is |
 |---|---|
-| `notepad/`, `explorer/`, `prompt/`, `settings/`, `taskmgr/` | The five programs of the desktop. They go to `/System/Apps` on the volume, and the Menu always lists them. The Command Prompt runs files with commands too: `prompt.app <file>` in a window that stays until Enter, `prompt.app -c <commands>` in one that ends with them. Its language and its commands are in `crates/shell` of the system. In a test build of the system it has the command `crash`, whose words are at the top of `prompt/src/crash.rs` and of the files beside it. Settings has sixteen pages ([A new page in Settings](#a-new-page-in-settings)). |
+| `notepad/`, `explorer/`, `prompt/`, `settings/`, `taskmgr/` | The five programs of the desktop. They go to `/System/Apps` on the volume, and the Menu always lists them. The Command Prompt runs files with commands too: `prompt.app <file>` in a window that stays until Enter, `prompt.app -c <commands>` in one that ends with them. Its language and its commands are in `crates/shell` of the system. In a test build of the system it has the command `crash`, whose words are at the top of `prompt/src/crash.rs` and of the files beside it. The File Explorer shows the disks of the computer as well, and what can be done with one is in `explorer/src/disks.rs`. Settings has seventeen pages ([A new page in Settings](#a-new-page-in-settings)). |
 | `calc/` | The sixth, the Calculator, which the Menu lists too: with the keys of a pocket calculator, with functions, and with whole numbers in four bases. What it works out and what its keys do is in `crates/calc` of the system. |
 | `installer/` | The seventh program of the system: installs a program from its package, into the Menu and, unless the user clears the box that offers it, with a shortcut on the desktop. It says who has signed the package, as far as this computer knows. The File Explorer starts it for a file whose name ends with `.duff`. |
 | `desktop/` | The eighth: the icons on the background of the screen, which are the files and folders of `/Home/Desktop`. The system starts it with the desktop, behind every window, and starts it again when it ends. The Menu does not list it. |
@@ -43,7 +43,7 @@ here are single programs, each with a version of its own
 | `setup/` | The seventeenth, Install DuffOS, which the Menu lists too: puts the system that runs on a disk, for itself or beside the systems that are there, or repairs one. What it does to a disk, and in which order, is in `crates/setup` of the system. |
 | `update/` | The eighteenth, which has no window and is in no Menu: takes a new version of DuffOS from the file it comes in, checks who has made it, writes it beside the one that runs, and has the next start try it. What such a file is, is in `crates/pack` of the system. |
 | `tls/` | A library of the system, not a program: encrypted connections, for all programs that fetch something. What it does is in `crates/tls` of the system; this folder is only its beginning. |
-| `files/` | A library, not a program: what the File Explorer and the Desktop have in common. The kinds of files and their pictures, what opening a file means, copying, moving and deleting (to the Recycle Bin or for good), a shortcut to a thing put on the desktop, the questions that are asked about it, asking which program a file is opened with (Pictures does that too), and having Archive unpack or make an archive. |
+| `files/` | A library, not a program: what the File Explorer and the Desktop have in common. The kinds of files and their pictures, what opening a file means, copying, moving and deleting (to the Recycle Bin or for good), also between disks and with one that is gone, a shortcut to a thing put on the desktop, the questions that are asked about it, asking which program a file is opened with (Pictures does that too), and having Archive unpack or make an archive. |
 | `pdf/` | A library, all of the PDF Viewer that needs no window: draws the pages of PDF documents, and reads their text, their outline and their links. Two folders in it are crates of others that were taken over, because they need a standard library as they are (`pdf/TAKEN-OVER.md` says which, from where and what was changed). |
 | `hello/` | The first program: says where it runs, prints the files named after it, ends with a code. With `--look` it says how the user wants things to look. Its note asks for no window; with `--windows` it opens three while it runs, a main window, another one and a tool, and says what is done to each ([Several windows](#several-windows)). |
 | `threads/` | A program that does several things at the same time ([Threads](#threads)). Without a word it goes through what threads can do and says of each whether it came out right; `threads.app load <seconds>` does all of it at once; `eight` ends in a moment, every other time while its eight threads are still at work, `busy` has eight that never end, `alone` has threads that end without the program, and `full-stack`, `fault` and `panic` show what becomes of the program when one of them does what it may not. It has no window. |
@@ -261,28 +261,31 @@ fn main() -> i32 {
   draws with), `gui::resize` and `gui::view` (a picture made larger and
   smaller, and how it lies in a part of a window), `gui::widgets` (buttons,
   text fields, scroll bars, dialogs, which can carry a box to tick under their
-  text or ask for a password (`Dialog::masked`), the file picker, the chooser
-  of "Open with", the panel to print, and `Slider`, a knob on a line for how
-  loud, how bright or how far something is), `print` (see "Printing" below),
-  `gui::text` (text that is being edited), `gui::keyboard` (the layouts the
-  keyboard can have), `clipboard`, `drag` (things carried from one window to
-  another with the mouse; see "Dragging" below), `files` (copying, moving and
-  deleting with a report of what was done), `volumes` (sticks and other disks;
-  see "Other volumes" below), and some that are for the programs of the system
-  only: `boot` (how this system was started, in safe mode for instance, whether
+  text, ask for a password (`Dialog::masked`) or stay with a bar for as long as
+  something goes on (`Dialog::run_while`), the file picker, which reaches every
+  disk and opens one that is closed, the chooser of "Open with", the panel to
+  print, and `Slider`, a knob on a line for how loud, how bright or how far
+  something is), `print` (see "Printing" below), `gui::text` (text that is
+  being edited), `gui::keyboard` (the layouts the keyboard can have),
+  `clipboard`, `drag` (things carried from one window to another with the
+  mouse; see "Dragging" below), `files` (copying, moving and deleting with a
+  report of what was done), `volumes` (sticks and other disks; see "Other
+  volumes" below), and some that are for the programs of the system only:
+  `boot` (how this system was started, in safe mode for instance, whether
   Secure Boot is on and who has signed the kernel, which version one could go
-  back to, and what the computer starts, as its firmware has it), `disk` (the
-  disks as such: a program can read any sector, and write to the part it has
-  claimed; Install DuffOS works with it), `usb` (devices on the USB that no
-  driver of the system wants: a program takes an interface for itself and moves
-  bytes over it; the list is for every program; `prompt/src/usb.rs` and
-  `print/src/usb.rs` are the examples), `users` (who uses the computer, making
-  and changing them, locking the screen, signing out; whoever is needed for it
-  is asked by the system, and no password comes by the program), `rights`
-  (having an administrator asked; see below) and `update` (reading, checking
-  and writing a new version of the system, `prepare`, which says whether the
-  next start can try one that lies in `/System/Versions` and what it would
-  cost, and `enter`, which has it do so; `update/` is the example).
+  back to, what the next start can be asked for and `set_next_start`, which
+  asks for it once, and what the computer starts, as its firmware has it),
+  `disk` (the disks as such: a program can read any sector, and write to the
+  part it has claimed; Install DuffOS works with it), `usb` (devices on the USB
+  that no driver of the system wants: a program takes an interface for itself
+  and moves bytes over it; the list is for every program; `prompt/src/usb.rs`
+  and `print/src/usb.rs` are the examples), `users` (who uses the computer,
+  making and changing them, locking the screen, signing out; whoever is needed
+  for it is asked by the system, and no password comes by the program),
+  `rights` (having an administrator asked; see below) and `update` (reading,
+  checking and writing a new version of the system, `prepare`, which says
+  whether the next start can try one that lies in `/System/Versions` and what
+  it would cost, and `enter`, which has it do so; `update/` is the example).
 * The keys a program is told of are those of the layout the user has chosen:
   `Key::Character` is the letter that came out, whatever key it is on, and
   Ctrl+Z is the key that says Z. The right Alt key, where it brings the third
@@ -369,15 +372,27 @@ println!("{}", volumes::of("/Volumes/STICK/notes.txt")?.name);
 * **A stick can be gone at any moment.** Every call says so with an error, and
   the path is not there any more later on. A program that has read a file whole
   notices nothing.
-* `volumes::eject` closes one and has its disk ready to be taken out, and is
-  refused while somebody uses it. `check` looks for damage and comes back at
+* `volumes::eject` closes one and has its disk ready to be taken out, if no
+  other volume of it is in use, and is refused while somebody uses it;
+  `take_out` closes all of them. `check` looks for damage and comes back at
   once; `Volume::progress` says how far it is, `report` what was found.
   `repair` and `look_again` are for the programs of the system.
+* **People see disks and not `/Volumes`.** `for_people` gives the volumes to be
+  shown, in the order of the File Explorer; `title` says what one is called,
+  `remark` in a few words why it cannot be opened or written to, `place` on
+  which disk it is, and `can_be_taken_out` whether *Safely remove* makes sense.
+  A program that shows folders takes that one out of the top with
+  `hide_their_folder`. One that only opens and saves files needs none of this:
+  the file picker does all of it.
+* **A disk can take many seconds to answer**, and a window should not stand
+  still meanwhile. `Asked::send` has a thread ask, `list` or `open` for
+  instance, and wakes the window when the answer is there; `answer` waits for
+  it for as many milliseconds as one says. The File Explorer waits for 150, so
+  that nothing flickers with a disk that is quick.
 * The Recycle Bin is on the volume of the system, and nothing from another one
-  goes into it: `files` says so and deletes nothing, until the user deletes it
-  for good with Shift and Delete.
-* The commands `disks`, `eject` and `check` (`crates/shell` of the system) are
-  the examples.
+  goes into it: `files` asks whether it is to be deleted for good.
+* `explorer/src/disks.rs` is the example with a window; the commands `disks`,
+  `eject` and `check` (`crates/shell` of the system) are those without.
 
 ### Threads
 
@@ -594,7 +609,8 @@ use duffos_sdk::drag::{self, Carried, Effect};
 match event {
     // Something is carried over the window. The event has the place of
     // the pointer in the client area and the keys that are held:
-    // `modifiers.ctrl` is how the user asks for a copy.
+    // `modifiers.ctrl` is how the user asks for a copy, and
+    // `modifiers.shift` for a move, which counts from disk to disk.
     WindowEvent::DragOver { .. } => {
         let takes = matches!(drag::carried(), Some(Carried::Files(_)));
         window.answer_drop(if takes { Effect::Use } else { Effect::Nothing });
@@ -618,7 +634,8 @@ match event {
   the things itself when `Drop` comes. The library `files` of this
   folder (`act::would_drop`, `act::drop_into`) is what the File Explorer
   and the Desktop do it with, so that a drop asks the questions and says
-  the words that Paste does.
+  the words that Paste does. What the keys mean is there, too: without one
+  a move on one disk and a copy to another.
 * `drag::carried()` says what is carried only to the program whose window
   the pointer is over, and after `Drop` to the program that was given
   the things. To every other program nothing is carried.
@@ -1268,7 +1285,9 @@ smallest window; *Power* can have more than fits, and moves by whole blocks
 (`pages/power.rs`). A page that shows what changes by itself says how often it
 wants to look (`every_ms`); its `tick` gets the `Place`, so it can ask
 something when an answer has come, as *Printers* does. What it stores goes to
-`registry::settings_key(key)`, so that a matter of taste is the user's own.
+`registry::settings_key(key)`, so that a matter of taste is the user's own. A
+page that stores nothing and asks the system at the click is *Start*
+(`pages/start.rs`). *Users* stays the last one.
 
 ## How a program is linked
 
