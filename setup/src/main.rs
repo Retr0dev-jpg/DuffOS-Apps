@@ -51,10 +51,10 @@ use duffos_sdk::gui::canvas::Rect;
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::widgets::{Dialog, Scrollbar};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
-use duffos_sdk::lang::{locale, shown, t, tf, tr};
+use duffos_sdk::lang::{Word, locale, shown, t, tf, tr};
 use duffos_sdk::notify::{self, Kind, Notification};
 use duffos_sdk::thread::{self, JoinHandle};
-use duffos_sdk::{Error, boot, println, system, test_line};
+use duffos_sdk::{Error, boot, println, rights, system, test_line};
 use duffos_setup::{DiskView, Done, Entry, Failed, Plan, Reason, Run, Way, Ways, Why};
 
 use computer::{Candidate, Computer};
@@ -811,6 +811,14 @@ impl App {
     }
 
     fn run(&mut self) {
+        self.draw();
+        // The disks belong to everybody who uses the computer, and what is on them as well: with
+        // accounts nobody but an administrator may so much as read them. So he is asked before
+        // there is anything to choose from, and once for everything that is done here.
+        if rights::as_administrator(&Word(t!("Look at the disks, and install DuffOS on one"))) == Err(Error::Cancelled) {
+            test_line!("setup", "no administrator has allowed it");
+            return;
+        }
         self.look();
         self.draw();
         loop {

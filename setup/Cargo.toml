@@ -10,6 +10,8 @@ duffos-sdk = { workspace = true, features = ["gui"] }
 # What is on a disk, what would be done to it, and doing that: all of it is
 # there and tested on the build machine. This program is the window for it.
 duffos-setup = { workspace = true }
+# Which files are one user's own affair.
+duffos-explorer = { workspace = true }
 # The kind of volume the system gets, and what a file is.
 duffos-fs = { workspace = true }
 

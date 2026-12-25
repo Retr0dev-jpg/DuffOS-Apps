@@ -1442,6 +1442,7 @@ dependencies = [
 name = "setup"
 version = "0.6.0"
 dependencies = [
+ "duffos-explorer",
  "duffos-fs",
  "duffos-sdk",
  "duffos-setup",

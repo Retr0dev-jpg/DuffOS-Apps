@@ -6,6 +6,7 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use core::sync::atomic::{AtomicBool, Ordering};
 
+use duffos_explorer::is_private;
 use duffos_sdk::boot::{self, Firmware, Variables};
 use duffos_sdk::disk::OpenDisk;
 use duffos_sdk::gui::window::Poster;
@@ -13,7 +14,7 @@ use duffos_sdk::lang::{ENGLISH, Said};
 use duffos_sdk::sync::Mutex;
 use duffos_sdk::system::{self, LogLevel};
 use duffos_sdk::thread::{self, JoinHandle};
-use duffos_sdk::{Error, random, test_line, time};
+use duffos_sdk::{Error, random, test_line, time, users};
 use duffos_setup::{Done, Entry, Failed, Plan, Step, Tools, Way, Why, install};
 
 use crate::computer::{ThisSystem, volumes};
@@ -250,6 +251,22 @@ fn tell_the_log(result: &Result<Done, Failed>, version: &str, number: u32, is_re
         Err(failed) if failed.why == Why::Stopped => {
             log(LogLevel::Info, &format!("The installation on disk {number} was stopped. {}", Said::of(&failed.left)));
         }
-        Err(failed) => log(LogLevel::Warn, &format!("DuffOS was not installed on disk {number}. {failed}")),
+        Err(failed) => {
+            let failed = without_name(failed);
+            log(LogLevel::Warn, &format!("DuffOS was not installed on disk {number}. {failed}"));
+        }
     }
+}
+
+/// The same for the log, which everybody can read: on a computer with accounts what the files of
+/// a user are called is his own affair.
+fn without_name(failed: &Failed) -> Failed {
+    let mut failed = failed.clone();
+    if let Why::From(path, _) | Why::To(path, _) | Why::Differs(path) = &mut failed.why
+        && users::has_accounts()
+        && is_private(path)
+    {
+        *path = String::from("a file of a user");
+    }
+    failed
 }

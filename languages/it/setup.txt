@@ -12,6 +12,11 @@
 "Start again" = "Ricomincia"
 "Later" = "Più tardi"
 
+# --- What an administrator is asked for -------------------------------------------
+# Below "{program} wants to change this computer", in the panel of the system.
+
+"Look at the disks, and install DuffOS on one" = "Leggere i dischi e installare DuffOS su uno di essi"
+
 # --- Which disk -------------------------------------------------------------------
 
 "Looking at the disks of this computer..." = "Lettura dei dischi di questo computer..."
