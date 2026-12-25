@@ -53,6 +53,7 @@ duffos_sdk::program! {
     id: "knock",
     name: "Knock",
     version: env!("CARGO_PKG_VERSION"),
+    asks: "network, network-listen",
 }
 
 /// How long a name server gets for its answer.

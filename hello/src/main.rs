@@ -37,6 +37,7 @@ duffos_sdk::program! {
     id: "hello",
     name: "Hello",
     version: env!("CARGO_PKG_VERSION"),
+    asks: "files-read",
 }
 
 /// A number in the program's data. Each copy of the program keeps its own, also

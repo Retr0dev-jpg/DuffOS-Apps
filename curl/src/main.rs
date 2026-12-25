@@ -27,6 +27,9 @@ duffos_sdk::program! {
     id: "curl",
     name: "curl",
     version: env!("CARGO_PKG_VERSION"),
+    // It reads what strangers send. So it is held to these, although it is a program of the system: it
+    // connects, and it writes the file that is asked for.
+    asks: "network, files",
 }
 
 /// Who it says it is.
