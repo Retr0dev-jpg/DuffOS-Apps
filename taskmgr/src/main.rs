@@ -67,6 +67,8 @@ const NOT_RESPONDING_MS: u32 = 3000;
 const MARGIN: i32 = 16;
 /// The three boxes at the top: processor, memory and tasks.
 const TILE_HEIGHT: i32 = 62;
+/// How much higher they are if the one about the memory has a second line.
+const SECOND_LINE: i32 = 17;
 const TILE_GAP: i32 = 12;
 /// How the width of the window is shared among the four boxes: the one
 /// about the memory says the most.
@@ -194,6 +196,13 @@ impl Row {
     }
 }
 
+/// How much memory is moved to the disk, and how much there is room for, in MiB. Nothing without swap.
+fn swap() -> Option<(u64, u64)> {
+    let memory = system::memory();
+    let mib = |bytes: u64| bytes >> 20;
+    (memory.swap > 0).then(|| (mib(memory.swap - memory.swap_free), mib(memory.swap)))
+}
+
 /// A number of bytes in the unit that suits it: `464 KiB`, `1.3 MiB`.
 fn memory_text(bytes: u64) -> String {
     const MIB: u64 = 1024 * 1024;
@@ -281,11 +290,15 @@ struct TaskManager {
     busy: u32,
     /// The network as it stood at the last look.
     network: net::Status,
+    /// How much memory is moved to the disk, and how much there is room for, in MiB; nothing
+    /// without swap.
+    swap: Option<(u64, u64)>,
     stale: bool,
     /// What the tests were last told.
     told: String,
     /// What they were last told about the network.
     told_network: String,
+    told_swap: Option<(u64, u64)>,
 }
 
 impl TaskManager {
@@ -307,9 +320,11 @@ impl TaskManager {
             shares: Vec::new(),
             busy: 0,
             network: net::status(),
+            swap: swap(),
             stale: true,
             told: String::new(),
             told_network: String::new(),
+            told_swap: None,
         };
         if let Ok(now) = system::tasks() {
             this.list(&now.tasks);
@@ -356,6 +371,7 @@ impl TaskManager {
         self.list(&now.tasks);
         self.before = now;
         self.network = net::status();
+        self.swap = swap();
     }
 
     /// Looks at what runs without measuring anything: for the moment after
@@ -439,12 +455,16 @@ impl TaskManager {
         let unit = (self.size.0 - 2 * MARGIN - gaps) / TILE_SHARES.iter().sum::<i32>();
         let before: i32 = TILE_SHARES.iter().take(index as usize).sum();
         let share = TILE_SHARES.get(index as usize).copied().unwrap_or(1);
-        Rect::new(MARGIN + before * unit + index * TILE_GAP, MARGIN, share * unit, TILE_HEIGHT)
+        Rect::new(MARGIN + before * unit + index * TILE_GAP, MARGIN, share * unit, self.tile_height())
+    }
+
+    fn tile_height(&self) -> i32 {
+        TILE_HEIGHT + if self.swap.is_some() { SECOND_LINE } else { 0 }
     }
 
     /// The table, with its line around it.
     fn table_rect(&self) -> Rect {
-        let top = MARGIN + TILE_HEIGHT + 12;
+        let top = MARGIN + self.tile_height() + 12;
         Rect::new(
             MARGIN,
             top,
@@ -552,11 +572,14 @@ impl TaskManager {
 
     /// One of the boxes at the top: what it is about, how much of it there
     /// is, and, if `part` (in thousandths) is given, a bar that shows it.
-    fn paint_tile(&self, painter: &mut Painter<'_, '_>, index: i32, label: &str, value: &str, part: Option<u64>) {
+    fn paint_tile(&self, painter: &mut Painter<'_, '_>, index: i32, label: &str, values: &[&str], part: Option<u64>) {
         let tile = self.tile_rect(index);
         painter.round(tile, theme::RADIUS_PANEL, theme::CHROME);
         painter.text_fitted(tile.x + 12, tile.y + 9, label, tile.w - 24, theme::TEXT_MUTED, Weight::Regular);
-        painter.text_fitted(tile.x + 12, tile.y + 27, value, tile.w - 24, theme::TEXT, Weight::Bold);
+        for (row, value) in values.iter().enumerate() {
+            let y = tile.y + 27 + row as i32 * SECOND_LINE;
+            painter.text_fitted(tile.x + 12, y, value, tile.w - 24, theme::TEXT, Weight::Bold);
+        }
         if let Some(part) = part {
             let track = Rect::new(tile.x + 12, tile.bottom() - 11, tile.w - 24, 4);
             painter.round(track, 2, theme::BORDER);
@@ -599,16 +622,18 @@ impl TaskManager {
         let mut painter = Painter::new(canvas);
 
         let busy = format!("{} %", (self.busy + 5) / 10);
-        self.paint_tile(&mut painter, 0, tr("Processor"), &busy, Some(self.busy as u64));
+        self.paint_tile(&mut painter, 0, tr("Processor"), &[&busy], Some(self.busy as u64));
         let info = system::info();
         let used = info.memory_bytes.saturating_sub(info.memory_free_bytes);
         let mib = |bytes: u64| bytes / (1024 * 1024);
         let memory = tf!("{used} of {total} MiB", used = mib(used), total = mib(info.memory_bytes));
-        self.paint_tile(&mut painter, 1, tr("Memory"), &memory, Some(used * 1000 / info.memory_bytes.max(1)));
+        let swap = self.swap.map(|(used, total)| tf!("Swap {used} of {total} MiB", used = used, total = total));
+        let values: Vec<&str> = [Some(memory.as_str()), swap.as_deref()].into_iter().flatten().collect();
+        self.paint_tile(&mut painter, 1, tr("Memory"), &values, Some(used * 1000 / info.memory_bytes.max(1)));
         let count = self.rows.len() as u64;
         let most = self.before.max_tasks.max(1) as u64;
         let tasks = tf!("{count} of {most}", count = count, most = most);
-        self.paint_tile(&mut painter, 2, tr("Tasks"), &tasks, Some(count * 1000 / most));
+        self.paint_tile(&mut painter, 2, tr("Tasks"), &[&tasks], Some(count * 1000 / most));
         self.paint_network(&mut painter, 3);
 
         let table = self.table_rect();
@@ -751,6 +776,12 @@ impl TaskManager {
                     words::Amount(self.network.counters.received_bytes)
                 ),
             };
+            if self.swap != self.told_swap
+                && let Some((used, total)) = self.swap
+            {
+                test_line!("taskmgr", "swap: {used} of {total} MiB");
+                self.told_swap = self.swap;
+            }
             if network != self.told_network {
                 test_line!("taskmgr", "network: {network}");
                 self.told_network = network;
