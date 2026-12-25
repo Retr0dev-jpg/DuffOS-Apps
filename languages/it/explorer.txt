@@ -61,6 +61,7 @@
 "Repair..." = "Ripara..."
 "Repair {disk}?" = "Riparare {disk}?"
 "Repair" = "Ripara"
+"Repair the disk {disk}" = "Riparare il disco {disk}"
 "What the check says is lost cannot be brought back afterwards. Copy the files that can still be read to another disk first." = "Quello che il controllo dà per perso poi non si potrà recuperare. Copia prima su un altro disco i file che si possono ancora leggere."
 "The disk {disk} is being checked. What is on it is shown again when that is done." = "Il disco {disk} è sotto controllo. Quello che contiene si rivedrà quando sarà finito."
 

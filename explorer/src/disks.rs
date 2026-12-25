@@ -27,9 +27,9 @@ use duffos_sdk::gui::menu::MenuItem;
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Dialog};
-use duffos_sdk::lang::{self, Said, said, tf, tr};
+use duffos_sdk::lang::{self, Plain, Said, said, tf, tr};
 use duffos_sdk::volumes::{self, Asked, Content, Volume};
-use duffos_sdk::{Error, test_line, time};
+use duffos_sdk::{Error, rights, test_line, time};
 use files::{Asking, act};
 
 use super::{CHECK, COMPUTER, Drag, EJECT, HUGE, Layout, OPEN, PROPERTIES, SMALL, Target, View};
@@ -718,9 +718,22 @@ impl View {
         }
     }
 
-    /// Begins a check, or a repair, and shows how far it is.
+    /// Begins a check, or a repair, and shows how far it is. A repair may cost files, of
+    /// everybody: on a computer with users an administrator is asked for it.
     fn begin_check(&mut self, disk: &Volume, repairs: bool) {
-        let begun = if repairs { volumes::repair(disk.id) } else { volumes::check(disk.id) };
+        let begun = if repairs {
+            // The panel with the question is gone from the window before the system asks one.
+            self.refresh();
+            let reason = said!("Repair the disk {disk}", disk = Plain(disk.title()));
+            rights::with_administrator(&reason, || volumes::repair(disk.id))
+        } else {
+            volumes::check(disk.id)
+        };
+        if begun == Err(Error::Cancelled) {
+            test_line!("explorer", "no administrator has allowed it");
+            self.say(tr("No administrator has allowed it."));
+            return;
+        }
         if let Err(error) = begun.map_err(fs::error) {
             test_line!("explorer", "{} was not checked: {error}", disk.name);
             let why = match error {
