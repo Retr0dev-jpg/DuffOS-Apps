@@ -37,7 +37,7 @@ use duffos_sdk::files::path;
 use duffos_sdk::gui::window::Window;
 use duffos_sdk::lang::tr;
 use duffos_sdk::system::{self, LogLevel};
-use duffos_sdk::update::NotTaken;
+use duffos_sdk::update::{NotTaken, Stage};
 use duffos_sdk::{env, println, process, users};
 
 duffos_sdk::program! {
@@ -68,8 +68,9 @@ fn main() -> i32 {
     }
     match files.as_slice() {
         [file] => console::take(file, files.len() < words.len()),
-        // There is nothing to be read then. It shows itself in a window.
-        [] => match process::spawn_detached(env::path(), &words) {
+        // There is nothing to be read then. It shows itself in a window, or the one that is
+        // there comes to the front.
+        [] => match process::spawn_detached(env::path(), &[]) {
             Ok(_) => 0,
             Err(error) => {
                 println!("{}", process::describe(error));
@@ -97,6 +98,15 @@ fn log_refusal(file: &str, why: &NotTaken) {
         }
     }
     let _ = system::write_log(level, &format!("Update — {called} was not taken: {why}"));
+}
+
+/// What is being done with a file, for the test scenarios.
+fn what_it_does(stage: Stage) -> &'static str {
+    match stage {
+        Stage::Writing => "writes",
+        Stage::Checking => "reads",
+        Stage::Entering => "enters",
+    }
 }
 
 /// Writes down that a version was brought, of so many files and bytes.

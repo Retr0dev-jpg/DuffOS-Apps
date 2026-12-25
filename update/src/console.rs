@@ -4,11 +4,11 @@
 
 use alloc::string::String;
 
-use duffos_sdk::lang::{Plain, locale, said, shown, t, tf, tr};
+use duffos_sdk::lang::{Plain, locale, said, shown, tf, tr};
 use duffos_sdk::update::{self, NotEntered, NotTaken, Refusal, Stage, Update};
 use duffos_sdk::{Error, println, rights, test_line};
 
-use super::{NOT_TAKEN, log_prepared, log_refusal};
+use super::{NOT_TAKEN, log_prepared, log_refusal, what_it_does};
 
 /// Takes an update also if the version before has to go for it.
 pub const FORCE: &str = "-f";
@@ -81,17 +81,16 @@ fn try_to(file: &str, force: bool) -> Result<i32, NotTaken> {
     let mut before: Option<(Stage, String)> = None;
     update::take_file(file, &checked, |stage, name, _| {
         if before.as_ref().is_none_or(|(old, _)| *old != stage) {
-            println!(
-                "{}",
-                tr(match stage {
-                    Stage::Writing => t!("Writing it..."),
-                    Stage::Checking => t!("Reading it again..."),
-                })
-            );
+            match stage {
+                Stage::Writing => println!("{}", tr("Writing it...")),
+                Stage::Checking => println!("{}", tr("Reading it again...")),
+                // The next line says that it is done.
+                Stage::Entering => {}
+            }
         }
         // For the scenario that switches the machine off in the middle.
         if before.as_ref().is_none_or(|(old, last)| *old != stage || last != name) {
-            test_line!("update", "{} {name}", if stage == Stage::Writing { "writes" } else { "reads" });
+            test_line!("update", "{} {name}", what_it_does(stage));
             before = Some((stage, name.into()));
         }
         true

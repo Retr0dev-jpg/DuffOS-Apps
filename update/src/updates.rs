@@ -22,7 +22,7 @@ use duffos_sdk::lang::{Locale, Moment, Plain, Say, locale, said, shown, t, tf, t
 use duffos_sdk::notify::{self, Kind, Notification};
 use duffos_sdk::packages::{Maker, PackError};
 use duffos_sdk::programs::types;
-use duffos_sdk::update::{ENDING, NotEntered, NotTaken, Refusal, Update, Versions};
+use duffos_sdk::update::{ENDING, NotEntered, NotTaken, Refusal, Stage, Update, Versions};
 use duffos_sdk::{env, rights, system, test_line, time};
 
 use super::work::{Answer, Job, Worker};
@@ -378,11 +378,16 @@ impl Page {
         on_the_right.copied().or(acts.left).or(acts.row).unwrap_or(Act::FromFile)
     }
 
-    fn stop(&mut self) {
-        if let Some(worker) = &self.worker {
-            worker.stop();
-        }
-        (self.is_stopping, self.stale) = (true, true);
+    /// Has the work stop. `false` if it is too late for that.
+    fn stop(&mut self) -> bool {
+        self.is_stopping = self.worker.as_ref().is_some_and(Worker::stop);
+        self.stale = true;
+        self.is_stopping
+    }
+
+    /// Whether the update is as good as taken: nothing can stop it any more.
+    fn is_too_late(&self) -> bool {
+        self.worker.as_ref().is_some_and(Worker::is_too_late)
     }
 
     /// Takes the update the user has said yes to.
@@ -487,7 +492,9 @@ impl Page {
             Act::Later => self.ended = true,
             Act::Install => self.install(),
             Act::Cancel if matches!(self.state, State::Asks(..)) => self.change(State::Rest),
-            Act::Cancel => self.stop(),
+            Act::Cancel => {
+                self.stop();
+            }
             Act::TryAgain => match &self.state {
                 State::Wrong(Wrong { file: Some(file), .. }) => {
                     let file = file.clone();
@@ -511,18 +518,23 @@ impl Page {
         if self.closes {
             return;
         }
+        self.window.close_prompting();
+        if self.is_stopping || self.is_too_late() {
+            // There is nothing left to be asked. The window goes as soon as it is over.
+            self.closes = true;
+            return;
+        }
         let title = tf!("DuffOS {version} is being written", version = update.update.head.description.version);
         let text = tf!(
             "If you stop it, nothing of it stays, and DuffOS {runs} is used as before.",
             runs = self.runs
         );
-        self.window.close_prompting();
         let answer = self.ask(Dialog::confirm(&title, &text, &[tr("Stop"), tr("Go on")]).for_closing());
-        // It may have come to its end behind the question. Then there is something to say.
+        // It may have come to its end behind the question, or so far that it cannot be
+        // stopped. Then the window stays, and says what the user has got.
         self.take_answers();
-        if answer == 0 && matches!(self.state, State::Writes(..)) {
+        if answer == 0 && matches!(self.state, State::Writes(..)) && self.stop() {
             self.closes = true;
-            self.stop();
         } else {
             self.window.close_declined();
         }
@@ -615,6 +627,11 @@ impl Page {
             Err(why) => {
                 let wrong = Wrong { what: What::NotInstalled(version), why: Why::NotTaken(why), file: Some(file) };
                 self.report(&wrong);
+                if self.closes && !self.is_stopping {
+                    // The window was to go because the update was as good as taken.
+                    self.closes = false;
+                    self.window.close_declined();
+                }
                 State::Wrong(wrong)
             }
         };
@@ -663,6 +680,7 @@ impl Page {
     pub fn acts(&self) -> Acts {
         match &self.state {
             State::Rest => self.acts_at_rest(),
+            State::Writes(..) if self.is_too_late() => Acts::default(),
             State::Reads(_) | State::Writes(..) => Acts { right: vec![Act::Cancel], ..Acts::default() },
             State::Asks(..) => Acts { right: vec![Act::Install, Act::Cancel], ..Acts::default() },
             State::GoesBack(_) => Acts::default(),
@@ -686,8 +704,10 @@ impl Page {
         };
         let is_left = self.leaves_for(versions).is_some();
         let row = match &versions.before {
-            Some(before) if is_left => (*before == self.runs).then_some(Act::Keep),
-            before => before.as_ref().map(|_| Act::GoBack),
+            // It runs, and is not the one that is used from the next start on.
+            Some(before) if *before == self.runs => Some(Act::Keep),
+            Some(_) if !is_left => Some(Act::GoBack),
+            _ => None,
         };
         let restarts = is_left || versions.waiting.is_some();
         let right = if restarts { vec![Act::Restart, Act::Later] } else { Vec::new() };
@@ -707,12 +727,17 @@ impl Page {
         let duffos = |version: &str| format!("DuffOS {version}");
         let mut rows = vec![(tr("Version now"), duffos(&self.runs))];
         let Seen::Versions(versions) = &self.seen else { return rows };
-        rows.push(match (self.leaves_for(versions), &versions.before) {
+        // The version before can be the one that runs: somebody has started it for once, or
+        // the one that is used cannot be started. Then there is nothing to go back to.
+        let is_before = versions.before.as_ref() == Some(&self.runs);
+        let next = self.leaves_for(versions).or(versions.next.as_deref().filter(|_| is_before));
+        rows.push(match (next, &versions.before) {
             (Some(next), _) => (tr("Next start"), duffos(next)),
             (None, Some(before)) => (tr("Version before"), duffos(before)),
             (None, None) => (tr("Version before"), tr("there is none to go back to").into()),
         });
-        if let Some(failed) = &versions.failed {
+        // While something else is going on, that has the room.
+        if let (State::Rest, Some(failed)) = (&self.state, &versions.failed) {
             rows.push((tr("Last update"), tf!("DuffOS {version} did not get to the desktop", version = failed)));
         }
         rows
@@ -788,8 +813,8 @@ impl Page {
             (
                 tf!("DuffOS {version} is ready", version = waiting),
                 tf!(
-                    "It is used from the next start. If it does not get to the desktop then, the computer goes back to DuffOS {runs} by itself.",
-                    runs = runs
+                    "It is used from the next start. If it does not get to the desktop then, the computer goes back to DuffOS {used} by itself.",
+                    used = versions.used.as_ref().unwrap_or(runs)
                 ),
             )
         } else if let Some(next) = self.leaves_for(versions) {
@@ -828,10 +853,11 @@ impl Page {
     /// How much is done, of how much, and with what.
     fn far(&self) -> (u64, u64, String) {
         let far = self.worker.as_ref().map(Worker::far).unwrap_or_default();
-        let status = match (far.file.as_str(), far.reads) {
-            ("", _) => tr("It begins...").into(),
-            (file, false) => tf!("Writing {file}", file = file),
-            (file, true) => tf!("Reading {file} again", file = file),
+        let status = match far.stage {
+            None => tr("It begins...").into(),
+            Some(Stage::Writing) => tf!("Writing {file}", file = far.file),
+            Some(Stage::Checking) => tf!("Reading {file} again", file = far.file),
+            Some(Stage::Entering) => tr("Making it ready for the next start...").into(),
         };
         (far.done, far.all, status)
     }

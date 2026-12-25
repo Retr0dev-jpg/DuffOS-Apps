@@ -8,7 +8,7 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::sync::Arc;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicU8, Ordering};
 
 use duffos_sdk::gui::window::Poster;
 use duffos_sdk::sync::{Mutex, Receiver, Sender, channel};
@@ -16,7 +16,7 @@ use duffos_sdk::system::{self, LogLevel};
 use duffos_sdk::update::{self, NotEntered, NotTaken, Stage, Update, Versions};
 use duffos_sdk::{Error, files, test_line, thread, time};
 
-use super::{log_prepared, log_refusal};
+use super::{log_prepared, log_refusal, what_it_does};
 
 /// A signature is checked on it, which takes more than a thread has of itself.
 const STACK_BYTES: u64 = 256 * 1024;
@@ -61,15 +61,33 @@ pub struct Far {
     pub all: u64,
     /// The file of the version it is at. Empty while the file of an update is checked.
     pub file: String,
-    /// The version is on the disk, and is read again.
-    pub reads: bool,
+    /// What is done with it, while an update is taken.
+    pub stage: Option<Stage>,
 }
+
+/// What [`Shared::stops`] can say. The two threads settle it with one exchange, so that
+/// whoever wants to stop the work knows whether it does.
+const GOES_ON: u8 = 0;
+const STOPS: u8 = 1;
+/// The new version is being entered. From there on there is no stopping.
+const TOO_LATE: u8 = 2;
 
 /// What both threads look at.
 #[derive(Default)]
 struct Shared {
-    stop: AtomicBool,
+    stops: AtomicU8,
     far: Mutex<Far>,
+}
+
+impl Shared {
+    /// Settles that the work stops, or that it is too late for that. `false` if the other
+    /// thread has settled the opposite before.
+    fn settle(&self, what: u8) -> bool {
+        match self.stops.compare_exchange(GOES_ON, what, Ordering::AcqRel, Ordering::Acquire) {
+            Ok(_) => true,
+            Err(settled) => settled == what,
+        }
+    }
 }
 
 /// The way to the thread.
@@ -100,20 +118,25 @@ impl Worker {
     /// Has it do this, behind what it is at. Work that was stopped has to have its answer
     /// before: it would go on.
     pub fn begin(&mut self, job: Job) {
-        self.shared.stop.store(false, Ordering::Release);
+        self.shared.stops.store(GOES_ON, Ordering::Release);
         *self.shared.far.lock() = Far::default();
         // The thread is there as long as this end of the channel is.
         self.open += usize::from(self.jobs.send(job).is_ok());
     }
 
     /// Has it stop at the next place where nothing is left behind. An answer comes all the
-    /// same, and it may be that the work was done before it could stop.
-    pub fn stop(&self) {
-        self.shared.stop.store(true, Ordering::Release);
+    /// same. `false` if an update is as good as taken: then it is too late.
+    pub fn stop(&self) -> bool {
+        self.shared.settle(STOPS)
     }
 
     pub fn far(&self) -> Far {
         self.shared.far.lock().clone()
+    }
+
+    /// Whether an update is as good as taken, so that nothing can stop it any more.
+    pub fn is_too_late(&self) -> bool {
+        self.shared.stops.load(Ordering::Acquire) == TOO_LATE
     }
 
     /// What came of a job, each once.
@@ -174,13 +197,12 @@ impl Work {
         let head = &update.update.head;
         let mut last = (Stage::Checking, String::new());
         let mut progress = |stage, name: &str, done| {
-            let reads = stage == Stage::Checking;
             if last.0 != stage || last.1 != name {
-                test_line!("update", "{} {name}", if reads { "reads" } else { "writes" });
+                test_line!("update", "{} {name}", what_it_does(stage));
                 last = (stage, name.into());
             }
-            let before = if reads { head.bytes } else { 0 };
-            self.goes_on(Far { done: before + done, all: 2 * head.bytes, file: name.into(), reads })
+            let before = if stage == Stage::Writing { 0 } else { head.bytes };
+            self.goes_on(Far { done: before + done, all: 2 * head.bytes, file: name.into(), stage: Some(stage) })
         };
         // The partition is asked for before anything is written.
         let taken = patiently(|| update::take_file(file, update, &mut progress));
@@ -193,13 +215,16 @@ impl Work {
 
     /// Writes down how far it is, and says whether it is to go on.
     fn goes_on(&mut self, far: Far) -> bool {
+        // Before the last part of it the window is told in any case: it has a button less.
+        let is_last = far.stage == Some(Stage::Entering);
+        let goes_on = if is_last { self.shared.settle(TOO_LATE) } else { self.shared.stops.load(Ordering::Acquire) != STOPS };
         *self.shared.far.lock() = far;
         let now = time::uptime_ms();
-        if now.saturating_sub(self.told) >= EVERY_MS {
+        if is_last || now.saturating_sub(self.told) >= EVERY_MS {
             self.told = now;
             let _ = self.window.post(LOOK);
         }
-        !self.shared.stop.load(Ordering::Acquire)
+        goes_on
     }
 }
 
