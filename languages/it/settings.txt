@@ -365,6 +365,13 @@
 # Below "{program} wants to change this computer", in the panel of the system.
 "Change the size of the screen" = "Modificare le dimensioni dello schermo"
 "Change how many processors are used" = "Modificare il numero di processori in uso"
+"Change what the power button does" = "Cambiare che cosa fa il pulsante di accensione"
+"Change what closing the lid does" = "Cambiare che cosa succede chiudendo il coperchio"
+"Change whether disks are opened when they are plugged in" = "Cambiare se i dischi si aprono quando vengono collegati"
+"Add the printer {name}" = "Aggiungere la stampante {name}"
+"Remove the printer {name}" = "Togliere la stampante {name}"
+"Change the standard printer" = "Cambiare la stampante predefinita"
+"Change the paper in the printers" = "Cambiare la carta delle stampanti"
 "Change a setting of the whole computer" = "Modificare un'impostazione di tutto il computer"
 "Uninstall {name} {version}" = "Disinstallare {name} {version}"
 "Set the clock" = "Regolare l'orologio"

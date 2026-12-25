@@ -42,6 +42,9 @@ fn wish_of(key: &str) -> Word {
     Word(match key {
         stored::SCREEN_SIZE => t!("Change the size of the screen"),
         stored::PROCESSORS => t!("Change how many processors are used"),
+        stored::POWER_BUTTON => t!("Change what the power button does"),
+        stored::LID => t!("Change what closing the lid does"),
+        stored::OPEN_REMOVABLE_DISKS => t!("Change whether disks are opened when they are plugged in"),
         _ => t!("Change a setting of the whole computer"),
     })
 }

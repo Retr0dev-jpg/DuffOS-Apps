@@ -28,13 +28,13 @@ use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Choice, Chooser, Dialog, Look};
-use duffos_sdk::lang::{shown, t, tf, tr};
+use duffos_sdk::lang::{Plain, Say, Word, said, shown, t, tf, tr};
 use duffos_sdk::print::{self, AS_PDF, Address, Colours, Language, Lookout, Order, Page as Sheet, Paper, Printer, Progress, SENDER};
 use duffos_sdk::process::{self, Child, Exit};
 use duffos_sdk::registry::printers::{self as stored, Printers};
 use duffos_sdk::registry::system::Settings;
 use duffos_sdk::registry::{self, Value};
-use duffos_sdk::{test_line, thread};
+use duffos_sdk::{rights, test_line, thread};
 
 use crate::list::{List, Marks, ROW, Spot};
 use crate::page::{self, Press, activates};
@@ -122,10 +122,11 @@ fn connection(address: &str) -> String {
     }
 }
 
-/// Stores the values of a printer, all or none.
-fn store(values: &[(String, Value)]) -> Result<(), Error> {
+/// Stores the values of a printer, all or none. The printers are everybody's: `reason` is what an
+/// administrator is asked for if he has to allow it.
+fn store(reason: &dyn Say, values: &[(String, Value)]) -> Result<(), Error> {
     for (at, (key, value)) in values.iter().enumerate() {
-        if let Err(error) = registry::write(key, value) {
+        if let Err(error) = rights::with_administrator(reason, || registry::write(key, value)) {
             // The one that was not written still says what it said before.
             for (key, _) in &values[..at] {
                 let _ = registry::remove(key);
@@ -257,8 +258,12 @@ impl PrintersPage {
         }
     }
 
-    /// Says that something could not be kept.
+    /// Says that something could not be kept, unless it is the user who has not allowed it.
     fn not_kept(&mut self, place: &mut Place<'_>, error: Error) {
+        if error == Error::Cancelled {
+            test_line!("settings", "no administrator has allowed it");
+            return;
+        }
         test_line!("settings", "not kept: {error}");
         let text = tf!("The settings could not be saved: {why}.", why = shown(&error));
         place.tell(self, Dialog::message(tr("Printers"), &text).warning());
@@ -362,7 +367,7 @@ impl PrintersPage {
         if dialog.ticked() {
             values.push((String::from(stored::DEFAULT), Value::Number(i64::from(number))));
         }
-        if let Err(error) = store(&values) {
+        if let Err(error) = store(&said!("Add the printer {name}", name = Plain(&printer.name)), &values) {
             self.not_kept(place, error);
             return;
         }
@@ -384,10 +389,16 @@ impl PrintersPage {
         if self.stored.default == Some(number) {
             keys.push(String::from(stored::DEFAULT));
         }
+        let reason = said!("Remove the printer {name}", name = Plain(&name));
         let mut outcome = Ok(());
         for key in keys {
-            // The rest goes too, whatever became of one of them.
-            outcome = outcome.and(registry::remove(&key).map(|_| ()));
+            let removed = rights::with_administrator(&reason, || registry::remove(&key)).map(|_| ());
+            let is_left = removed == Err(Error::Cancelled);
+            outcome = outcome.and(removed);
+            // The rest goes too, whatever became of one of them, unless nobody has allowed it.
+            if is_left {
+                break;
+            }
         }
         self.read_all();
         if let Err(error) = outcome {
@@ -401,10 +412,10 @@ impl PrintersPage {
 
     fn make_standard(&mut self, place: &mut Place<'_>) {
         let Some(number) = self.rows.get(self.list.cursor).map(|printer| printer.number) else { return };
-        let outcome = match number {
+        let outcome = rights::with_administrator(&Word(t!("Change the standard printer")), || match number {
             AS_PDF => registry::remove(stored::DEFAULT),
             number => registry::write(stored::DEFAULT, &Value::Number(i64::from(number))),
-        };
+        });
         self.read_all();
         if let Err(error) = outcome {
             self.not_kept(place, error);
@@ -419,7 +430,9 @@ impl PrintersPage {
         let Some(chosen) = place.choose(self, Chooser::new(tr("Paper"), text, choices.to_vec()).selected(at)) else {
             return;
         };
-        let outcome = registry::write(stored::PAPER, &Value::Text(String::from(Paper::ALL[chosen].name())));
+        let paper = Value::Text(String::from(Paper::ALL[chosen].name()));
+        let outcome =
+            rights::with_administrator(&Word(t!("Change the paper in the printers")), || registry::write(stored::PAPER, &paper));
         self.read_all();
         if let Err(error) = outcome {
             self.not_kept(place, error);
