@@ -388,9 +388,10 @@ println!("{}", volumes::of("/Volumes/STICK/notes.txt")?.name);
   the file picker does all of it.
 * **A disk can take many seconds to answer**, and a window should not stand
   still meanwhile. `Asked::send` has a thread ask, `list` or `open` for
-  instance, and wakes the window when the answer is there; `answer` waits for
-  it for as many milliseconds as one says. The File Explorer waits for 150, so
-  that nothing flickers with a disk that is quick.
+  instance, and call something when the answer is there, which wakes the window
+  (`Window::poster`); `answer` waits for it for as many milliseconds as one
+  says. The File Explorer waits for 150, so that nothing flickers with a disk
+  that is quick.
 * The Recycle Bin is on the volume of the system, and nothing from another one
   goes into it: `files` asks whether it is to be deleted for good.
 * `explorer/src/disks.rs` is the example with a window; the commands `disks`,
