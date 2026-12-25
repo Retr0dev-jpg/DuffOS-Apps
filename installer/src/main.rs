@@ -908,6 +908,8 @@ fn main() -> i32 {
             Some(_) => said!("Install {name} {version}, and trust its maker from now on", name = name, version = version),
             None => said!("Install {name} {version}", name = name, version = version),
         };
+        // Without the panel in which the maker got a name, should there be a question now.
+        view.draw();
         // If it is not allowed for another reason, such as that this is not the Installer of the
         // system, asking again is no help: installing it says why.
         if rights::as_administrator(&wish) != Err(Error::Cancelled) {
