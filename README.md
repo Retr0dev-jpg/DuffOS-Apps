@@ -376,7 +376,9 @@ println!("{}", volumes::of("/Volumes/STICK/notes.txt")?.name);
   other volume of it is in use, and is refused while somebody uses it;
   `take_out` closes all of them. `check` looks for damage and comes back at
   once; `Volume::progress` says how far it is, `report` what was found.
-  `repair` and `look_again` are for the programs of the system.
+  `repair` and `look_again` are for the programs of the system. `close` closes
+  a volume and leaves its disk where it is, for one that writes to the disk
+  itself.
 * **People see disks and not `/Volumes`.** `for_people` gives the volumes to be
   shown, in the order of the File Explorer; `title` says what one is called,
   `remark` in a few words why it cannot be opened or written to, `place` on
