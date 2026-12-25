@@ -36,7 +36,7 @@ here are single programs, each with a version of its own
 | `regedit/` | The tenth, which the Menu lists too: the Registry Editor. The registry as folders and values, with the defaults of the system shown where nothing is stored; a value is changed, made or deleted there. |
 | `archive/` | The eleventh: shows what is in a ZIP, tar or gzip archive, unpacks all or some of it, makes one and adds to one. The File Explorer starts it for its *Extract here* and *Compress to ZIP*, and works on meanwhile. At the Command Prompt it writes lines and has no window; there it is `zip` and `unzip`. What is done with an archive is in `crates/archive` of the system. |
 | `pictures/` | The twelfth: shows BMP, PNG, JPEG and GIF files, those that move too, and goes on to the next one of the folder. The File Explorer starts it for them. What reads a picture is in `crates/picture`, what makes it larger and smaller in `crates/gfx` of the system. |
-| `curl/` | The thirteenth, and the only one of the system without a window: fetches what an address on the web names, encrypted or not, to the screen or into a file. The command `curl` of the Command Prompt starts it. What it does is in `crates/fetch` of the system; this folder is only its beginning and its end. |
+| `curl/` | The thirteenth, which has no window: fetches what an address on the web names, encrypted or not, to the screen or into a file. The command `curl` of the Command Prompt starts it. What it does is in `crates/fetch` of the system; this folder is only its beginning and its end. |
 | `pdf-viewer/` | The fourteenth, the PDF Viewer: shows PDF documents, with their outline and their links, finds words, copies text, prints. The File Explorer starts it for a file whose name ends with `.pdf`. The pages are drawn in a thread that can end without the program (`src/desk.rs`; see [Threads](#threads)), since a document can be damaged or made to do harm. In `licences.txt` are the texts that have to go with what others have written in it; the program shows them. |
 | `player/` | The fifteenth: plays WAV, FLAC, MP3 and Ogg Vorbis, the files of a folder one after the other and without a gap, with title, artist, cover, seeking, repeating and a volume of its own. The keys for music that many keyboards have work whatever window is in front. The File Explorer starts it for them. The way from the files to the sound is in `crates/player` of the system, with its tests; the folder has the window, and the thread that reads the covers. |
 | `print/` | The sixteenth: brings what a program has printed to a printer on the network or on a USB cable, in a window that says how far it is and what the printer lacks. The panel to print starts it (`sdk::print`), the user does not. How a printer is talked to is in `crates/print` of the system; this folder has the USB cable (`src/usb.rs`). With `--plugged` it asks those that are plugged in who they are, and prints nothing. |
@@ -373,8 +373,9 @@ println!("{}", volumes::of("/Volumes/STICK/notes.txt")?.name);
   refused while somebody uses it. `check` looks for damage and comes back at
   once; `Volume::progress` says how far it is, `report` what was found.
   `repair` and `look_again` are for the programs of the system.
-* The Recycle Bin is on the volume of the system: `files` says that what is on
-  another one can only be deleted for good.
+* The Recycle Bin is on the volume of the system, and nothing from another one
+  goes into it: `files` says so and deletes nothing, until the user deletes it
+  for good with Shift and Delete.
 * The commands `disks`, `eject` and `check` (`crates/shell` of the system) are
   the examples.
 
@@ -547,10 +548,11 @@ let printed = show_progress(&window, &mut paint, &progress);
   Settings** (`print::printers`), those on a USB cable among them as long as
   they are plugged in, with copies, both sides and colour as far as each has
   them. A program has nothing to do for one or the other: it draws pages, and
-  `run` does the rest. For a printer they go into a file in `/tmp/print`, and
-  `print.app` sends that, in a window of its own; so `show_progress` is over
-  when the pages are drawn, and the program may end while the paper is still
-  coming.
+  `run` does the rest. For a printer they go into a file in `/tmp/print`, or on
+  a computer with users in `/Home/AppData/print`, where the others cannot read
+  it (`print::jobs`), and `print.app` sends that, in a window of its own; so
+  `show_progress` is over when the pages are drawn, and the program may end
+  while the paper is still coming.
 * A program that has a PDF document already hands it over whole with
   `print::run_pdf`, if the user wants all of it on a printer that reads PDF
   (`Printer::pdf`); the PDF Viewer does.
@@ -749,8 +751,8 @@ registry, `system/language = it`), and every window that is open follows.
 Italian is the only other language so far. These programs speak it: the File
 Explorer, Notepad, the Command Prompt, the Calculator, Settings, the Task
 Manager, the Registry Editor, the Desktop, the Installer, Message, Archive,
-Pictures, the PDF Viewer, Player, Print, Install DuffOS, Clock, and `curl` in
-what it says about an address or a server: all programs of the system. At the
+Pictures, the PDF Viewer, Player, Print, Install DuffOS, Update, Clock, and
+`curl` in what it says about an address or a server: all programs of the system. At the
 prompt that goes for what a command tells the user; what it finds is the same
 in every language, so that a script can go by it. Hello greets in Italian and
 has its windows in Italian, which shows how it is done, and Beep says in
