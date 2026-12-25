@@ -399,6 +399,13 @@ impl App {
         {
             return;
         }
+        // This window may have been opened anew since somebody went back.
+        if update::versions().is_ok_and(|versions| versions.next.as_ref() == Some(&before)) {
+            self.has_gone_back = true;
+            self.look();
+            self.offer_restart(line, &done);
+            return;
+        }
         // What the next start was asked for was meant for this version.
         if let Err(failure) = boot::set_next_start(None) {
             self.complain(line, &tf!("The next start cannot be asked for that: {why}.", why = shown(&failure)));
