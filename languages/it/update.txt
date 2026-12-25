@@ -1,10 +1,84 @@
-# Italian: the program that takes a new version of DuffOS from a file. Why one cannot be
-# taken is said in the repository of the system, in common.txt.
+# Italian: Programs and Updates, which takes a new version of DuffOS from a file and goes
+# back to the one before. Why one cannot be taken is said in the repository of the system,
+# in common.txt.
+
+# --- The page Updates --------------------------------------------------------------
+
+"Updates" = "Aggiornamenti"
+"New versions of DuffOS, and the way back" = "Nuove versioni di DuffOS e ritorno alla precedente"
+"Version now" = "Versione attuale"
+"Version before" = "Versione precedente"
+"there is none to go back to" = "non ce n'è una a cui tornare"
+"Next start" = "Prossimo avvio"
+"Last update" = "Ultimo aggiornamento"
+
+# The buttons. "Later" closes the window: the computer is restarted at some other time.
+"Go back..." = "Torna indietro..."
+"Go back" = "Torna indietro"
+"Keep this version" = "Tieni questa"
+"From a file..." = "Da un file..."
+"Restart now" = "Riavvia ora"
+"Later" = "Più tardi"
+"Install" = "Installa"
+"Try again" = "Riprova"
+"Stop" = "Interrompi"
+"Go on" = "Continua"
+
+"Looking which versions there are..." = "Ricerca delle versioni presenti..."
+"This system cannot be updated" = "Questo sistema non si può aggiornare"
+"It cannot be seen which versions there are" = "Non si riesce a vedere quali versioni ci sono"
+"A new version of DuffOS comes in a file whose name ends with .dsu. Choose it here, or let go of it over this window." = "Una nuova versione di DuffOS arriva in un file il cui nome finisce con .dsu. Si può scegliere da qui, oppure trascinare in questa finestra."
+"DuffOS {version} is ready" = "DuffOS {version} è pronto"
+"It is used from the next start." = "Sarà usato dal prossimo avvio."
+"It is used from the next start. If it does not get to the desktop then, the computer goes back to DuffOS {runs} by itself." = "Sarà usato dal prossimo avvio. Se non arriva al desktop, il computer torna da solo a DuffOS {runs}."
+"DuffOS {version} is used from the next start" = "DuffOS {version} sarà usato dal prossimo avvio"
+"DuffOS {runs} stays on the disk, and you can go back to it the same way." = "DuffOS {runs} resta sul disco, e ci si può tornare allo stesso modo."
+"DuffOS {version} runs for the first time" = "DuffOS {version} è al suo primo avvio"
+"In a few seconds it has shown that it works, and is used from then on." = "Tra pochi secondi avrà dimostrato di funzionare, e da allora resterà in uso."
+"The computer cannot be restarted" = "Il computer non si può riavviare"
+
+# --- An update --------------------------------------------------------------------
+
+"Reading {file}..." = "Lettura di {file}..."
+"Checking who has made it, and whether it is whole" = "Si controlla chi l'ha fatto e se è integro"
+"Install DuffOS {version}?" = "Installare DuffOS {version}?"
+# What there is to know about it: names in front of it.
+"What it is" = "Contenuto"
+"Made on" = "Data"
+"Signed by" = "Firmato da"
+"Needs" = "Richiede"
+"{size} on the volume ({files} files)" = "{size} sul volume ({files} file)"
+"nothing: it is on the disk already" = "nulla: è già sul disco"
+"You can go on working while it is written." = "Durante la scrittura si può continuare a lavorare."
+"Installing DuffOS {version}" = "Installazione di DuffOS {version}"
+"It begins..." = "Si comincia..."
+"Writing {file}" = "Scrittura di {file}"
+"Reading {file} again" = "Rilettura di {file}"
+"Stopping..." = "Interruzione in corso..."
+"DuffOS {version} is being written" = "DuffOS {version} si sta scrivendo sul disco"
+"If you stop it, nothing of it stays, and DuffOS {runs} is used as before." = "Se si interrompe non ne resta nulla, e DuffOS {runs} rimane in uso come prima."
+"{file} cannot be taken" = "{file} non si può installare"
+"Nothing was changed." = "Non è stato modificato nulla."
+"DuffOS {version} was not installed" = "DuffOS {version} non è stato installato"
+"DuffOS {runs} is used as before." = "DuffOS {runs} rimane in uso come prima."
+
+# --- Going back -------------------------------------------------------------------
+
+"Go back to DuffOS {version}?" = "Tornare a DuffOS {version}?"
+"From the next start on DuffOS {before} is used, with the programs that came with it. DuffOS {runs} stays on the disk, and you can go back to it the same way. Your files, your settings and the programs you have installed stay as they are." = "Dal prossimo avvio si usa DuffOS {before}, con i suoi programmi. DuffOS {runs} resta sul disco, e ci si può tornare allo stesso modo. I tuoi file, le impostazioni e i programmi installati restano come sono."
+"DuffOS {version} is not tried then." = "DuffOS {version} non verrà provato."
+# What an administrator is asked for.
+"Go back to DuffOS {version}" = "Tornare a DuffOS {version}"
+"Going back to DuffOS {version}..." = "Ritorno a DuffOS {version}..."
+"DuffOS {version} is not used again" = "Non si è potuti tornare a DuffOS {version}"
+
+# --- In the Command Prompt -----------------------------------------------------------
 
 "usage: update.app [-f] <file>" = "uso: update.app [-f] <file>"
 "This DuffOS knows no maker of updates yet." = "Questo DuffOS non conosce ancora nessun autore di aggiornamenti."
 "{file} cannot be taken: {why}." = "{file} non si può installare: {why}."
 "DuffOS {version} of {date}, signed by {maker}: {count} files, {size}." = "DuffOS {version} del {date}, firmato da {maker}: {count} file, {size}."
+# In the window as well.
 "DuffOS {before} has to make room for it, and one cannot go back to it any more." = "DuffOS {before} deve fargli posto, e non si potrà più tornare a quella versione."
 "Nothing was changed. With -f it is taken all the same." = "Non è stato modificato nulla. Con -f si installa lo stesso."
 # What an administrator is asked for.

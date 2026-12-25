@@ -1,14 +1,20 @@
-//! `update`: takes a new version of DuffOS from the file it comes in. The version that
-//! runs goes on as it is, and the next start tries the new one.
+//! Programs and Updates: takes a new version of DuffOS from the file it comes in, and goes
+//! back to the one before. The version that runs goes on as it is; the next start tries
+//! the new one.
 //!
 //! ```text
-//! update.app [-f] <file>
+//! update.app                 the window, which says which versions there are
+//! update.app <file>          the same with this file, a new version of DuffOS
+//! update.app [-f] <file>     in the Command Prompt: lines of text instead ([`console`])
 //! ```
+//!
+//! The window has one page so far, *Updates* ([`updates`]). It never waits: whatever takes
+//! its time a second thread does ([`work`]), so that it can be moved, asked and stopped
+//! meanwhile.
 //!
 //! It is a program of its own and not a command of the prompt because it checks
 //! signatures, and because the kernel carries a copy of the prompt with it, which is to
-//! stay small. It has no window: it writes lines to whoever has started it. Nobody can be
-//! asked there, so what cannot be undone it does only with `-f`.
+//! stay small.
 //!
 //! What an update is, who may have made one and how it is written is in
 //! `duffos_pack::system`, what the next start is told in `duffos_boot::update`.
@@ -18,19 +24,34 @@
 
 extern crate alloc;
 
-use alloc::format;
-use alloc::string::{String, ToString};
+mod console;
+mod paint;
+mod updates;
+mod work;
 
-use duffos_sdk::lang::{Locale, Plain, locale, said, shown, t, tf, tr};
+use alloc::format;
+use alloc::string::ToString;
+use alloc::vec::Vec;
+
+use duffos_sdk::files::path;
+use duffos_sdk::gui::window::Window;
+use duffos_sdk::lang::tr;
 use duffos_sdk::system::{self, LogLevel};
-use duffos_sdk::update::{self, NotEntered, NotTaken, Refusal, Stage, Update};
-use duffos_sdk::{Error, env, println, rights, test_line, users};
+use duffos_sdk::update::NotTaken;
+use duffos_sdk::{env, println, process, users};
 
 duffos_sdk::program! {
     main: main,
     id: "update",
-    name: "Update",
+    name: "Programs and Updates",
     version: env!("CARGO_PKG_VERSION"),
+    window: "560x400",
+    window_min: "500x380",
+    window_when_read: "no",
+    icon: "#2E8B57 block 4 4 56 56 12; #FFFFFF line 32 14 32 38 6, line 21 28 32 39 6, line 43 28 32 39 6, line 18 50 46 50 6",
+    single: "yes",
+    opens: "dsu",
+    about: "Takes new versions of DuffOS, and goes back to the one before.",
 }
 
 /// The codes the program ends with, beside 0.
@@ -38,42 +59,34 @@ const NOT_TAKEN: i32 = 1;
 const NOT_UNDERSTOOD: i32 = 2;
 
 fn main() -> i32 {
-    let mut force = false;
-    let mut files = env::arguments().filter(|word| {
-        let is_option = *word == "-f";
-        force |= is_option;
-        !is_option
-    });
-    let (file, more) = (files.next(), files.next());
-    drop(files);
-    let (Some(file), None) = (file, more) else {
-        println!("{}", tr("usage: update.app [-f] <file>"));
-        return NOT_UNDERSTOOD;
-    };
-    match take(file, force) {
-        Ok(code) => code,
-        // Whoever has left the question knows why nothing happens.
-        Err(NotTaken::NotEntered(NotEntered::System(Error::Cancelled))) => {
-            println!("{}", tr("No administrator has allowed it."));
-            NOT_TAKEN
-        }
-        Err(why) => {
-            log_refusal(file, &why);
-            println!(
-                "{}",
-                match why {
-                    NotTaken::Refused(Refusal::NoMaker) => tr("This DuffOS knows no maker of updates yet.").into(),
-                    why => tf!("{file} cannot be taken: {why}.", file = file, why = shown(&why)),
-                }
-            );
-            NOT_TAKEN
+    let words: Vec<&str> = env::arguments().filter(|word| !word.is_empty()).collect();
+    let files: Vec<&str> = words.iter().copied().filter(|word| *word != console::FORCE).collect();
+    if let Some(window) = Window::open() {
+        // Whoever starts it with a window is asked there about everything.
+        updates::run(window, files.first().map(|file| path::normalize(&env::folder(), file)));
+        return 0;
+    }
+    match files.as_slice() {
+        [file] => console::take(file, files.len() < words.len()),
+        // There is nothing to be read then. It shows itself in a window.
+        [] => match process::spawn_detached(env::path(), &words) {
+            Ok(_) => 0,
+            Err(error) => {
+                println!("{}", process::describe(error));
+                NOT_TAKEN
+            }
+        },
+        _ => {
+            println!("{}", tr("usage: update.app [-f] <file>"));
+            NOT_UNDERSTOOD
         }
     }
 }
 
-/// Writes into the log why an update was not taken. Everybody can read that, and on a computer
+/// Writes down why the update in a file was not taken. Everybody can read that, and on a computer
 /// with accounts what the files of a user are called is his own affair.
 fn log_refusal(file: &str, why: &NotTaken) {
+    let level = if *why == NotTaken::Stopped { LogLevel::Info } else { LogLevel::Warn };
     let mut why = why.to_string();
     let mut called = file;
     if users::has_accounts() {
@@ -83,78 +96,14 @@ fn log_refusal(file: &str, why: &NotTaken) {
             why = format!("it{rest}");
         }
     }
-    let _ = system::write_log(LogLevel::Warn, &format!("Update — {called} was not taken: {why}"));
+    let _ = system::write_log(level, &format!("Update — {called} was not taken: {why}"));
 }
 
-/// Checks the update. The partition the computer starts from is everybody's, as the system
-/// is: on a computer with accounts an administrator has to allow what comes behind the first
-/// look at the file. He allows it until the program ends, so also what is written then.
-fn check(file: &str) -> Result<Update, NotTaken> {
-    match update::check_file(file, |_, _| {}) {
-        Err(NotTaken::NotEntered(NotEntered::System(error))) if rights::needs_administrator(error) => {
-            let update = update::known(file)?;
-            let wish = said!("Update to DuffOS {version}", version = Plain(&update.head.description.version));
-            rights::as_administrator(&wish).map_err(NotEntered::System)?;
-            update::check_file(file, |_, _| {})
-        }
-        checked => checked,
-    }
-}
-
-/// Checks the update and takes it. Returns the code to end with.
-fn take(file: &str, force: bool) -> Result<i32, NotTaken> {
-    let checked = check(file)?;
-    let Update { update, gives_up, .. } = &checked;
-    let (head, description) = (&update.head, &update.head.description);
-    let version = &description.version;
-    let size = |locale: &Locale| locale.size(head.bytes);
-    println!(
-        "{}",
-        tf!(
-            "DuffOS {version} of {date}, signed by {maker}: {count} files, {size}.",
-            version = version,
-            date = description.date,
-            maker = shown(&update.maker),
-            count = head.files.len(),
-            size = size(locale())
-        )
-    );
-    if !description.about.is_empty() {
-        println!("{}", description.about);
-    }
-    if let Some(before) = gives_up {
-        println!("{}", tf!("DuffOS {before} has to make room for it, and one cannot go back to it any more.", before = before));
-        if !force {
-            println!("{}", tr("Nothing was changed. With -f it is taken all the same."));
-            return Ok(NOT_TAKEN);
-        }
-    }
-
-    let mut before: Option<(Stage, String)> = None;
-    update::take_file(file, &checked, |stage, name, _| {
-        if before.as_ref().is_none_or(|(old, _)| *old != stage) {
-            println!(
-                "{}",
-                tr(match stage {
-                    Stage::Writing => t!("Writing it..."),
-                    Stage::Checking => t!("Reading it again..."),
-                })
-            );
-        }
-        // For the scenario that switches the machine off in the middle.
-        if before.as_ref().is_none_or(|(old, last)| *old != stage || last != name) {
-            test_line!("update", "{} {name}", if stage == Stage::Writing { "writes" } else { "reads" });
-            before = Some((stage, name.into()));
-        }
-    })?;
+/// Writes down that a version was brought, of so many files and bytes.
+fn log_prepared(version: &str, files: usize, bytes: u64) {
+    let size = duffos_sdk::lang::ENGLISH.size(bytes);
     let _ = system::write_log(
         LogLevel::Ok,
-        &format!(
-            "Prepared DuffOS {version} ({} files, {}); it is tried at the next start",
-            head.files.len(),
-            size(&duffos_sdk::lang::ENGLISH)
-        ),
+        &format!("Prepared DuffOS {version} ({files} files, {size}); it is tried at the next start"),
     );
-    println!("{}", tf!("DuffOS {version} is ready. It is used from the next start.", version = version));
-    Ok(0)
 }

@@ -1,0 +1,249 @@
+//! The thread that does what takes its time: it looks at the versions, checks the file of
+//! an update, takes it, and goes back.
+//!
+//! The window says what it wants ([`Job`]) and goes on. An event
+//! tells it when there is something new to be seen: how far the work is ([`Worker::far`]),
+//! or what came of it ([`Worker::answer`]). It can stop the work ([`Worker::stop`]).
+
+use alloc::format;
+use alloc::string::String;
+use alloc::sync::Arc;
+use core::sync::atomic::{AtomicBool, Ordering};
+
+use duffos_sdk::gui::window::Poster;
+use duffos_sdk::sync::{Mutex, Receiver, Sender, channel};
+use duffos_sdk::system::{self, LogLevel};
+use duffos_sdk::update::{self, NotEntered, NotTaken, Stage, Update, Versions};
+use duffos_sdk::{Error, files, test_line, thread, time};
+
+use super::{log_prepared, log_refusal};
+
+/// A signature is checked on it, which takes more than a thread has of itself.
+const STACK_BYTES: u64 = 256 * 1024;
+/// How often the window hears how far the work is.
+const EVERY_MS: u64 = 100;
+/// How often it is tried again to get the partition the computer starts from, and how long it
+/// waits in between.
+const TRIES: usize = 4;
+const PAUSE_MS: u64 = 500;
+/// What is handed to the window with the event. It says nothing: the window looks.
+const LOOK: u64 = 0;
+/// How long the program waits at its end for the work to stop, which it does within the
+/// writing of a file.
+const END_MS: u64 = 5000;
+
+/// What the window wants.
+pub enum Job {
+    /// Which versions there are.
+    Look,
+    /// Whether the update in this file can be taken.
+    Check(String),
+    /// It is to be taken.
+    Take(String, Arc<Update>),
+    /// This version, the one before, is to be used again.
+    GoBack(String),
+}
+
+/// What came of it.
+pub enum Answer {
+    Looked(Result<Versions, NotEntered>),
+    Checked(Result<Update, NotTaken>),
+    Taken(Result<(), NotTaken>),
+    WentBack(Result<(), NotEntered>),
+}
+
+/// How far the work is.
+#[derive(Clone, Default)]
+pub struct Far {
+    /// The bytes that are done, of `all`. Taking an update counts them twice: they are
+    /// written, and then read again.
+    pub done: u64,
+    pub all: u64,
+    /// The file of the version it is at. Empty while the file of an update is checked.
+    pub file: String,
+    /// The version is on the disk, and is read again.
+    pub reads: bool,
+}
+
+/// What both threads look at.
+#[derive(Default)]
+struct Shared {
+    stop: AtomicBool,
+    far: Mutex<Far>,
+}
+
+/// The way to the thread.
+pub struct Worker {
+    jobs: Sender<Job>,
+    answers: Receiver<Answer>,
+    shared: Arc<Shared>,
+    /// So many jobs have no answer yet.
+    open: usize,
+}
+
+impl Worker {
+    /// Starts the thread. It tells `window` when there is something new.
+    pub fn start(window: Poster) -> Result<Self, Error> {
+        let (jobs, to_do) = channel();
+        let (done, answers) = channel();
+        let shared = Arc::new(Shared::default());
+        let work = Work { shared: shared.clone(), window, told: 0 };
+        thread::Builder::new("update: work").stack_bytes(STACK_BYTES).spawn(move || work.run(&to_do, &done))?;
+        Ok(Self { jobs, answers, shared, open: 0 })
+    }
+
+    /// Whether it has something to do.
+    pub fn is_at_work(&self) -> bool {
+        self.open > 0
+    }
+
+    /// Has it do this, behind what it is at. Work that was stopped has to have its answer
+    /// before: it would go on.
+    pub fn begin(&mut self, job: Job) {
+        self.shared.stop.store(false, Ordering::Release);
+        *self.shared.far.lock() = Far::default();
+        // The thread is there as long as this end of the channel is.
+        self.open += usize::from(self.jobs.send(job).is_ok());
+    }
+
+    /// Has it stop at the next place where nothing is left behind. An answer comes all the
+    /// same, and it may be that the work was done before it could stop.
+    pub fn stop(&self) {
+        self.shared.stop.store(true, Ordering::Release);
+    }
+
+    pub fn far(&self) -> Far {
+        self.shared.far.lock().clone()
+    }
+
+    /// What came of a job, each once.
+    pub fn answer(&mut self) -> Option<Answer> {
+        self.answer_within(0)
+    }
+
+    fn answer_within(&mut self, milliseconds: u64) -> Option<Answer> {
+        let answer = self.answers.recv_for(milliseconds).ok()?;
+        self.open = self.open.saturating_sub(1);
+        Some(answer)
+    }
+
+    /// Before the program ends: what is under way is stopped, and what was begun on the
+    /// disk is put in order.
+    pub fn end(mut self) {
+        self.stop();
+        while self.is_at_work() && self.answer_within(END_MS).is_some() {}
+    }
+}
+
+/// What the thread has at hand.
+struct Work {
+    shared: Arc<Shared>,
+    window: Poster,
+    /// When the window last heard how far it is.
+    told: u64,
+}
+
+impl Work {
+    fn run(mut self, jobs: &Receiver<Job>, answers: &Sender<Answer>) {
+        for job in jobs.iter() {
+            let answer = match job {
+                Job::Look => Answer::Looked(patiently(update::versions)),
+                Job::Check(file) => Answer::Checked(self.check(&file)),
+                Job::Take(file, update) => Answer::Taken(self.take(&file, &update)),
+                Job::GoBack(version) => Answer::WentBack(go_back(&version)),
+            };
+            if answers.send(answer).is_err() {
+                return;
+            }
+            // Whoever does not hear of it finds it with the next event.
+            let _ = self.window.post(LOOK);
+        }
+    }
+
+    fn check(&mut self, file: &str) -> Result<Update, NotTaken> {
+        // What is before the files in it is a few kilobytes.
+        let all = files::metadata(file).map_or(0, |found| found.size);
+        let checked = patiently(|| update::check_file(file, |_, done| self.goes_on(Far { done, all, ..Far::default() })));
+        if let Err(why) = &checked {
+            log_refusal(file, why);
+        }
+        checked
+    }
+
+    fn take(&mut self, file: &str, update: &Update) -> Result<(), NotTaken> {
+        let head = &update.update.head;
+        let mut last = (Stage::Checking, String::new());
+        let mut progress = |stage, name: &str, done| {
+            let reads = stage == Stage::Checking;
+            if last.0 != stage || last.1 != name {
+                test_line!("update", "{} {name}", if reads { "reads" } else { "writes" });
+                last = (stage, name.into());
+            }
+            let before = if reads { head.bytes } else { 0 };
+            self.goes_on(Far { done: before + done, all: 2 * head.bytes, file: name.into(), reads })
+        };
+        // The partition is asked for before anything is written.
+        let taken = patiently(|| update::take_file(file, update, &mut progress));
+        match &taken {
+            Ok(()) => log_prepared(&head.description.version, head.files.len(), head.bytes),
+            Err(why) => log_refusal(file, why),
+        }
+        taken
+    }
+
+    /// Writes down how far it is, and says whether it is to go on.
+    fn goes_on(&mut self, far: Far) -> bool {
+        *self.shared.far.lock() = far;
+        let now = time::uptime_ms();
+        if now.saturating_sub(self.told) >= EVERY_MS {
+            self.told = now;
+            let _ = self.window.post(LOOK);
+        }
+        !self.shared.stop.load(Ordering::Acquire)
+    }
+}
+
+/// Does something with the partition the computer starts from, and does it again if somebody
+/// else is there: the system is, for a moment, when it writes down that the start was a good
+/// one.
+fn patiently<T, E: IsInUse>(mut work: impl FnMut() -> Result<T, E>) -> Result<T, E> {
+    for _ in 0..TRIES {
+        match work() {
+            Err(why) if why.is_in_use() => {
+                let _ = time::sleep_ms(PAUSE_MS);
+            }
+            done => return done,
+        }
+    }
+    work()
+}
+
+/// Whether it is only that somebody else is at the partition the computer starts from.
+trait IsInUse {
+    fn is_in_use(&self) -> bool;
+}
+
+impl IsInUse for NotEntered {
+    fn is_in_use(&self) -> bool {
+        *self == NotEntered::InUse
+    }
+}
+
+impl IsInUse for NotTaken {
+    fn is_in_use(&self) -> bool {
+        *self == NotTaken::NotEntered(NotEntered::InUse)
+    }
+}
+
+fn go_back(to: &str) -> Result<(), NotEntered> {
+    let went = patiently(|| update::go_back(to));
+    let runs = system::version();
+    let _ = match &went {
+        Ok(()) if to == runs => {
+            system::write_log(LogLevel::Ok, &format!("DuffOS {to} is used from the next start on as well"))
+        }
+        Ok(()) => system::write_log(LogLevel::Ok, &format!("DuffOS {to} is used again from the next start on; {runs} stays for going back")),
+        Err(why) => system::write_log(LogLevel::Warn, &format!("Update — no going back to DuffOS {to}: {why}")),
+    };
+    went
+}
