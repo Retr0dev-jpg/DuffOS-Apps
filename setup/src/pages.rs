@@ -28,8 +28,9 @@ const SIZE_LINE: i32 = 26;
 const CHOICE_GAP: i32 = 2;
 /// Where the words of a choice begin, behind its mark.
 const CHOICE_INSET: i32 = 26;
-/// What the two boxes say on the page with the plan.
+/// What the boxes say on the page with the plan.
 pub const ALONG: &str = t!("Take my files and settings along");
+pub const FAT32: &str = t!("Use FAT32, so that other systems can read the files");
 pub const AGREE: &str = t!("I understand that everything on this disk is erased");
 
 /// Where the parts are with which a size is chosen.
@@ -243,28 +244,33 @@ impl App {
         Some(SizeLine { whole, track, value, place })
     }
 
-    /// The two boxes above the buttons of the page with the plan.
-    fn tick_rects(&self, bounds: Rect) -> (Option<Rect>, Option<Rect>) {
+    /// The boxes above the buttons of the page with the plan, from the top: which, what
+    /// it says, whether it is ticked, and where it is.
+    fn ticks(&self, bounds: Rect) -> Vec<(Stop, &'static str, bool, Rect)> {
         let Some(ready) = &self.ready else {
-            return (None, None);
+            return Vec::new();
+        };
+        let about_new = [(Stop::Along, ALONG, self.boxes.along), (Stop::Fat32, FAT32, self.boxes.fat32)];
+        let boxes = match ready.way {
+            Way::Repair(_) => Vec::new(),
+            Way::Beside(_) => Vec::from(about_new),
+            Way::Erase => [&about_new[..], &[(Stop::Agree, AGREE, ready.agreed)]].concat(),
         };
         let content = self.content(bounds);
-        let line = |row: i32, words: &str| {
-            let width = (widgets::TICK_BOX + 8 + font::text_width(words)).min(content.w);
-            Rect::new(content.x, content.bottom() - row * (widgets::TICK_LINE + 4) + 4, width, widgets::TICK_LINE)
+        let top = content.bottom() + 4 - boxes.len() as i32 * (widgets::TICK_LINE + 4);
+        let place = |(row, (stop, words, ticked)): (usize, (Stop, &'static str, bool))| {
+            let width = (widgets::TICK_BOX + 8 + font::text_width(tr(words))).min(content.w);
+            let y = top + row as i32 * (widgets::TICK_LINE + 4);
+            (stop, words, ticked, Rect::new(content.x, y, width, widgets::TICK_LINE))
         };
-        match ready.way {
-            Way::Repair(_) => (None, None),
-            Way::Beside(_) => (Some(line(1, tr(ALONG))), None),
-            Way::Erase => (Some(line(2, tr(ALONG))), Some(line(1, tr(AGREE)))),
-        }
+        boxes.into_iter().enumerate().map(place).collect()
     }
 
     /// Where the sentences of the plan are.
     fn words_rect(&self, bounds: Rect) -> Rect {
         let content = self.content(bounds);
         let top = self.below_picture(bounds);
-        let bottom = self.tick_rects(bounds).0.map_or(content.bottom(), |along| along.y - 8);
+        let bottom = self.ticks(bounds).first().map_or(content.bottom(), |(.., first)| first.y - 8);
         Rect::new(content.x, top, content.w, (bottom - top).max(LINE))
     }
 
@@ -320,9 +326,7 @@ impl App {
             }
             Page::Ready => {
                 stops.push((Stop::Words, self.words_rect(bounds)));
-                let (along, agree) = self.tick_rects(bounds);
-                stops.extend(along.map(|rect| (Stop::Along, rect)));
-                stops.extend(agree.map(|rect| (Stop::Agree, rect)));
+                stops.extend(self.ticks(bounds).into_iter().map(|(stop, .., rect)| (stop, rect)));
             }
             _ => {}
         }
@@ -502,14 +506,9 @@ impl App {
         if self.focus == Stop::Words && lines.len() > rows {
             painter.stroke(area.inset(-4), theme::RADIUS_CONTROL, theme::ACCENT_MARK);
         }
-        let agreed = self.ready.as_ref().is_some_and(|ready| ready.agreed);
-        let (along, agree) = self.tick_rects(bounds);
-        let boxes = [(Stop::Along, along, ALONG, self.along), (Stop::Agree, agree, AGREE, agreed)];
-        for (stop, rect, words, ticked) in boxes {
-            if let Some(rect) = rect {
-                let hovered = self.hovered.is_some_and(|(over, _)| over == stop);
-                widgets::tick_box(painter, rect, rect.right(), tr(words), ticked, hovered, self.focus == stop);
-            }
+        for (stop, words, ticked, rect) in self.ticks(bounds) {
+            let hovered = self.hovered.is_some_and(|(over, _)| over == stop);
+            widgets::tick_box(painter, rect, rect.right(), tr(words), ticked, hovered, self.focus == stop);
         }
     }
 

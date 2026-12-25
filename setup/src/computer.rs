@@ -2,22 +2,24 @@
 //! and the system that runs, which is what gets installed. Nothing here writes
 //! anything.
 
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
 use duffos_fs::block::BlockError;
+use duffos_fs::fat32::{Repair, report_text};
 use duffos_fs::{FsError, Metadata};
 use duffos_sdk::disk::{self, Bus, Disk, OpenDisk};
-use duffos_sdk::lang::{Say, Speaker, say};
+use duffos_sdk::lang::{Moment, Say, Speaker, locale, say, tr};
 use duffos_sdk::volumes::{self, Volume};
 use duffos_sdk::{Error, files, system};
-use duffos_setup::{Closed, DiskView, FatVolumes, Load, NoLoad, Run, Source, look, survey};
+use duffos_setup::{Closed, DiskView, Load, NoLoad, Run, Source, SystemVolumes, look, survey};
 
 /// The volume of the system that runs, as the installation reads it.
 ///
-/// Whose a file is and who may read it goes unsaid (`Source::access`): the volumes
-/// this system runs from do not know.
+/// Whose a file is goes unsaid (`Source::access`): the system has no call that tells it,
+/// and goes by the path itself.
 pub struct ThisSystem;
 
 impl Source for ThisSystem {
@@ -31,8 +33,16 @@ impl Source for ThisSystem {
 }
 
 /// The file systems the installation makes and opens.
-pub fn volumes() -> FatVolumes {
-    FatVolumes { clock: files::clock }
+pub fn volumes() -> SystemVolumes {
+    SystemVolumes { clock: files::clock, report }
+}
+
+/// What a repair of a damaged FAT32 volume leaves there, in the language of whoever sits
+/// here: a list of what has lost something.
+fn report(repair: &Repair) -> String {
+    let now = files::clock();
+    let now = Moment { year: now.year, month: now.month, day: now.day, hour: now.hour, minute: now.minute };
+    report_text(repair, &format!("{}, {}", locale().date_long(&now), locale().time(&now)), &|text| tr(text))
 }
 
 /// A disk, and what is on it.

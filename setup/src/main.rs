@@ -58,8 +58,9 @@ use duffos_sdk::{Error, boot, println, rights, system, test_line};
 use duffos_setup::{DiskView, Done, Entry, Failed, Plan, Reason, Run, Way, Ways, Why};
 
 use computer::{Candidate, Computer};
-use pages::{AGREE, ALONG, about_disk, name_of, title_of};
+use pages::{AGREE, ALONG, FAT32, about_disk, name_of, title_of};
 use view::LINE;
+use ways::Boxes;
 use work::Running;
 
 duffos_sdk::program! {
@@ -101,6 +102,8 @@ enum Stop {
     Words,
     /// The box about files and settings.
     Along,
+    /// The box about the file system.
+    Fat32,
     /// The box about what is erased.
     Agree,
     /// A button at the lower right, by its number from the left. The first goes on,
@@ -139,7 +142,7 @@ struct App {
     /// The disk that is chosen, by its place in the list.
     disk: usize,
     ways: Option<Ways>,
-    along: bool,
+    boxes: Boxes,
     ready: Option<Ready>,
     running: Option<Running>,
     /// What is being done, or was, is a repair.
@@ -286,7 +289,7 @@ impl App {
         let (Some(computer), Some(view), Some(candidate)) = (&self.computer, self.view(), self.chosen()) else {
             return;
         };
-        let plan = ways::planned(computer, view, &computer.others(self.disk), way, self.along);
+        let plan = ways::planned(computer, view, &computer.others(self.disk), way, self.boxes);
         let writes = plan.as_ref().map(Plan::writes).unwrap_or_default();
         let (disk, trouble) = match before {
             // The same parts of the disk stay claimed.
@@ -511,8 +514,14 @@ impl App {
         match (stop, &mut self.ready) {
             (Stop::Along, Some(ready)) => {
                 let way = ready.way;
-                self.along = !self.along;
-                test_line!("setup", "box ({}) {ALONG}", mark(self.along));
+                self.boxes.along = !self.boxes.along;
+                test_line!("setup", "box ({}) {ALONG}", mark(self.boxes.along));
+                self.make_plan(way);
+            }
+            (Stop::Fat32, Some(ready)) => {
+                let way = ready.way;
+                self.boxes.fat32 = !self.boxes.fat32;
+                test_line!("setup", "box ({}) {FAT32}", mark(self.boxes.fat32));
                 self.make_plan(way);
             }
             (Stop::Agree, Some(ready)) => {
@@ -588,7 +597,7 @@ impl App {
                 return buttons.get(index).is_some_and(|(_, can)| *can) && self.press(index);
             }
             (Key::Enter | Key::Character(' '), Stop::Place) => self.another_place(),
-            (Key::Character(' '), Stop::Along | Stop::Agree) => self.flip(self.focus),
+            (Key::Character(' '), Stop::Along | Stop::Fat32 | Stop::Agree) => self.flip(self.focus),
             // On the page with the plan Enter does nothing until the keyboard is on the
             // button: it may still be held down from the page before.
             (Key::Enter, _) if self.page != Page::Ready => {
@@ -697,7 +706,7 @@ impl App {
             (Stop::List, Page::Where) => self.choose_disk(row),
             (Stop::List, _) => self.choose_way(row),
             (Stop::Size, _) => self.drag_size(x),
-            (Stop::Along | Stop::Agree, _) => self.flip(stop),
+            (Stop::Along | Stop::Fat32 | Stop::Agree, _) => self.flip(stop),
             _ => {}
         }
     }
@@ -862,7 +871,7 @@ fn main() -> i32 {
         computer: None,
         disk: 0,
         ways: None,
-        along: !is_live,
+        boxes: Boxes { along: !is_live, fat32: false },
         ready: None,
         running: None,
         is_repair: false,
