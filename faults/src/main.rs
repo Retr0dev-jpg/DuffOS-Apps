@@ -21,6 +21,15 @@
 //!                            free
 //! faults.app reach <file>    tries every way to a file that is not its to
 //!                            use, or to a folder
+//! faults.app prompt <words>  has the prompt run these words as a command
+//! faults.app together <file> <program>...
+//!                            starts these programs at once, each with the
+//!                            file
+//! faults.app too-early <file> <program>
+//!                            starts the program so, and ends it after a while
+//! faults.app reads-again <file>
+//!                            reads a file until it is ended, and says when it
+//!                            may and when it may not
 //! ```
 
 #![no_std]
@@ -34,6 +43,7 @@ mod hold;
 mod level;
 mod libraries;
 mod notices;
+mod permissions;
 mod places;
 mod reach;
 mod registers;
@@ -61,6 +71,7 @@ duffos_sdk::program! {
     version: env!("CARGO_PKG_VERSION"),
     // So it is without this line too. `shared` makes a copy with another word here.
     share: "yes",
+    asks: "files, network, network-listen, programs",
 }
 
 /// An address in the half of the address space that is the kernel's: the
@@ -74,7 +85,7 @@ const KERNEL_LOW: usize = 0x10_0000;
 /// and returns the code to end with if it was a call that is refused.
 type Mode = fn() -> i32;
 
-const MODES: [(&str, &str, Mode); 50] = [
+const MODES: [(&str, &str, Mode); 51] = [
     ("read-kernel", "reads memory of the kernel", read_kernel),
     ("write-kernel", "writes to memory of the kernel", write_kernel),
     ("jump-kernel", "jumps to an address of the kernel", jump_kernel),
@@ -119,6 +130,7 @@ const MODES: [(&str, &str, Mode); 50] = [
     ("windows-loop", "computes without a pause, with three windows", windows::computes_with_windows),
     ("windows-flicker", "opens a window and closes it again, all the time", windows::opens_and_closes),
     ("windows-behind", "wants a menu and the front when it has lost the keyboard, and says what it learns", windows::asks_from_behind),
+    ("permissions", "does something with each permission it asks for, and more", permissions::uses_each),
     ("registry", "changes keys of the registry that are not its own", registry_keys),
     ("replace", "puts files in the place of others, its own and the system's", replace),
     ("sound", "asks for sounds that cannot be", sound::asks_for_the_impossible),
@@ -901,6 +913,10 @@ fn main() -> i32 {
         // So many kilobytes, and not everything.
         ["hold", kilobytes] => kilobytes.parse().map_or(2, hold::holds),
         ["reach", path] => reach::everything(path),
+        ["prompt", commands] => permissions::has_the_prompt_do(commands),
+        ["together", file, programs @ ..] => permissions::starts_together(file, programs),
+        ["too-early", file, program] => permissions::ends_too_early(file, program),
+        ["reads-again", file] => permissions::reads_on(file),
         // The copy that `vector` starts.
         ["vector", "other"] => registers::keep_others(),
         // One of those that `places` starts.
@@ -931,6 +947,10 @@ fn main() -> i32 {
             println!("  {:<13} writes a file that leaves n KiB of the volume free", "fill <file> <n>");
             println!("  {:<13} tries every way to a file that is not its to use", "reach <file>");
             println!("  {:<13} keeps n KiB of memory until somebody ends it", "hold <n>");
+            println!("  {:<13} has the prompt run these words as a command", "prompt <words>");
+            println!("  together <file> <program>...   starts these programs at once, each with the file");
+            println!("  too-early <file> <program>     starts the program so, and ends it after a while");
+            println!("  reads-again <file>             reads it until it is ended, and says when it may not");
             if arguments.is_empty() { 0 } else { 2 }
         }
     }
