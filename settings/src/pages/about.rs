@@ -1,8 +1,8 @@
 //! The page "About" of Settings: this system and the computer it runs on.
 //!
-//! There is one thing to set on it: how many of its processors the system
-//! uses. Only the start can do something with that, so it holds from the next
-//! one on. And there is one thing that whoever trusts a system with secrets
+//! There are two things to set on it: how many of its processors the system
+//! uses, and whether it moves memory to the disk. Only the start can do something
+//! with that, so it holds from the next one on. And there is one thing that whoever trusts a system with secrets
 //! has a right to know: whose cryptography it is, and who has looked at it.
 
 use alloc::format;
@@ -31,6 +31,8 @@ const ICON: &str = "tint ring 32 32 25 5, disc 32 20 4, line 32 30 32 46 6";
 const REFRESH_MS: u64 = 2000;
 /// The button that asks how many processors are to be used.
 const PROCESSORS: &str = t!("Processors...");
+/// The button that asks whether memory is to be moved to the disk.
+const SWAP: &str = t!("Swap...");
 /// Height of the name of the system with its picture.
 const HEAD: i32 = icons::HUGE as i32 + 20;
 /// Height of a fact where there is room, and where there is less.
@@ -42,11 +44,24 @@ const CRYPTOGRAPHY: &str = t!("HTTPS uses the cryptography of the RustCrypto pro
 /// Height of a line of these words, and the room above and below them.
 const LINE: i32 = 18;
 const GAP: i32 = 8;
+/// Room between two buttons.
+const BUTTON_GAP: i32 = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Part {
     /// The button that asks how many processors are to be used.
     Processors,
+    /// The button that asks whether memory is to be moved to the disk.
+    Swap,
+}
+
+impl Part {
+    fn label(self) -> &'static str {
+        match self {
+            Part::Processors => tr(PROCESSORS),
+            Part::Swap => tr(SWAP),
+        }
+    }
 }
 
 type Place<'a> = page::Place<'a, Part>;
@@ -61,6 +76,11 @@ pub struct About {
     /// could not be read.
     secure_boot: Option<SecureBoot>,
     signer: Option<Option<String>>,
+    /// Whether the system moves memory to the disk.
+    swaps: bool,
+    /// Whether there is something to choose about that: this computer has a part of the disk for it, or it
+    /// would be looked for if it were not turned off.
+    offers_swap: bool,
 }
 
 /// A number of bytes as mebibytes with one decimal, such as `511.4 MiB`, in
@@ -110,6 +130,11 @@ impl About {
         }
         facts.extend([
             (tr("Memory"), of(info.memory_bytes, info.memory_free_bytes)),
+        ]);
+        if self.offers_swap {
+            facts.push((tr("Swap"), self.swap_words(settings)));
+        }
+        facts.extend([
             (tr("Disk"), disk),
             (tr("Screen"), screen),
         ]);
@@ -168,23 +193,70 @@ impl About {
         }
     }
 
-    fn button_rect(area: Rect) -> Rect {
+    // --- Memory that is moved to the disk ---------------------------------------
+
+    fn swap_words(&self, settings: &Settings) -> String {
+        let on_or_off = |is_on| if is_on { tr("on") } else { tr("off") };
+        let memory = system::memory();
+        let now = if self.swaps {
+            tf!("{size}, {free} free", size = mib(memory.swap), free = mib(memory.swap_free))
+        } else {
+            on_or_off(false).to_string()
+        };
+        if settings.swap == self.swaps {
+            now
+        } else {
+            tf!("{now}; {next} after a restart", now = now, next = on_or_off(settings.swap))
+        }
+    }
+
+    /// Asks whether memory is to be moved to the disk.
+    fn choose_swap(&mut self, place: &mut Place<'_>) {
+        let choice = |label: &str| Choice { icon: Icon::Computer, label: label.to_string() };
+        let choices = vec![choice(tr("Move memory to the disk")), choice(tr("Keep all of it in memory"))];
+        let text = tr("DuffOS can move memory that is not in use for a while to the disk, encrypted, so that programs \
+            can have more than the computer has. That holds from its next start on.");
+        let chooser = Chooser::new(tr("Swap"), text, choices).selected(usize::from(!place.settings().swap));
+        if let Some(row) = place.choose(self, chooser) {
+            place.change(self, |settings| settings.swap = row == 0);
+        }
+    }
+
+    // --- The buttons ------------------------------------------------------------
+
+    /// Those there are something to choose with.
+    fn buttons(&self) -> impl Iterator<Item = Part> + use<> {
+        // With one processor there is nothing to choose.
+        let processors = (self.present > 1).then_some(Part::Processors);
+        processors.into_iter().chain(self.offers_swap.then_some(Part::Swap))
+    }
+
+    /// The buttons and where they are: next to each other, at the bottom.
+    fn button_rects(&self, area: Rect) -> impl Iterator<Item = (Part, Rect)> + use<> {
         let y = area.bottom() - theme::CONTROL_HEIGHT;
-        Rect::new(area.x, y, widgets::button_width(tr(PROCESSORS)), theme::CONTROL_HEIGHT)
+        let mut x = area.x;
+        self.buttons().map(move |part| {
+            let rect = Rect::new(x, y, widgets::button_width(part.label()), theme::CONTROL_HEIGHT);
+            x = rect.right() + BUTTON_GAP;
+            (part, rect)
+        })
     }
 }
 
 impl Page for About {
     type Part = Part;
 
-    fn new(_: &Settings) -> Self {
+    fn new(settings: &Settings) -> Self {
         let (present, in_use) = system::processors();
+        let memory = system::memory();
         Self {
             processor: system::info().processor,
             present,
             in_use,
             secure_boot: boot::info().ok().map(|start| start.secure_boot),
             signer: boot::signer().ok(),
+            swaps: memory.swap > 0,
+            offers_swap: memory.swap > 0 || memory.is_swap_off || !settings.swap,
         }
     }
 
@@ -205,21 +277,18 @@ impl Page for About {
     }
 
     fn stops(&self, _: &Place<'_>) -> Vec<Part> {
-        // With one processor there is nothing to choose.
-        if self.present > 1 { vec![Part::Processors] } else { Vec::new() }
+        self.buttons().collect()
     }
 
     fn part_at(&self, place: &Place<'_>, x: i32, y: i32) -> Option<Part> {
-        let button = self.present > 1 && Self::button_rect(place.area()).contains(x, y);
-        button.then_some(Part::Processors)
+        self.button_rects(place.area()).find(|(_, rect)| rect.contains(x, y)).map(|(part, _)| part)
     }
 
     fn paint(&self, painter: &mut Painter<'_, '_>, place: &Place<'_>) {
         let content = place.area();
         let mut bottom = content.bottom();
-        if self.present > 1 {
-            let button = Self::button_rect(content);
-            widgets::button(painter, button, tr(PROCESSORS), Look::Plain, place.touch(Part::Processors));
+        for (part, button) in self.button_rects(content) {
+            widgets::button(painter, button, part.label(), Look::Plain, place.touch(part));
             bottom = button.y - GAP;
         }
         let facts = self.facts(place.settings());
@@ -261,6 +330,15 @@ impl Page for About {
                 place.keyboard_told()
             ));
         }
+        if self.offers_swap {
+            let on_or_off = |is_on| if is_on { "on" } else { "off" };
+            told.push_str(&format!(
+                "; swap {}, {} after a restart, keyboard on {}",
+                on_or_off(self.swaps),
+                on_or_off(place.settings().swap),
+                place.keyboard_told()
+            ));
+        }
         if let Ok(start) = boot::info() {
             for (version, what) in [(start.before, "version before"), (start.failed, "did not get to the desktop")] {
                 told.extend(version.map(|version| format!("; {what}: {version}")));
@@ -280,7 +358,10 @@ impl Page for About {
         true
     }
 
-    fn act(&mut self, place: &mut Place<'_>, _: Part) {
-        self.choose_processors(place);
+    fn act(&mut self, place: &mut Place<'_>, part: Part) {
+        match part {
+            Part::Processors => self.choose_processors(place),
+            Part::Swap => self.choose_swap(place),
+        }
     }
 }

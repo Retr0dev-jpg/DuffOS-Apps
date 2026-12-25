@@ -183,6 +183,14 @@
 "All of them ({count})" = "Tutti ({count})"
 "How many processors is DuffOS to use? That holds from its next start on." = "Quanti processori deve usare DuffOS? Vale dal prossimo avvio."
 
+"Swap" = "Swap"
+"Swap..." = "Swap..."
+"on" = "sì"
+"off" = "no"
+"Move memory to the disk" = "Sposta memoria sul disco"
+"Keep all of it in memory" = "Tieni tutto in memoria"
+"DuffOS can move memory that is not in use for a while to the disk, encrypted, so that programs can have more than the computer has. That holds from its next start on." = "DuffOS può spostare sul disco, cifrata, la memoria che per un po' nessuno usa, così i programmi ne hanno più di quanta ne ha il computer. Vale dal prossimo avvio."
+
 # --- Appearance -------------------------------------------------------------------
 
 "Appearance" = "Aspetto"
