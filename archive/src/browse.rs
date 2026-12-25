@@ -29,7 +29,7 @@ use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
 use duffos_sdk::lang::{Plain, Said, said, shown, t, tf, tr, tr_name};
 use duffos_sdk::programs::Content;
 use duffos_sdk::{clipboard, env, test_line, time};
-use files::{Disk, Kinds, Opening};
+use files::{Disk, Kinds, Opening, act};
 
 use crate::{console, work};
 
@@ -459,7 +459,7 @@ impl View {
     fn why_empty(&self) -> String {
         match (&self.archive, &self.why) {
             (None, _) => String::from(tr("Open an archive to see what is in it, or make a new one.")),
-            (Some(archive), Some(why)) => console::cannot_be_opened(archive, why),
+            (Some(archive), Some(why)) => console::cannot_be_opened(&act::said_path(archive), why),
             (Some(_), None) if self.contents.is_none() => {
                 String::from(tr("This archive is made when something is added to it. Drop files here, or press Add."))
             }
@@ -588,6 +588,17 @@ impl View {
     /// Reads the archive again if somebody has changed it.
     fn follow(&mut self) {
         if self.archive.is_none() || fs::generation() == self.generation {
+            return;
+        }
+        // Its disk may be gone. What is in the archive is known all the same, and it is read
+        // again as soon as the disk is back.
+        if self.contents.is_some()
+            && let Some(words) = self.archive.as_deref().and_then(act::what_became_of_disk)
+        {
+            self.generation = fs::generation();
+            self.seen = None;
+            self.message = Some(words);
+            self.stale = true;
             return;
         }
         let before = self.seen;

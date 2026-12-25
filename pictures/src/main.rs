@@ -53,7 +53,7 @@ use duffos_sdk::gui::widgets::{self, Chooser, Dialog};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
 use duffos_sdk::lang::{shown, t, tf, tr, tr_name};
 use duffos_sdk::programs::types;
-use duffos_sdk::{env, mem as memory, println, system, test_line, time};
+use duffos_sdk::{Error, env, mem as memory, println, system, test_line, time};
 use files::{Asker, Disk, Kinds, act};
 
 duffos_sdk::program! {
@@ -454,6 +454,10 @@ impl Viewer {
             }
             Err(why) => {
                 test_line!("pictures", "cannot show {file}: {}", in_english(&why));
+                // Its disk went in the middle of it: it is read once more when that is back.
+                if matches!(why, Why::Disk(error) if error == fs::error(Error::DiskRemoved)) {
+                    self.seen = None;
+                }
                 self.what = What::Wrong(self.in_words(&why, facts.map(|(_, size)| size)));
                 self.drawn = Vec::new();
             }
