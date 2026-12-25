@@ -197,16 +197,14 @@ impl About {
 
     fn swap_words(&self, settings: &Settings) -> String {
         let on_or_off = |is_on| if is_on { tr("on") } else { tr("off") };
-        let memory = system::memory();
-        let now = if self.swaps {
+        if settings.swap != self.swaps {
+            // With the sizes as well it would not fit.
+            tf!("{now}; {next} after a restart", now = on_or_off(self.swaps), next = on_or_off(settings.swap))
+        } else if self.swaps {
+            let memory = system::memory();
             tf!("{size}, {free} free", size = mib(memory.swap), free = mib(memory.swap_free))
         } else {
             on_or_off(false).to_string()
-        };
-        if settings.swap == self.swaps {
-            now
-        } else {
-            tf!("{now}; {next} after a restart", now = now, next = on_or_off(settings.swap))
         }
     }
 
