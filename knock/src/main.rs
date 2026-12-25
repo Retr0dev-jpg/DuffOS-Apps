@@ -53,7 +53,8 @@ duffos_sdk::program! {
     id: "knock",
     name: "Knock",
     version: env!("CARGO_PKG_VERSION"),
-    asks: "network, network-listen",
+    // Files, because what it fetches it writes where it is told to.
+    asks: "files, network, network-listen",
 }
 
 /// How long a name server gets for its answer.
