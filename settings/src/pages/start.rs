@@ -23,7 +23,7 @@ use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Dialog, Look};
 use duffos_sdk::lang::{Word, shown, t, tf, tr};
 use duffos_sdk::registry::system::Settings;
-use duffos_sdk::{Error, disk, rights, system};
+use duffos_sdk::{Error, disk, rights, system, test_line};
 
 use crate::list::{List, Marks, ROW, Spot};
 use crate::page::{self, Press, activates};
@@ -211,7 +211,10 @@ impl Start {
         let failure = match rights::as_administrator(&Word(t!("Say what the next start of the computer does"))) {
             Ok(()) => boot::set_next_start(next).err().map(|failure| format!("{}", shown(&failure))),
             // Whoever has said no knows why nothing happens.
-            Err(Error::Cancelled) => None,
+            Err(Error::Cancelled) => {
+                test_line!("settings", "no administrator has allowed it");
+                None
+            }
             Err(error) => Some(format!("{}", shown(&error))),
         };
         self.look();
