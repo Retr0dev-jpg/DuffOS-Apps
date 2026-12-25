@@ -386,7 +386,7 @@
 # --- Start ------------------------------------------------------------------------
 
 "Start" = "Avvio"
-"What the next start does, and only that one." = "Che cosa fa il prossimo avvio, e solo quello."
+"What the next start does, just once." = "Che cosa fa il prossimo avvio, una volta."
 # The rows of the list. At 640x480 they have room for 38 characters.
 "As usual" = "Come sempre"
 "Recovery" = "Ripristino"

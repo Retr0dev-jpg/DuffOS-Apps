@@ -246,7 +246,7 @@ impl page::Page for Start {
     }
 
     fn about(&self) -> &'static str {
-        t!("What the next start does, and only that one.")
+        t!("What the next start does, just once.")
     }
 
     fn enter(&mut self, _: &mut Place<'_>) {
