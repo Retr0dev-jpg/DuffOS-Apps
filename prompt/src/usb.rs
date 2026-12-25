@@ -15,12 +15,14 @@
 //! * `crash usb threads <device>`: a thread waits for the device, and this one gives the interface
 //!   back meanwhile,
 //! * `crash usb again <device> <times>`: takes the interface and gives it back, so many times, and
-//!   says what memory is free before and after.
+//!   says what memory is free before and after,
+//! * `crash usb memory`: notes what memory is free, and says the next time whether it is less.
 
 use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 use duffos_sdk::abi::{FOREVER, UsbRecord, call};
 use duffos_sdk::system::test;
@@ -45,6 +47,7 @@ pub fn command(words: &str, session: &mut Session) {
     let numbers: Option<Vec<u64>> = words.iter().skip(1).map(|word| word.parse().ok()).collect();
     let answer = match (words.first().copied(), numbers.as_deref()) {
         (None, _) => list(),
+        (Some("memory"), Some([])) => memory(),
         (Some("echo"), Some(&[device, bytes])) => find(device).and_then(|device| echo(&device, bytes as usize)),
         (Some("bell"), Some(&[device])) => find(device).and_then(|device| bell(&device)),
         (Some("refused"), Some(&[device])) => find(device).and_then(|device| refused(&device)),
@@ -237,11 +240,29 @@ fn again(device: &Device, times: u64) -> Result<String, String> {
             return Ok(format!("ROUND {round}: OTHER BYTES CAME BACK.\n"));
         }
     }
-    let (free_after, heap_after) = test::memory().map_err(words)?;
+    let after = test::memory().map_err(words)?;
+    Ok(format!("{times} times: {}.\n", compared((free, heap), after)))
+}
+
+/// What there is to say about the pages that are free and the bytes of the kernel, before
+/// something and after it.
+fn compared((free, heap): (u64, u64), (free_after, heap_after): (u64, u64)) -> String {
     // A few pages come and go with what else the system does.
     let is_kept = free_after + 32 < free || heap_after > heap + 64 * 1024;
     let says = if is_kept { "MEMORY IS GONE" } else { "no memory is gone" };
-    Ok(format!("{times} times: {says} ({free} and {free_after} pages free, {heap} and {heap_after} bytes of the kernel).\n"))
+    format!("{says} ({free} and {free_after} pages free, {heap} and {heap_after} bytes of the kernel)")
+}
+
+/// What `crash usb memory` has noted: no page at all before the first time.
+static NOTED: (AtomicU64, AtomicU64) = (AtomicU64::new(0), AtomicU64::new(0));
+
+fn memory() -> Result<String, String> {
+    let now = test::memory().map_err(words)?;
+    let before = (NOTED.0.swap(now.0, Relaxed), NOTED.1.swap(now.1, Relaxed));
+    Ok(match before {
+        (0, _) => "Noted.\n".into(),
+        before => format!("Since then {}.\n", compared(before, now)),
+    })
 }
 
 fn refused(device: &Device) -> Result<String, String> {
