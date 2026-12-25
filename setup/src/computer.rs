@@ -10,8 +10,9 @@ use duffos_fs::block::BlockError;
 use duffos_fs::{FsError, Metadata};
 use duffos_sdk::disk::{self, Bus, Disk, OpenDisk};
 use duffos_sdk::lang::{Say, Speaker, say};
-use duffos_sdk::{files, system};
-use duffos_setup::{Closed, DiskView, FatVolumes, Load, NoLoad, Source, look, survey};
+use duffos_sdk::volumes::{self, Volume};
+use duffos_sdk::{Error, files, system};
+use duffos_setup::{Closed, DiskView, FatVolumes, Load, NoLoad, Run, Source, look, survey};
 
 /// The volume of the system that runs, as the installation reads it.
 ///
@@ -93,6 +94,34 @@ impl Candidate {
 pub fn disks() -> Vec<Disk> {
     let disks = disk::list().unwrap_or_default();
     disks.into_iter().filter(|disk| disk.bus != Bus::Memory).collect()
+}
+
+/// Asks the system for the parts of a disk that are written to.
+///
+/// A volume that is open there is closed first. The system opens those of a stick by itself
+/// when it is plugged in, and somebody who wants DuffOS on one has no use for that. It cannot
+/// be asked of them to close it: a stick that is ejected is gone until it is plugged in
+/// again, and that opens it once more. A volume in which a program has a file open stays
+/// open, and nobody gets its place on the disk ([`Error::InUse`]).
+pub fn claimed(disk: &Disk, view: &DiskView, writes: &[Run]) -> Result<OpenDisk, Error> {
+    let claim = || {
+        let mut open = OpenDisk::new(disk);
+        writes.iter().try_for_each(|run| open.claim(run.first, run.sectors)).map(|()| open)
+    };
+    let result = claim();
+    if !matches!(result, Err(Error::InUse)) {
+        return result;
+    }
+    let is_in_the_way = |volume: &Volume| {
+        // Without partitions all of the disk is the volume.
+        let place = view.part(volume.partition).map_or(Run::between(0, view.sectors), |part| part.run);
+        let is_written_to = writes.iter().any(|run| run.first < place.end() && place.first < run.end());
+        volume.disk == disk.number && volume.path.is_some() && !volume.is_root && is_written_to
+    };
+    for volume in volumes::list()?.iter().filter(|volume| is_in_the_way(volume)) {
+        volumes::close(volume.id)?;
+    }
+    claim()
 }
 
 /// Everything the program knows of the computer.

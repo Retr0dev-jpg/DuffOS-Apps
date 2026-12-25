@@ -8,9 +8,10 @@ use duffos_setup::{DiskView, Plan, Reason, Way, Ways, Wish};
 
 use crate::computer::{Computer, volumes};
 
-/// The wish as the crate wants it. A disk that has a volume in use is not offered
-/// ([`Refused`](crate::computer::Refused)), and nobody else's volume is mounted, so
-/// nothing is named in `in_use`; the system would refuse the claims in any case.
+/// The wish as the crate wants it. Nothing is named in `in_use`: the disk with the volume
+/// that the system runs from is not offered ([`Refused`](crate::computer::Refused)), and
+/// another volume that is open where something is written is closed for that
+/// ([`claimed`](crate::computer::claimed)). If it cannot be, the system refuses the claims.
 ///
 /// No partition for memory is made: this system does not move memory to a disk yet,
 /// and the plan would promise something that is not so. It is `swap` here.

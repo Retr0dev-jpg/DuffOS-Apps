@@ -294,9 +294,8 @@ impl App {
             before => {
                 // Those of the plan before go back first, for some may be the same.
                 drop(before);
-                let mut disk = OpenDisk::new(&candidate.disk);
-                match writes.iter().try_for_each(|run| disk.claim(run.first, run.sectors)) {
-                    Ok(()) => (plan.is_ok().then_some(disk), None),
+                match computer::claimed(&candidate.disk, view, &writes) {
+                    Ok(disk) => (plan.is_ok().then_some(disk), None),
                     Err(error) => (None, Some(error)),
                 }
             }
