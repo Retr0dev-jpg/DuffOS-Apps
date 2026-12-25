@@ -53,9 +53,12 @@ impl Rights {
         }
     }
 
-    /// Whether there is something for people to change.
+    /// Whether there is something for people to change. What the system owns has rights for
+    /// others alone, and without accounts there are none.
     pub fn can_be_changed(&self) -> bool {
-        self.path != path::ROOT && !OF_THE_SYSTEM.iter().any(|folder| inside(&self.path, folder))
+        self.path != path::ROOT
+            && !OF_THE_SYSTEM.iter().any(|folder| inside(&self.path, folder))
+            && (self.has_accounts || self.access.owner != SYSTEM)
     }
 
     pub fn path(&self) -> &str {
