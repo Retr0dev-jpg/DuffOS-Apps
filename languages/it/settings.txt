@@ -335,7 +335,7 @@
 "{name} can sign in now." = "Ora {name} può accedere."
 "{name} has a new password." = "{name} ha una nuova password."
 "{name} has no password now." = "Ora {name} non ha una password."
-"{name} was removed." = "{name} non è più un utente."
+"{name} is no user any more." = "{name} non è più un utente."
 "Never" = "Mai"
 "1 minute" = "1 minuto"
 "{count} minutes" = "{count} minuti"

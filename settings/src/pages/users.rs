@@ -422,7 +422,7 @@ impl Users {
         };
         self.show_page(place);
         let removed = users::remove(user.number, files);
-        self.settle(place, removed, title, tf!("{name} was removed.", name = user.name));
+        self.settle(place, removed, title, tf!("{name} is no user any more.", name = user.name));
     }
 
     fn choose_lock(&mut self, place: &mut Place<'_>) {
@@ -574,7 +574,7 @@ impl page::Page for Users {
         Some(REFRESH_MS)
     }
 
-    fn tick(&mut self) -> bool {
+    fn tick(&mut self, _: &mut Place<'_>) -> bool {
         self.look()
     }
 
