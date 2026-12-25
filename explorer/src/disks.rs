@@ -795,7 +795,9 @@ impl View {
     /// whose top is shown.
     pub(super) fn disk_facts(&mut self) -> Option<Vec<(&'static str, String)>> {
         let disk = if self.in_computer() {
-            self.chosen_disk()?
+            // If there is only one, that is the one.
+            let only = || self.disk_at(0).filter(|_| self.model.entries().len() == 1);
+            self.chosen_disk().or_else(only)?
         } else {
             volumes::of(self.model.folder()).ok()?
         };
