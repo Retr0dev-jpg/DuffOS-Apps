@@ -264,7 +264,7 @@ pub fn run(window: Rc<Window>, file: Option<String>) {
             page.handle(event);
         }
         page.take_answers();
-        if page.look_again.is_some_and(|at| at <= time::uptime_ms()) {
+        if page.next_look().is_some_and(|at| at <= time::uptime_ms()) {
             page.look();
         }
     }
@@ -400,13 +400,22 @@ impl Page {
 
     /// Asks whether this version, the one before, is to be used again, and has it done.
     fn go_back(&mut self) {
-        let Seen::Versions(Versions { before: Some(before), waiting, .. }) = &self.seen else { return };
+        let Seen::Versions(Versions { before: Some(before), waiting, on_trial, .. }) = &self.seen else { return };
         let (before, runs) = (before.clone(), &self.runs);
-        let mut text = tf!(
-            "From the next start on DuffOS {before} is used, with the programs that came with it. DuffOS {runs} stays on the disk, and you can go back to it the same way. Your files, your settings and the programs you have installed stay as they are.",
-            before = before,
-            runs = runs
-        );
+        let mut text = if on_trial.is_none() {
+            tf!(
+                "From the next start on DuffOS {before} is used, with the programs that came with it. DuffOS {runs} stays on the disk, and you can go back to it the same way. Your files, your settings and the programs you have installed stay as they are.",
+                before = before,
+                runs = runs
+            )
+        } else {
+            // It has taken nobody's place yet, so nothing leads back to it.
+            tf!(
+                "From the next start on DuffOS {before} is used again, with the programs that came with it. DuffOS {runs} is not tried again. Your files, your settings and the programs you have installed stay as they are.",
+                before = before,
+                runs = runs
+            )
+        };
         if let Some(waiting) = waiting {
             text = format!("{text} {}", tf!("DuffOS {version} is not tried then.", version = waiting));
         }
@@ -786,7 +795,11 @@ impl Page {
         } else if let Some(next) = self.leaves_for(versions) {
             (
                 tf!("DuffOS {version} is used from the next start", version = next),
-                tf!("DuffOS {runs} stays on the disk, and you can go back to it the same way.", runs = runs),
+                if versions.before.as_ref() == Some(runs) {
+                    tf!("DuffOS {runs} stays on the disk, and you can go back to it the same way.", runs = runs)
+                } else {
+                    tf!("DuffOS {runs} is not tried again.", runs = runs)
+                },
             )
         } else if versions.on_trial.is_some() {
             (
@@ -829,9 +842,15 @@ impl Page {
 
     // --- What the user does -----------------------------------------------------------------
 
+    /// When the versions are to be looked at again. Not while something is done: the thread
+    /// would take that for the next thing to do, and forget that it was to stop.
+    fn next_look(&self) -> Option<u64> {
+        self.look_again.filter(|_| !self.is_at_work())
+    }
+
     /// Waits for the next event, or until it is time to look again.
     fn wait(&self) -> Option<WindowEvent> {
-        match self.look_again {
+        match self.next_look() {
             Some(at) => self.window.next_event_timeout(at.saturating_sub(time::uptime_ms()).max(1)),
             None => Some(self.window.next_event()),
         }

@@ -33,6 +33,7 @@
 "It is used from the next start. If it does not get to the desktop then, the computer goes back to DuffOS {runs} by itself." = "Sarà usato dal prossimo avvio. Se non arriva al desktop, il computer torna da solo a DuffOS {runs}."
 "DuffOS {version} is used from the next start" = "DuffOS {version} sarà usato dal prossimo avvio"
 "DuffOS {runs} stays on the disk, and you can go back to it the same way." = "DuffOS {runs} resta sul disco, e ci si può tornare allo stesso modo."
+"DuffOS {runs} is not tried again." = "DuffOS {runs} non verrà provato di nuovo."
 "DuffOS {version} runs for the first time" = "DuffOS {version} è al suo primo avvio"
 "In a few seconds it has shown that it works, and is used from then on." = "Tra pochi secondi avrà dimostrato di funzionare, e da allora resterà in uso."
 "The computer cannot be restarted" = "Il computer non si può riavviare"
@@ -66,6 +67,7 @@
 
 "Go back to DuffOS {version}?" = "Tornare a DuffOS {version}?"
 "From the next start on DuffOS {before} is used, with the programs that came with it. DuffOS {runs} stays on the disk, and you can go back to it the same way. Your files, your settings and the programs you have installed stay as they are." = "Dal prossimo avvio si usa DuffOS {before}, con i suoi programmi. DuffOS {runs} resta sul disco, e ci si può tornare allo stesso modo. I tuoi file, le impostazioni e i programmi installati restano come sono."
+"From the next start on DuffOS {before} is used again, with the programs that came with it. DuffOS {runs} is not tried again. Your files, your settings and the programs you have installed stay as they are." = "Dal prossimo avvio si usa di nuovo DuffOS {before}, con i suoi programmi. DuffOS {runs} non verrà provato di nuovo. I tuoi file, le impostazioni e i programmi installati restano come sono."
 "DuffOS {version} is not tried then." = "DuffOS {version} non verrà provato."
 # What an administrator is asked for.
 "Go back to DuffOS {version}" = "Tornare a DuffOS {version}"

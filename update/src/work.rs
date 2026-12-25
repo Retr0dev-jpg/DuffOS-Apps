@@ -242,7 +242,12 @@ fn go_back(to: &str) -> Result<(), NotEntered> {
         Ok(()) if to == runs => {
             system::write_log(LogLevel::Ok, &format!("DuffOS {to} is used from the next start on as well"))
         }
-        Ok(()) => system::write_log(LogLevel::Ok, &format!("DuffOS {to} is used again from the next start on; {runs} stays for going back")),
+        Ok(()) => {
+            // One that was only tried has taken nobody's place, and there is no way back to it.
+            let stays = patiently(update::versions).is_ok_and(|now| now.before.as_ref() == Some(&runs));
+            let what = if stays { "stays for going back" } else { "is not tried again" };
+            system::write_log(LogLevel::Ok, &format!("DuffOS {to} is used again from the next start on; {runs} {what}"))
+        }
         Err(why) => system::write_log(LogLevel::Warn, &format!("Update — no going back to DuffOS {to}: {why}")),
     };
     went
