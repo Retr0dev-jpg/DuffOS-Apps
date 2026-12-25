@@ -6,7 +6,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-use duffos_sdk::abi::{Error, FOREVER, WindowSpec, call, event, window as limits};
+use duffos_sdk::abi::{Error, FOREVER, WindowSpec, call, clipboard, event, window as limits};
 use duffos_sdk::{env, println, process, sys, thread, time};
 
 use crate::{KERNEL_HIGH, endless, refused};
@@ -15,6 +15,8 @@ use crate::{KERNEL_HIGH, endless, refused};
 const KERNEL: u64 = KERNEL_HIGH as u64;
 /// The bytes of an event.
 const EVENT_BYTES: usize = 24;
+/// The first number of an event that says who has the keyboard: this window if the second one is 1.
+const FOCUS: u32 = 8;
 /// What a small window of these tests is like.
 const SMALL: WindowSpec =
     WindowSpec { title: 0, title_len: 0, flags: 0, width: 200, height: 100, min_width: 0, min_height: 0 };
@@ -84,13 +86,53 @@ pub fn opens_and_closes() -> i32 {
     }
 }
 
+/// Waits for what happens next to a window. Returns the numbers of the event.
+fn next_event(window: u32) -> Result<[u32; EVENT_BYTES / 4], Error> {
+    let mut record = [0u32; EVENT_BYTES / 4];
+    // SAFETY: the kernel writes one event to the address, which is that of the record.
+    let answer =
+        unsafe { sys::ask(about(call::WINDOW_EVENT, window), [record.as_mut_ptr() as u64, FOREVER, 0, 0, 0, 0]) };
+    answer.map(|_| record)
+}
+
+/// Opens a window, and as soon as that has the keyboard, puts files on the clipboard, one after the other:
+/// one that everybody may read, the same to be moved away, one of the user, and one that whoever pastes it
+/// would look for in a folder of his own. Says what came of each.
+pub fn hands_files_on() -> i32 {
+    const GUIDE: &str = "/docs/programs.txt";
+    let ways = [
+        ("a file for everybody", GUIDE, clipboard::FILES_COPIED),
+        ("the same, to be moved", GUIDE, clipboard::FILES_CUT),
+        ("a file of the user", "/Home/Documents/Welcome.txt", clipboard::FILES_COPIED),
+        ("a file without a folder", "Documents/Welcome.txt", clipboard::FILES_COPIED),
+    ];
+    let Ok(window) = open(&SMALL) else {
+        println!("faults: A WINDOW THAT CAN BE WAS REFUSED.");
+        return 3;
+    };
+    loop {
+        match next_event(window) {
+            Ok([FOCUS, 1, ..]) => break,
+            Ok(_) => {}
+            Err(_) => return 3,
+        }
+    }
+    for (what, path, kind) in ways {
+        let bytes = [path.as_bytes(), &[0]].concat();
+        let (at, length) = sys::span(&bytes);
+        // SAFETY: the kernel only reads the path.
+        let answer = unsafe { sys::ask(call::CLIPBOARD_WRITE, [kind, at, length, 0, 0, 0]) };
+        println!("faults: handing on {what}: {}", answer.map_or_else(Error::message, |_| "done"));
+    }
+    0
+}
+
 /// Opens a window, and as soon as something else has the keyboard, asks for a menu and to be brought
 /// to the front. Says what became of the menu, and when its window has the keyboard again, how many
 /// keys and movements of the mouse it was told of in between.
 pub fn asks_from_behind() -> i32 {
     /// What an event is, as the crate `duffos-gfx` writes it: the first of its numbers.
     const KEYS_AND_MOUSE: [u32; 5] = [1, 2, 3, 4, 6];
-    const FOCUS: u32 = 8;
     const MENU: u32 = 9;
     /// A menu with one item, which has the number 1 and is called "X".
     const ITEMS: [u8; 7] = [1, 0, 1, 0, 1, b'X', 0];
@@ -99,15 +141,8 @@ pub fn asks_from_behind() -> i32 {
         println!("faults: A WINDOW THAT CAN BE WAS REFUSED.");
         return 3;
     };
-    let next = || {
-        let mut record = [0u32; EVENT_BYTES / 4];
-        // SAFETY: the kernel writes one event to the address, which is that of the record.
-        let answer =
-            unsafe { sys::ask(about(call::WINDOW_EVENT, window), [record.as_mut_ptr() as u64, FOREVER, 0, 0, 0, 0]) };
-        answer.map(|_| record)
-    };
     let mut told = None;
-    while let Ok([what, about_it, ..]) = next() {
+    while let Ok([what, about_it, ..]) = next_event(window) {
         match (what, about_it, &mut told) {
             (FOCUS, 0, None) => {
                 told = Some(0);
