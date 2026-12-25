@@ -36,7 +36,8 @@
 "For whoever knows the commands." = "Per chi conosce i comandi."
 
 # Why a line cannot be used now.
-"DuffOS runs from a medium, which has one version and one start." = "DuffOS gira da un supporto, che ha una sola versione."
+"DuffOS runs from a medium, which has one version." = "DuffOS gira da un supporto, che ha una sola versione."
+"DuffOS runs from a medium. Install DuffOS repairs one on a disk." = "Quello su un disco lo ripara Installa DuffOS."
 "That is for a DuffOS that was installed on a disk." = "Vale per un DuffOS installato su un disco."
 "Whether there is one is known a few seconds after the start." = "Se ce n'è una si sa qualche secondo dopo l'avvio."
 "There is no version before this one." = "Non c'è una versione prima di questa."
