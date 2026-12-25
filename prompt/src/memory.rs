@@ -108,8 +108,9 @@ const PROGRAMS: [(&str, &[&str]); 4] = [
     ("/samples/faults.app", &["leave"]),
 ];
 /// How long each of them may take. The longest has gigabytes copied: that is ten seconds and
-/// more where the processors are only imitated and have other work to do as well.
-const PROGRAM_MS: u64 = 400_000;
+/// more where the processors are only imitated, and minutes where they have much other work to
+/// do as well.
+const PROGRAM_MS: u64 = 600_000;
 
 fn tries_everything(rounds: &str) -> Result<String, String> {
     const FILE: &str = "/Home/trial.bin";
