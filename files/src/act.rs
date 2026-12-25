@@ -246,11 +246,21 @@ pub fn paste(files: &mut dyn Files, into: &str, place: &'static str, moves: bool
     let Some((sources, cut)) = clipboard::files() else {
         return Pasted::Nothing;
     };
+    let was_cut = cut;
     let cut = pastes_by_moving(&sources, cut, into, moves);
     let pasted = put(files, &sources, cut, into, place, go_on);
-    // What was cut has arrived, and is not pasted a second time.
-    if cut && matches!(pasted, Pasted::Done { .. }) && clipboard::files().is_some_and(|(now, _)| now == sources) {
-        clipboard::take();
+    // What was cut has arrived, and is not pasted a second time. If it was not all of it,
+    // the rest can still be.
+    if cut && clipboard::files().is_some_and(|(now, _)| now == sources) {
+        if matches!(pasted, Pasted::Done { .. }) {
+            clipboard::take();
+        } else {
+            let (count, mut rest) = (sources.len(), sources);
+            rest.retain(|source| ops::exists(files, source));
+            if !rest.is_empty() && rest.len() < count {
+                clipboard::set_files(rest, was_cut);
+            }
+        }
     }
     pasted
 }
