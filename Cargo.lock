@@ -178,6 +178,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "check"
+version = "0.6.0"
+dependencies = [
+ "duffos-sdk",
+]
+
+[[package]]
 name = "cipher"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -367,6 +374,15 @@ dependencies = [
  "crypto-common",
  "ctutils",
  "zeroize",
+]
+
+[[package]]
+name = "drives"
+version = "0.6.0"
+dependencies = [
+ "duffos-fs",
+ "duffos-sdk",
+ "duffos-setup",
 ]
 
 [[package]]
@@ -707,6 +723,7 @@ dependencies = [
 name = "explorer"
 version = "0.6.0"
 dependencies = [
+ "check",
  "duffos-desk",
  "duffos-explorer",
  "duffos-sdk",
@@ -1458,6 +1475,7 @@ dependencies = [
 name = "setup"
 version = "0.6.0"
 dependencies = [
+ "drives",
  "duffos-explorer",
  "duffos-fs",
  "duffos-sdk",

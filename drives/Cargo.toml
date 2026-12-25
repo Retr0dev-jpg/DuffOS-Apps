@@ -1,0 +1,20 @@
+[package]
+name = "drives"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "What the programs of DuffOS that work on disks have in common: the disks there are, how one is drawn, and the thread that writes to one."
+
+[dependencies]
+duffos-sdk = { workspace = true, features = ["gui"] }
+# What can go wrong on a disk.
+duffos-fs = { workspace = true }
+# What is on a disk, and whose it is.
+duffos-setup = { workspace = true }
+
+# The library is part of programs, which run inside DuffOS only: there is
+# nothing in it that the test runner of the build machine could start.
+[lib]
+test = false
+doctest = false
+bench = false

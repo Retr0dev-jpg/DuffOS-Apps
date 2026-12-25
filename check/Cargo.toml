@@ -1,0 +1,16 @@
+[package]
+name = "check"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Looking for damage on a volume: what the programs of DuffOS that offer it have in common."
+
+[dependencies]
+duffos-sdk = { workspace = true, features = ["gui"] }
+
+# The library is part of programs, which run inside DuffOS only: there is
+# nothing in it that the test runner of the build machine could start.
+[lib]
+test = false
+doctest = false
+bench = false

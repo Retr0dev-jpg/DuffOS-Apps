@@ -26,7 +26,6 @@
 
 # Every pixel of the picture is one of the screen.
 "Actual size" = "Dimensioni reali"
-"Delete..." = "Elimina..."
 # In front of "640 x 480", in the properties of a picture.
 "Pixels" = "Pixel"
 "Nothing to show" = "Nulla da mostrare"

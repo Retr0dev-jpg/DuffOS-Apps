@@ -2,16 +2,18 @@
 //! and what is chosen already, is decided in `duffos_setup` ([`Ways`]), where it is
 //! tested.
 
+use drives::disks::volumes;
 use duffos_fs::VolumeKind;
 use duffos_sdk::boot::{self, SecureBoot};
 use duffos_setup::{DiskView, Plan, Reason, Way, Ways, Wish};
 
-use crate::computer::{Computer, volumes};
+use crate::computer::Computer;
 
 /// The wish as the crate wants it. Nothing is named in `in_use`: the disk with the volume
-/// that the system runs from is not offered ([`Refused`](crate::computer::Refused)), and
+/// that the system runs from is not offered ([`Refused`](duffos_setup::Refused)), and
 /// another volume that is open where something is written is closed for that
-/// ([`claimed`](crate::computer::claimed)). If it cannot be, the system refuses the claims.
+/// ([`OpenDisk::take`](duffos_sdk::disk::OpenDisk::take)). If it cannot be, the system
+/// refuses the claims.
 ///
 /// No partition for memory is made: this system does not move memory to a disk yet,
 /// and the plan would promise something that is not so. It is `swap` here.

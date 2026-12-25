@@ -8,7 +8,6 @@
 "Next" = "Avanti"
 "Back" = "Indietro"
 "Erase and install" = "Cancella e installa"
-"Repair" = "Ripara"
 "Start again" = "Ricomincia"
 "Later" = "Più tardi"
 
@@ -24,17 +23,12 @@
 "Nothing is written before you have read the plan and agreed to it." = "Niente viene scritto prima che tu abbia letto e accettato il piano."
 "There is no disk in this computer that DuffOS can be installed on." = "In questo computer non c'è un disco su cui installare DuffOS."
 "A disk without a name" = "Un disco senza nome"
-# Why it cannot be chosen: one line of 60 characters at 640x480.
-"The computer was started from this disk." = "Il computer è stato avviato da questo disco."
-"Windows uses it together with other disks." = "Windows lo usa insieme ad altri dischi."
-"The disk cannot be read: {error}." = "Il disco non si può leggere: {error}."
 
 # --- What to do with it -----------------------------------------------------------
 
 "What should be done with this disk?" = "Che cosa fare con questo disco?"
 "Use the whole disk" = "Usa tutto il disco"
 "Everything on it is erased: {losses}." = "Viene cancellato tutto quello che contiene: {losses}."
-"There is nothing on it." = "Non contiene niente."
 "Install beside what is there" = "Installa accanto a quello che c'è"
 "DuffOS goes into the free room. Every partition stays as it is." = "DuffOS va nello spazio libero. Tutte le partizioni restano come sono."
 "Repair the DuffOS that is there" = "Ripara il DuffOS che c'è"
@@ -71,7 +65,6 @@
 "Nothing on the disk was changed yet." = "Sul disco non è ancora cambiato niente."
 "What was on the disk is gone already. The computer cannot start from it until DuffOS is installed." = "Quello che c'era sul disco non c'è già più. Il computer non può avviarsi da questo disco finché DuffOS non è installato."
 "DuffOS is not on the disk yet, and the computer cannot start from it." = "DuffOS non è ancora sul disco, e il computer non può avviarsi da lì."
-"Nothing that was on the disk is lost, and the new partition is not made." = "Niente di quello che era sul disco va perso, e la nuova partizione non viene creata."
 "Stop installing" = "Interrompi"
 "Continue" = "Continua"
 

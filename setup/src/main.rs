@@ -46,20 +46,21 @@ use alloc::rc::Rc;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use duffos_sdk::disk::OpenDisk;
+use drives::disks::{self, name_of};
+use drives::picture::LINE;
+use duffos_sdk::disk::{NotTaken, OpenDisk};
 use duffos_sdk::gui::canvas::Rect;
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::widgets::{Dialog, Scrollbar};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
-use duffos_sdk::lang::{Word, locale, shown, t, tf, tr};
+use duffos_sdk::lang::{Said, Word, locale, shown, t, tf, tr};
 use duffos_sdk::notify::{self, Kind, Notification};
 use duffos_sdk::thread::{self, JoinHandle};
 use duffos_sdk::{Error, boot, println, rights, system, test_line};
 use duffos_setup::{DiskView, Done, Entry, Failed, Plan, Reason, Run, Way, Ways, Why};
 
 use computer::{Candidate, Computer};
-use pages::{AGREE, ALONG, FAT32, about_disk, name_of, title_of};
-use view::LINE;
+use pages::{AGREE, ALONG, FAT32, about_disk, title_of};
 use ways::Boxes;
 use work::Running;
 
@@ -119,7 +120,7 @@ struct Ready {
     disk: Option<OpenDisk>,
     held: Vec<Run>,
     /// Why the system did not give them.
-    trouble: Option<Error>,
+    trouble: Option<NotTaken>,
     agreed: bool,
 }
 
@@ -224,7 +225,7 @@ impl App {
         self.keep_disk_in_view();
         if let Some(computer) = &self.computer {
             let disks: Vec<String> =
-                computer.disks.iter().map(|disk| format!("{}: {}", name_of(disk), about_disk(disk))).collect();
+                computer.disks.iter().map(|disk| format!("{}: {}", name_of(&disk.disk), about_disk(disk))).collect();
             test_line!("setup", "disks: {}", if disks.is_empty() { "none".into() } else { disks.join(" | ") });
         }
     }
@@ -297,7 +298,8 @@ impl App {
             before => {
                 // Those of the plan before go back first, for some may be the same.
                 drop(before);
-                match computer::claimed(&candidate.disk, view, &writes) {
+                let parts: Vec<(u64, u64)> = writes.iter().map(|run| (run.first, run.sectors)).collect();
+                match OpenDisk::take(&candidate.disk, &parts) {
                     Ok(disk) => (plan.is_ok().then_some(disk), None),
                     Err(error) => (None, Some(error)),
                 }
@@ -310,8 +312,8 @@ impl App {
                 for words in plan.in_words() {
                     test_line!("setup", "plan: {}", shown(&words));
                 }
-                if let Some(error) = ready.trouble {
-                    test_line!("setup", "plan: refused, {}", error.message());
+                if let Some(trouble) = &ready.trouble {
+                    test_line!("setup", "plan: refused, {}", Said::of(trouble));
                 }
             }
             Err(why) => test_line!("setup", "no plan: {}", shown(why)),
@@ -362,7 +364,7 @@ impl App {
             return false;
         };
         let losses = candidate.view.as_ref().ok().and_then(DiskView::losses);
-        let disk = name_of(candidate);
+        let disk = name_of(&candidate.disk);
         let text = match &losses {
             Some(losses) => {
                 let losses = shown(losses);
@@ -852,7 +854,7 @@ impl App {
                     self.draw();
                 }
                 // A disk was put in or taken out.
-                None if self.computer.as_ref().is_some_and(|computer| computer.listed != computer::disks()) => {
+                None if self.computer.as_ref().is_some_and(|computer| computer.listed != disks::all()) => {
                     self.look();
                     self.draw();
                 }

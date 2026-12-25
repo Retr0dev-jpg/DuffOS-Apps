@@ -15,6 +15,8 @@ duffos-desk = { workspace = true }
 # The kinds of files, what opening one means and the questions about it:
 # shared with the Desktop.
 files = { workspace = true }
+# The look for damage on a disk, which the program Disks begins as well.
+check = { workspace = true }
 
 # A program runs inside DuffOS only: there is nothing in it that the test
 # runner of the build machine could start.

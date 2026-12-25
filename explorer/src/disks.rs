@@ -16,6 +16,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
+use check::{Findings, NotBegun};
 use duffos_explorer::cards::{Cards, Measures, Way};
 use duffos_explorer::ops::{self, Halt};
 use duffos_explorer::{several, words};
@@ -26,10 +27,10 @@ use duffos_sdk::gui::icons::{self, Icon};
 use duffos_sdk::gui::menu::MenuItem;
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
-use duffos_sdk::gui::widgets::{self, Dialog};
-use duffos_sdk::lang::{self, Plain, Said, said, tf, tr};
-use duffos_sdk::volumes::{self, Asked, Content, Volume};
-use duffos_sdk::{Error, rights, test_line, time};
+use duffos_sdk::gui::widgets;
+use duffos_sdk::lang::{self, Said, said, tf, tr};
+use duffos_sdk::volumes::{self, Asked, Volume};
+use duffos_sdk::{Error, test_line, time};
 use files::{Asking, act};
 
 use super::{CHECK, COMPUTER, Drag, EJECT, HUGE, Layout, OPEN, PROPERTIES, SMALL, Target, View};
@@ -565,7 +566,7 @@ impl View {
                 None => self.disks.work = Some(work),
             }
         }
-        if let Some(disk) = self.disks.checked.take_if(|disk| progress_of(disk).is_none()) {
+        if let Some(disk) = self.disks.checked.take_if(|disk| check::progress_of(disk).is_none()) {
             self.tell_findings(&disk);
         }
     }
@@ -625,7 +626,7 @@ impl View {
                 self.disks.gone = Some((disk.name, self.message.clone()));
             }
             // The user may be somewhere else by now.
-            (Kind::Open, Ok(())) if self.in_computer() => self.go_to(&path_of(&disk)),
+            (Kind::Open, Ok(())) if self.in_computer() => self.go_to(&check::path_of(&disk)),
             (Kind::Open, Ok(())) => {}
             (Kind::OpenToCheck, Ok(())) => self.begin_check(&disk, false),
             (Kind::Open | Kind::OpenToCheck, Err(error)) => {
@@ -637,12 +638,7 @@ impl View {
                 self.disks.gone = Some((disk.name, self.message.clone()));
             }
             (Kind::Eject, Err(error)) => {
-                let title = tf!("{disk} cannot be taken out yet", disk = disk.title());
-                let why = match error {
-                    FsError::InUse => tr("A program is at work with something on it. Close that program and try again."),
-                    error => explain(error),
-                };
-                self.tell(&title, why);
+                self.ask(check::not_ejected(&disk, error));
             }
         }
     }
@@ -686,28 +682,15 @@ impl View {
 
     // --- Looking for damage -------------------------------------------------------
 
-    /// Whether the system can look for damage on this disk now.
-    fn can_be_checked(disk: &Volume) -> bool {
-        !disk.is_root
-            && disk.progress.is_none()
-            && matches!(disk.content, Content::Fat32 | Content::Duff)
-            && (disk.path.is_some() || disk.can_be_opened() && !disk.needs_password())
-    }
-
     /// Looks for damage on the disk that is selected, after a question.
     pub(super) fn check_disk(&mut self) {
-        let Some(disk) = self.chosen_disk().filter(Self::can_be_checked) else {
+        let Some(disk) = self.chosen_disk().filter(check::is_possible) else {
             return;
         };
         if self.is_at_work() {
             return;
         }
-        let question = Dialog::confirm(
-            &tf!("Check {disk} for errors?", disk = disk.title()),
-            tr("It can take some minutes. Until it is done, nothing on this disk can be opened."),
-            &[tr("Check"), tr("Cancel")],
-        );
-        if self.ask(question).0 != 0 {
+        if self.ask(check::question(&disk)).0 != 0 {
             return;
         }
         if disk.path.is_some() {
@@ -721,38 +704,31 @@ impl View {
     /// Begins a check, or a repair, and shows how far it is. A repair may cost files, of
     /// everybody: on a computer with users an administrator is asked for it.
     fn begin_check(&mut self, disk: &Volume, repairs: bool) {
-        let begun = if repairs {
+        if repairs {
             // The panel with the question is gone from the window before the system asks one.
             self.refresh();
-            let reason = said!("Repair the disk {disk}", disk = Plain(disk.title()));
-            rights::with_administrator(&reason, || volumes::repair(disk.id))
-        } else {
-            volumes::check(disk.id)
-        };
-        if begun == Err(Error::Cancelled) {
-            test_line!("explorer", "no administrator has allowed it");
-            self.say(tr("No administrator has allowed it."));
-            return;
         }
-        if let Err(error) = begun.map_err(fs::error) {
-            test_line!("explorer", "{} was not checked: {error}", disk.name);
-            let why = match error {
-                FsError::InUse => tr("The system checks one disk at a time. Try again when it is done with the other one."),
-                error => widgets::explain(error),
-            };
-            self.tell(&tf!("{disk} was not checked", disk = disk.title()), why);
-            return;
+        match check::begin(disk, repairs) {
+            Err(NotBegun::NotAllowed) => {
+                test_line!("explorer", "no administrator has allowed it");
+                self.say(tr("No administrator has allowed it."));
+                return;
+            }
+            Err(NotBegun::Error(error)) => {
+                test_line!("explorer", "{} was not checked: {error}", disk.name);
+                self.ask(check::not_begun(disk, error));
+                return;
+            }
+            Ok(()) => {}
         }
         if self.in_computer() {
             self.sync();
         }
-        let title =
-            if repairs { tf!("Repairing {disk}", disk = disk.title()) } else { tf!("Checking {disk}", disk = disk.title()) };
         let words = tr("You can go on with something else: the File Explorer says what was found when it is done.");
-        let mut dialog = Dialog::confirm(&title, words, &[tr("Hide")]);
+        let mut dialog = check::waiting(disk, repairs, words);
         self.arrange();
         let window = self.window.clone();
-        let chosen = dialog.run_while(&window, &mut |canvas| self.paint(canvas), &mut || progress_of(disk));
+        let chosen = dialog.run_while(&window, &mut |canvas| self.paint(canvas), &mut || check::progress_of(disk));
         self.window_is_back();
         if chosen.is_none() {
             self.tell_findings(disk);
@@ -767,34 +743,14 @@ impl View {
         if self.in_computer() {
             self.sync();
         }
-        let folder = path_of(disk);
-        let title = tf!("Check of {disk}", disk = disk.title());
-        let (Ok(now), Ok(found)) = (volumes::of(&folder), volumes::report(disk.id)) else {
+        let Some(Findings { dialog, offers_repair }) = check::findings(disk) else {
             // Its disk is gone, or somebody has closed it by now.
-            if let Some(words) = act::what_became_of_disk(&folder) {
+            if let Some(words) = act::what_became_of_disk(&check::path_of(disk)) {
                 self.say(&shown(&words));
             }
             return;
         };
-        let found = found.trim_end();
-        // Only a volume of DuffOS can be put right by it, and the text of the
-        // others says what to do instead.
-        let is_damaged = now.is_damaged;
-        if !is_damaged || disk.content != Content::Duff {
-            let dialog = Dialog::message(&title, found);
-            self.ask(if is_damaged { dialog.warning() } else { dialog });
-            return;
-        }
-        let dialog = Dialog::confirm(&title, found, &[tr("Repair..."), tr("Close")]).warning();
-        if self.ask(dialog).0 != 0 {
-            return;
-        }
-        let question = Dialog::confirm(
-            &tf!("Repair {disk}?", disk = disk.title()),
-            tr("What the check says is lost cannot be brought back afterwards. Copy the files that can still be read to another disk first."),
-            &[tr("Repair"), tr("Cancel")],
-        );
-        if self.ask(question.warning()).0 == 0 {
+        if self.ask(dialog).0 == 0 && offers_repair && self.ask(check::repair_question(disk)).0 == 0 {
             self.begin_check(disk, true);
         }
     }
@@ -812,7 +768,7 @@ impl View {
         }
         items.extend([
             MenuItem::separator(),
-            MenuItem::new(CHECK, tr("Check...")).enabled(Self::can_be_checked(&disk)),
+            MenuItem::new(CHECK, tr("Check...")).enabled(check::is_possible(&disk)),
             MenuItem::separator(),
             MenuItem::new(PROPERTIES, tr("Properties")).shortcut("Alt+Enter"),
         ]);
@@ -831,7 +787,7 @@ impl View {
         };
         let mut facts: Vec<(&'static str, String)> = Vec::new();
         facts.push((tr("Name"), disk.title().into()));
-        facts.push((tr("Format"), format_of(disk.content)));
+        facts.push((tr("Format"), shown(&disk.content.format_in_words())));
         facts.push((tr("Where"), disk.place()));
         if let Some(remark) = disk.remark() {
             facts.push((tr("State"), shown(&remark)));
@@ -874,27 +830,4 @@ fn filled(disk: &Volume, width: i32) -> (i32, duffos_sdk::gui::color::Color) {
     // Another colour once less than a tenth of the disk is free.
     let color = if disk.free_bytes < disk.total_bytes / 10 { theme::DANGER } else { theme::ACCENT_MARK };
     (filled, color)
-}
-
-/// The folder at the top of a volume, whether it is open or not.
-fn path_of(disk: &Volume) -> String {
-    match &disk.path {
-        Some(folder) => folder.clone(),
-        None => path::join(&path::join(path::ROOT, path::VOLUMES), &disk.name),
-    }
-}
-
-/// How far the check of a disk is, if there is one. Asks no disk.
-fn progress_of(disk: &Volume) -> Option<u32> {
-    volumes::of(&path_of(disk)).ok()?.progress
-}
-
-/// What people call the format of a disk.
-fn format_of(content: Content) -> String {
-    match content {
-        Content::Encrypted => tf!("{format}, with a password", format = Content::Duff),
-        Content::Unknown => tr("Unknown").into(),
-        Content::Empty => tr("None").into(),
-        known => known.to_string(),
-    }
 }

@@ -1,23 +1,23 @@
 //! The pages: where each thing on them is, and how they are drawn. The same places
 //! say what the mouse is on.
 
-use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use duffos_sdk::disk::Bus;
+use drives::disks::{self, name_of};
+use drives::picture::{self, Bar, INSET, LINE, TOP};
 use duffos_sdk::gui::canvas::{Canvas, Rect};
 use duffos_sdk::gui::font::{self, CELL_H, Weight};
 use duffos_sdk::gui::icons::{self, Icon};
-use duffos_sdk::gui::painter::{Painter, text_y};
+use duffos_sdk::gui::painter::Painter;
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Look, Touch};
 use duffos_sdk::lang::{locale, shown, t, tf, tr};
-use duffos_setup::{Choice, DiskView, Stripe, Way, Ways, What, version_on};
+use duffos_setup::{Choice, DiskView, Owner, Stripe, Way, Ways, What, version_on};
 
 use crate::computer::Candidate;
-use crate::view::{self, BAR, INSET, LINE, TOP};
-use crate::work::{self, Running};
+use crate::view::{self, BAR, LEAST_PIECE};
+use crate::work::Running;
 use crate::{App, Outcome, Page, Ready, Stop};
 
 /// Height of a disk in the list.
@@ -39,12 +39,6 @@ pub struct SizeLine {
     pub track: Rect,
     pub value: i32,
     pub place: Option<Rect>,
-}
-
-/// What a disk calls itself, and how large it is.
-pub fn name_of(candidate: &Candidate) -> String {
-    let name = if candidate.disk.name.is_empty() { tr("A disk without a name") } else { &candidate.disk.name };
-    format!("{name} ({})", locale().size(candidate.disk.sectors * 512))
 }
 
 /// What is on it, or why it cannot be used.
@@ -156,7 +150,7 @@ impl App {
     fn below_picture(&self, bounds: Rect) -> i32 {
         let content = self.content(bounds);
         let area = Rect::new(content.x, content.y + BAR + 10, content.w, 0);
-        view::names(None, area, &self.stripes(), 2) + 6
+        picture::names(None, area, &self.stripes(), 2) + 6
     }
 
     /// Between the names below the picture and the buttons: where the choices are, or
@@ -178,7 +172,7 @@ impl App {
                 None => meaning_of(choice.what, view),
             };
             let has_size = ways.chosen() == Some(place) && ways.room().is_some();
-            let words = view::paragraph_height(&words, width - CHOICE_INSET - 8);
+            let words = picture::paragraph_height(&words, width - CHOICE_INSET - 8);
             6 + LINE + words + 4 + if has_size { SIZE_LINE } else { 0 }
         };
         ways.choices().iter().enumerate().map(height).collect()
@@ -365,7 +359,7 @@ impl App {
         let bounds = canvas.bounds();
         let mut painter = Painter::new(canvas);
         painter.fill(bounds, theme::SURFACE);
-        let about_chosen = || self.chosen().map(name_of).unwrap_or_default();
+        let about_chosen = || self.chosen().map(|chosen| name_of(&chosen.disk)).unwrap_or_default();
         let (heading, about) = match self.page {
             Page::Looking => (tr("Install DuffOS"), tr("Looking at the disks of this computer...").into()),
             Page::Where => {
@@ -381,7 +375,7 @@ impl App {
             Page::Working => (tr("Installing DuffOS"), about_chosen()),
             Page::End => (self.outcome.as_ref().map_or("", |outcome| self.heading_of(outcome)), about_chosen()),
         };
-        view::heading(&mut painter, bounds, heading, &about);
+        picture::heading(&mut painter, bounds, Icon::InstallDisk, heading, &about);
         match self.page {
             Page::Looking => {}
             Page::Where => self.paint_disks(&mut painter, bounds),
@@ -408,7 +402,7 @@ impl App {
         };
         if computer.disks.is_empty() {
             let words = tr("There is no disk in this computer that DuffOS can be installed on.");
-            view::paragraph(painter, content, words, theme::TEXT);
+            picture::paragraph(painter, content, words, theme::TEXT);
             return;
         }
         let rows = self.rows_in_view(bounds);
@@ -425,8 +419,7 @@ impl App {
             } else if self.hovered == Some((Stop::List, place)) {
                 painter.round(rect, theme::RADIUS_CONTROL, theme::HOVER);
             }
-            let is_stick = candidate.disk.removable || candidate.disk.bus == Bus::Usb;
-            let icon = if is_stick { Icon::Stick } else { Icon::Disk };
+            let icon = disks::icon_of(&candidate.disk);
             let (icon_x, icon_y) = (rect.x + 8, rect.y + (rect.h - icons::HUGE as i32) / 2);
             painter.icon_faint(icon, icons::HUGE, icon_x, icon_y, theme::TEXT, if is_refused { 110 } else { 255 });
 
@@ -435,9 +428,9 @@ impl App {
             let left = icon_x + icons::HUGE as i32 + 10;
             let right = rect.right() - 10;
             let y = rect.y + 4;
-            let connection = candidate.connection();
+            let connection = disks::connection_of(&candidate.disk);
             let from = right - font::text_width(&connection);
-            painter.text_fitted(left, y, &name_of(candidate), from - left - 12, text, Weight::Bold);
+            painter.text_fitted(left, y, &name_of(&candidate.disk), from - left - 12, text, Weight::Bold);
             painter.text(from, y, &connection, muted);
             painter.text_fitted(left, y + LINE + 1, &about_disk(candidate), right - left, muted, Weight::Regular);
         }
@@ -448,9 +441,10 @@ impl App {
         let content = self.content(bounds);
         let stripes = self.stripes();
         let room = self.ways.as_ref().and_then(Ways::room).filter(|_| self.page == Page::How);
-        view::disk(painter, Rect::new(content.x, content.y, content.w, BAR), &stripes, room);
+        let bar = Bar { stripes: &stripes, least: LEAST_PIECE, room: room.map(|room| (room, Owner::DuffOs)), chosen: None };
+        bar.paint(painter, Rect::new(content.x, content.y, content.w, BAR));
         let area = Rect::new(content.x, content.y + BAR + 10, content.w, 0);
-        view::names(Some(painter), area, &stripes, 2);
+        picture::names(Some(painter), area, &stripes, 2);
     }
 
     fn paint_ways(&self, painter: &mut Painter<'_, '_>, bounds: Rect) {
@@ -481,13 +475,13 @@ impl App {
             let color = if can { theme::TEXT } else { theme::TEXT_FAINT };
             painter.text_fitted(x, y, &title, width, color, Weight::Bold);
             let area = Rect::new(x, y + LINE, width, rect.h - LINE);
-            view::paragraph(painter, area, &words, theme::TEXT_MUTED);
+            picture::paragraph(painter, area, &words, theme::TEXT_MUTED);
         }
         if let (Some(line), Some(room)) = (self.size_line(bounds), ways.room()) {
             let y = line.whole.y + (line.whole.h - CELL_H as i32) / 2;
             painter.text(line.whole.x, y, tr("Size"), theme::TEXT);
             if !room.is_fixed() {
-                view::slider(painter, line.track, room, self.focus == Stop::Size);
+                picture::slider(painter, line.track, room, self.focus == Stop::Size);
             }
             painter.bold(line.value, y, &locale().size(room.run().bytes()), theme::TEXT);
             if let Some(rect) = line.place {
@@ -517,19 +511,7 @@ impl App {
         let Some(running) = &self.running else {
             return;
         };
-        let (step, done) = running.at();
-        let bar = Rect::new(content.x, content.y + 8, content.w, 10);
-        view::progress(painter, bar, done, work::WHOLE);
-        let says = if running.is_stopping() { tr("Stopping...").into() } else { format!("{}...", shown(&step)) };
-        painter.text_fitted(content.x, bar.bottom() + 12, &says, content.w, theme::TEXT_MUTED, Weight::Regular);
-        let y = bar.bottom() + 12 + 2 * LINE;
-        painter.icon(Icon::Warning, icons::LARGE, content.x, y, theme::ACCENT);
-        let x = content.x + icons::LARGE as i32 + 10;
-        let line = Rect::new(x, y, content.right() - x, icons::LARGE as i32);
-        let color = if self.was_warned { theme::DANGER } else { theme::TEXT };
-        painter.text_fitted(x, text_y(line), tr("Do not turn the computer off."), line.w, color, Weight::Bold);
-        let area = Rect::new(x, line.bottom() + 8, line.w, content.bottom() - line.bottom() - 8);
-        view::paragraph(painter, area, tr("You can go on working in other windows meanwhile."), theme::TEXT_MUTED);
+        running.paint(painter, content, self.was_warned);
     }
 
     fn paint_end(&self, painter: &mut Painter<'_, '_>, bounds: Rect) {
@@ -544,7 +526,7 @@ impl App {
         let mut y = content.y + 2;
         for words in self.words_of(outcome) {
             let area = Rect::new(x, y, content.right() - x, content.bottom() - y);
-            y = view::paragraph(painter, area, &words, theme::TEXT) + 8;
+            y = picture::paragraph(painter, area, &words, theme::TEXT) + 8;
         }
     }
 

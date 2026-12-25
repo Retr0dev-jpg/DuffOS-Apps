@@ -11,6 +11,7 @@
 # --- Buttons and menus ------------------------------------------------------------
 
 "Open..." = "Apri..."
+"Delete..." = "Elimina..."
 "Add..." = "Aggiungi..."
 "Keep both" = "Conserva entrambi"
 
@@ -89,6 +90,31 @@
 "Others can read it" = "Gli altri possono leggerlo"
 "Others can change it" = "Gli altri possono modificarlo"
 "The same for everything in it" = "Lo stesso per tutto quello che contiene"
+
+# --- Disks, and what is done with them ----------------------------------------------
+
+"Format" = "Formato"
+"Safely remove" = "Rimozione sicura"
+"Closing {disk}..." = "Chiusura di {disk}..."
+"{disk} was not opened" = "{disk} non è stato aperto"
+"{disk} cannot be taken out yet" = "{disk} non si può ancora rimuovere"
+"A program is at work with something on it. Close that program and try again." = "Un programma sta usando qualcosa su questo disco. Chiudi il programma e riprova."
+# Looking for damage.
+"Check..." = "Controlla..."
+"Check {disk} for errors?" = "Controllare se {disk} ha errori?"
+"It can take some minutes. Until it is done, nothing on this disk can be opened." = "Può richiedere qualche minuto. Fino alla fine non si potrà aprire nulla su questo disco."
+"Check" = "Controlla"
+"The system checks one disk at a time. Try again when it is done with the other one." = "Il sistema controlla un disco alla volta. Riprova quando avrà finito con l'altro."
+"{disk} was not checked" = "{disk} non è stato controllato"
+"Checking {disk}" = "Controllo di {disk}"
+"Repairing {disk}" = "Riparazione di {disk}"
+"Hide" = "Nascondi"
+"Check of {disk}" = "Controllo di {disk}"
+"Repair..." = "Ripara..."
+"Repair {disk}?" = "Riparare {disk}?"
+"Repair" = "Ripara"
+"Repair the disk {disk}" = "Riparare il disco {disk}"
+"What the check says is lost cannot be brought back afterwards. Copy the files that can still be read to another disk first." = "Quello che il controllo dà per perso poi non si potrà recuperare. Copia prima su un altro disco i file che si possono ancora leggere."
 
 # --- Copying and moving -----------------------------------------------------------
 

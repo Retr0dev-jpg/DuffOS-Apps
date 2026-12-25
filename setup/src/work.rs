@@ -3,116 +3,22 @@
 
 use alloc::format;
 use alloc::string::String;
-use alloc::sync::Arc;
-use core::sync::atomic::{AtomicBool, Ordering};
 
+use drives::disks::volumes;
+use drives::work::{self, Progress, WHOLE};
 use duffos_explorer::is_private;
 use duffos_sdk::boot::{self, Firmware, Variables};
 use duffos_sdk::disk::OpenDisk;
 use duffos_sdk::gui::window::Poster;
 use duffos_sdk::lang::{ENGLISH, Said};
-use duffos_sdk::sync::Mutex;
 use duffos_sdk::system::{self, LogLevel};
-use duffos_sdk::thread::{self, JoinHandle};
-use duffos_sdk::{Error, random, test_line, time, users};
+use duffos_sdk::{Error, random, test_line, users};
 use duffos_setup::{Done, Entry, Failed, Plan, Repaired, Step, Tools, Way, Why, install};
 
-use crate::computer::{ThisSystem, volumes};
-
-/// How far the bar goes, in steps that can be told apart on it.
-pub const WHOLE: u32 = 1000;
-
-/// How far it is, and whether it is to go on.
-pub struct Progress {
-    at: Mutex<(Step, u32)>,
-    may_stop: AtomicBool,
-    wish: Mutex<Wish>,
-}
-
-/// What the person and the installation have told each other. All of it is behind one
-/// lock: what somebody is told when they are asked has to be so until they answer.
-struct Wish {
-    /// It is to stop.
-    stop: bool,
-    /// Somebody is being asked whether it is to stop, and it goes no further
-    /// meanwhile: the answer is to be worth something.
-    waits: bool,
-    /// It has been told to go on, so the disk is written to.
-    writes: bool,
-}
-
-/// How often a thread that waits for an answer looks for it.
-const LOOK_MS: u64 = 50;
-
-impl Progress {
-    /// Whether the installation is to stop. While somebody is asked this waits. It is
-    /// asked before anything is written, and again and again after that.
-    fn is_to_stop(&self) -> bool {
-        loop {
-            {
-                let mut wish = self.wish.lock();
-                if wish.stop {
-                    return true;
-                }
-                if !wish.waits {
-                    wish.writes = true;
-                    return false;
-                }
-            }
-            let _ = time::sleep_ms(LOOK_MS);
-        }
-    }
-}
+use crate::computer::ThisSystem;
 
 /// An installation that is under way.
-pub struct Running {
-    progress: Arc<Progress>,
-    thread: JoinHandle<Result<Done, Failed>>,
-}
-
-impl Running {
-    /// What is being done, and how much of all there is to do is done, out of
-    /// [`WHOLE`].
-    pub fn at(&self) -> (Step, u32) {
-        *self.progress.at.lock()
-    }
-
-    /// Whether it can still be stopped without leaving more behind than was agreed
-    /// to.
-    pub fn may_stop(&self) -> bool {
-        self.progress.may_stop.load(Ordering::Acquire) && !self.is_stopping()
-    }
-
-    pub fn is_stopping(&self) -> bool {
-        self.progress.wish.lock().stop
-    }
-
-    pub fn stop(&self) {
-        self.progress.wish.lock().stop = true;
-    }
-
-    /// From now on the installation waits before it writes the next piece, so that
-    /// somebody can be asked. Says whether it has written anything: if not, it does
-    /// not before [`Self::go_on`].
-    pub fn wait(&self) -> bool {
-        let mut wish = self.progress.wish.lock();
-        wish.waits = true;
-        wish.writes
-    }
-
-    pub fn go_on(&self) {
-        self.progress.wish.lock().waits = false;
-    }
-
-    pub fn is_over(&self) -> bool {
-        self.thread.is_finished()
-    }
-
-    /// Waits for the end, and says what came of it.
-    pub fn end(self) -> Result<Done, Failed> {
-        self.thread.join()
-    }
-}
+pub type Running = work::Running<Step, Result<Done, Failed>>;
 
 /// Where a step begins on the bar and where it ends. Copying and comparing take
 /// nearly all of the time.
@@ -135,26 +41,13 @@ fn log(level: LogLevel, text: &str) {
 /// the installation is over. The window of `poster` hears of every step.
 pub fn start(plan: Plan, mut disk: OpenDisk, number: u32, poster: Poster) -> Result<Running, Error> {
     let is_repair = matches!(plan.way(), Way::Repair(_));
-    let progress = Arc::new(Progress {
-        at: Mutex::new((if is_repair { Step::Compare } else { Step::Prepare }, 0)),
-        may_stop: AtomicBool::new(!is_repair),
-        wish: Mutex::new(Wish { stop: false, waits: false, writes: false }),
-    });
-    let theirs = progress.clone();
-    let thread = thread::spawn("installing", move || {
-        let result = carry_out(&plan, &mut disk, number, is_repair, &theirs, poster);
+    let first = if is_repair { Step::Compare } else { Step::Prepare };
+    Running::start("installing", poster, first, !is_repair, move |progress| {
+        let result = carry_out(&plan, &mut disk, number, is_repair, progress);
         // Whoever looks at the disk next finds it free.
         drop(disk);
-        tell(poster);
         result
-    })?;
-    Ok(Running { progress, thread })
-}
-
-/// The window has something to show. If it has not looked for so long that there is no
-/// room for another word, it will find all of it when it does.
-fn tell(poster: Poster) {
-    let _ = poster.post(0);
+    })
 }
 
 fn carry_out(
@@ -162,8 +55,7 @@ fn carry_out(
     disk: &mut OpenDisk,
     number: u32,
     is_repair: bool,
-    progress: &Progress,
-    poster: Poster,
+    progress: &Progress<Step>,
 ) -> Result<Done, Failed> {
     let version = plan.version();
     let begins = match plan.way() {
@@ -178,23 +70,17 @@ fn carry_out(
     log(LogLevel::Info, &begins);
     let mut before: Option<Step> = None;
     let mut say = |step: Step, done: u64, all: u64| {
-        let (from, to) = stretch(step, is_repair);
-        let within = (done as u128 * (to - from) as u128).checked_div(all as u128).unwrap_or(0) as u32;
-        let now = (step, from + within);
         if before != Some(step) {
             if let Some(line) = before.and_then(|before| finished(before, number, is_repair)) {
                 log(LogLevel::Ok, &line);
             }
             before = Some(step);
             if step == Step::Boot {
-                progress.may_stop.store(false, Ordering::Release);
+                progress.is_past_stopping();
             }
             test_line!("setup", "step: {}", Said::of(&step));
-        } else if *progress.at.lock() == now {
-            return;
         }
-        *progress.at.lock() = now;
-        tell(poster);
+        progress.is_at(step, work::within(stretch(step, is_repair), done, all));
     };
     // Some computers have no variables to use while a system runs. Then the boot
     // manager makes the entry, when it is started for the first time.
