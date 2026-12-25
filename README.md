@@ -42,6 +42,7 @@ here are single programs, each with a version of its own
 | `print/` | The sixteenth: brings what a program has printed to a printer on the network or on a USB cable, in a window that says how far it is and what the printer lacks. The panel to print starts it (`sdk::print`), the user does not. How a printer is talked to is in `crates/print` of the system; this folder has the USB cable (`src/usb.rs`). With `--plugged` it asks those that are plugged in who they are, and prints nothing. |
 | `setup/` | The seventeenth, Install DuffOS, which the Menu lists too: puts the system that runs on a disk, for itself or beside the systems that are there, or repairs one. What it does to a disk, and in which order, is in `crates/setup` of the system. |
 | `update/` | The eighteenth, which has no window and is in no Menu: takes a new version of DuffOS from the file it comes in, checks who has made it, writes it beside the one that runs, and has the next start try it. What such a file is, is in `crates/pack` of the system. |
+| `tls/` | A library of the system, not a program: encrypted connections, for all programs that fetch something. What it does is in `crates/tls` of the system; this folder is only its beginning. |
 | `files/` | A library, not a program: what the File Explorer and the Desktop have in common. The kinds of files and their pictures, what opening a file means, copying, moving and deleting (to the Recycle Bin or for good), a shortcut to a thing put on the desktop, the questions that are asked about it, asking which program a file is opened with (Pictures does that too), and having Archive unpack or make an archive. |
 | `pdf/` | A library, all of the PDF Viewer that needs no window: draws the pages of PDF documents, and reads their text, their outline and their links. Two folders in it are crates of others that were taken over, because they need a standard library as they are (`pdf/TAKEN-OVER.md` says which, from where and what was changed). |
 | `hello/` | The first program: says where it runs, prints the files named after it, ends with a code. With `--look` it says how the user wants things to look. Its note asks for no window; with `--windows` it opens three while it runs, a main window, another one and a tool, and says what is done to each ([Several windows](#several-windows)). |
@@ -52,7 +53,7 @@ here are single programs, each with a version of its own
 | `beep/` | Plays tones ([Sound](#sound)): one as high, as long and as loud as its arguments say, or one until Ctrl+C. The other words show what the system does with a program that does it badly, which is late, stops, ends too soon, does what it may not or wants too many sounds at once; `beep.app list` says what plays and who. The words are at the top of `beep/src/main.rs`. It has no window. |
 | `clock/` | A program that is distributed as a package: Clock 2.0.0, which brings a text file along (`clock/files/`). Four pages: the time, alarms, a timer, and a stopwatch with laps. An alarm, and a timer that is over, are told by a notification too; the name of a page as its argument (`clock.app Timer`) opens that one. |
 | `clock-seconds/` | Clock 2.1.0: the source of `clock`, built so that the page Clock can show the seconds too. It is there so that a newer version can be installed over an older one. |
-| `faults/` | Does on purpose what a program may not do (reads kernel memory, divides by zero, asks the processor where the kernel has its tables, never ends ...), to show that the system ends it and nothing else. Some modes show what a program may do: `vector` keeps numbers in the vector registers while another program does the same, and `registers` in all others while it calls the system, `replace` puts files in the place of others, `notify` tells the user something, and more of it than it may, `level` asks to go before other programs, and `loop-low` works without an end and says first that nobody waits for it. Others try what threads, further windows and disks do not give: one thread takes memory away that another one is just handing to the system, a program ends in the middle of it, windows of somebody else are drawn into, numbers at the edges of what there can be go into every call there is, sounds are asked for that cannot be (`sound`). Two are for what is to stay in front of every program: `windows-flicker` opens a window and closes it again all the time, and `windows-behind` wants a menu and the front although it has lost the keyboard. `read-kernel <address>` reads at a place that the test names. `places` looks whether it is somewhere else each time it is started. `hold` takes all the memory it gets and goes on using it, until the system ends it because others need it, and `memory-kept` takes it to the last page and only keeps it. `usb` asks for USB devices, which are not for a program that is not of the system, and `volumes` looks for a way to the files of the system over another volume. That makes 46 modes, which `faults.app` alone lists. `reach <file>` tries fifteen ways to a file that is not its to use, and says which were open. It also writes damaged copies of itself, and packages that are wrong, for the system and the Installer to refuse. The scenarios of the system run every mode of it but `sse`, for which QEMU does not do what a processor does. |
+| `faults/` | Does on purpose what a program may not do (reads kernel memory, divides by zero, asks the processor where the kernel has its tables, never ends ...), to show that the system ends it and nothing else. Some modes show what a program may do: `vector` keeps numbers in the vector registers while another program does the same, and `registers` in all others while it calls the system, `replace` puts files in the place of others, `notify` tells the user something, and more of it than it may, `level` asks to go before other programs, and `loop-low` works without an end and says first that nobody waits for it. Others try what threads, further windows and disks do not give: one thread takes memory away that another one is just handing to the system, a program ends in the middle of it, windows of somebody else are drawn into, numbers at the edges of what there can be go into every call there is, sounds are asked for that cannot be (`sound`). Two are for what is to stay in front of every program: `windows-flicker` opens a window and closes it again all the time, and `windows-behind` wants a menu and the front although it has lost the keyboard. `read-kernel <address>` reads at a place that the test names. `places` looks whether it is somewhere else each time it is started. `hold` takes all the memory it gets and goes on using it, until the system ends it because others need it, and `memory-kept` takes it to the last page and only keeps it. `usb` asks for USB devices, which are not for a program that is not of the system, and `volumes` looks for a way to the files of the system over another volume. `shared` runs together with copies of itself that come to their ends in every way, and `libraries` opens the library `tls` in every way there is; `shared-full` and `libraries-full` do that with hardly any memory left. That makes 50 modes, which `faults.app` alone lists. `reach <file>` tries fifteen ways to a file that is not its to use, and says which were open. It also writes damaged copies of itself, a library that is too old (`library older <file>`), and packages that are wrong, for the system and the Installer to refuse. The scenarios of the system run every mode of it but `sse`, for which QEMU does not do what a processor does. |
 | `languages/` | The texts of the programs in other languages: a folder for each language, a file for each program ([Texts in other languages](#texts-in-other-languages)). |
 | `xtask/` | The tool of this folder (`cargo xtask ...`). |
 | `programs.txt` | The list of the programs, and where each goes on the volume of DuffOS. |
@@ -89,13 +90,14 @@ here are single programs, each with a version of its own
 | Knock | 0.6.0 | `knock/` | In the image of the system as `/samples/knock.app`. It has no window, so there is no package of it |
 | Curves | 0.6.0 | `curves/` | In the image of the system as `/samples/curves.app` |
 | Beep | 0.6.0 | `beep/` | In the image of the system as `/samples/beep.app`. It has no window, so there is no package of it |
+| Encrypted connections | 0.6.0 | `tls/` | Part of the system: `/System/Libraries/tls.dlib`, the library that programs open for `https://` |
 
-The eighteen programs of the system, Peek, Hello, Faults, Threads, Knock,
-Curves and Beep carry the version of the system they belong to, which is the
-version of this workspace (`[workspace.package]` in `Cargo.toml`). Clock has a
-version of its own, in the `Cargo.toml` of its folder. `cargo test` holds this
-table against those files and against `programs.txt`: a version that is raised
-and a program that is added each want their row here.
+The eighteen programs of the system, the library `tls`, Peek, Hello, Faults,
+Threads, Knock, Curves and Beep carry the version of the system they belong to,
+which is the version of this workspace (`[workspace.package]` in `Cargo.toml`).
+Clock has a version of its own, in the `Cargo.toml` of its folder. `cargo test`
+holds this table against those files and against `programs.txt`: a version that
+is raised and a program that is added each want their row here.
 
 ## Building
 
@@ -214,6 +216,7 @@ fn main() -> i32 {
   | `single: "yes"` | There is one window of the program at a time: starting it again brings that window to the front. |
   | `opens: "txt, md"` | The endings of the files the program opens; `"*"` for every file. The File Explorer offers the program under "Open with" for them, and hands it the path of the file as its first argument. |
   | `needs: "clock >= 2.1.0, system >= 0.7.0"` | What has to be there before the program can be installed: other programs by their id, each with the first version that will do or without one, and `system` for DuffOS itself; 32 at most. See [What a program needs](#what-a-program-needs). |
+  | `share: "no"` | The program shares nothing with a copy of itself. Without this line its code and its constants are in memory once, however often it runs, and every run is at a place of its own all the same. For a program that is told secrets, such as a password: a copy that somebody else has started could find out otherwise, by measuring how fast its own code is there, which part of it was used last. |
   | `about` | A sentence about the program. It goes into the package, and the Installer shows it, translated if the program has it in the language of the user. |
 
   **No emoji as icons** (a rule of the project). The picture of a program
@@ -248,7 +251,8 @@ fn main() -> i32 {
   of a file), `packages` (reading, installing and removing packages, who has
   signed one, and which programs need another: only a program of the system may
   write where they go; checking a signature takes the feature `signatures`),
-  `net` (the network; see "The network" below). With the feature `float` also
+  `library` (opening a library of the system; `web` does it by itself), `net`
+  (the network; see "The network" below). With the feature `float` also
   `float::math`, and with the feature `web` also `web`, which fetches from the
   web (see "From the web" below).
 * With the feature `gui` of the SDK: `gui::window` (the windows, their events,
@@ -1019,11 +1023,11 @@ match web::to_memory("https://example.org/news.txt", &options, &mut |_| true) {
 * **Most of the cryptography was never audited.** It is that of the project
   RustCrypto, under `rustls`, and right in its tests and in ours; the README of
   the system says of each crate what is known about it.
-* A program with the feature is 1.1 MB larger, whether it asks for such an
-  address or not. `curl` and `knock.app` have it.
-* A program outside this folder needs the lines that end in `_backend` in
-  `.cargo/config.toml` as well: the compiler gives up on some of the ciphers
-  otherwise, because a program has no vector registers.
+* A program with the feature is less than 100 KB larger. `curl`, `knock.app`
+  and Print have it. What encrypts is the library `tls` of the system, which is
+  opened with the first `https://` and is in memory once for all who use it. If
+  it is missing or too old, only addresses without encryption can be fetched,
+  and the error says so.
 
 To add a program by hand instead of with `cargo xtask new`: a new folder
 with a `Cargo.toml` like the one of `hello` (note the `[[bin]]` section)
@@ -1266,14 +1270,14 @@ something when an answer has come, as *Printers* does. What it stores goes to
 
 ## How a program is linked
 
-`.cargo/config.toml` holds the options. The linker makes a
-position-independent executable (`--pie`): every program is loaded somewhere
-else each time, in its own address space. Its code finds everything from where
-it runs. In its data stand addresses all the same, such as those of its texts
-and functions; the linker writes down where they are
-(`--pack-dyn-relocs=relr`, one bit for most of them), and the system puts them
-right before it loads the program. There is nothing else it does at the start:
-no libraries, and no names to be looked up.
+`.cargo/config.toml` holds the options. The linker makes a position-independent
+executable (`--pie`): every program is loaded somewhere else each time, in its
+own address space. Its code finds everything from where it runs. In its data
+stand addresses all the same, such as those of its texts and functions; the
+linker writes down where they are (`--pack-dyn-relocs=relr`, one bit for most
+of them), and the system puts them right before it loads the program. There is
+nothing else it does at the start, and no names are looked up. A library of the
+system is something a program asks for while it runs.
 
 The file is an ELF executable with four parts to load (constants, code, tables
 of addresses that are read-only once loaded, data). The system refuses a file
