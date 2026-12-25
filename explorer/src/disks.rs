@@ -77,6 +77,9 @@ pub(super) struct Disks {
     again: bool,
     /// The disk to select once the answer is there.
     wanted: Option<String>,
+    /// The disk that the status bar says is gone, and the words for it. They
+    /// do not stay longer than they are true.
+    gone: Option<(String, String)>,
     work: Option<Work>,
     /// The disk that is looked at for damage while the user does something
     /// else.
@@ -119,6 +122,7 @@ impl Disks {
             asked: None,
             again: false,
             wanted: None,
+            gone: None,
             work: None,
             checked: None,
             top: 0,
@@ -134,6 +138,13 @@ impl Disks {
     /// Whether the window does not know of any disk yet.
     pub(super) fn is_looking(&self) -> bool {
         self.asked.is_some() && self.found.borrow().as_ref().is_ok_and(Vec::is_empty)
+    }
+
+    /// The words that said that a disk is gone, once it is there again.
+    fn no_longer_gone(&mut self) -> Option<String> {
+        // A list that was asked for before the disk went still has it.
+        let is_back = self.gone.as_ref().is_some_and(|(name, _)| !self.again && self.called(name).is_some());
+        if is_back { self.gone.take().map(|(_, words)| words) } else { None }
     }
 
     /// The disk with this name in the list of the window.
@@ -450,8 +461,17 @@ impl View {
             },
         );
         match asked.answer(AT_ONCE_MS) {
-            Some(found) => *self.disks.found.borrow_mut() = found,
+            Some(found) => self.disks_are_found(found),
             None => self.disks.asked = Some(asked),
+        }
+    }
+
+    /// The answer to the question which disks there are.
+    fn disks_are_found(&mut self, found: Result<Vec<Volume>, FsError>) {
+        *self.disks.found.borrow_mut() = found;
+        if self.disks.no_longer_gone().is_some_and(|words| words == self.message) {
+            self.message.clear();
+            self.stale = true;
         }
     }
 
@@ -501,6 +521,7 @@ impl View {
         self.generation = generation;
         self.moved();
         self.message = shown(&words);
+        self.disks.gone = Some((name.into(), self.message.clone()));
         true
     }
 
@@ -510,7 +531,7 @@ impl View {
             && let Some(found) = asked.answer(0)
         {
             self.disks.asked = None;
-            *self.disks.found.borrow_mut() = found;
+            self.disks_are_found(found);
             if self.in_computer() {
                 let generation = self.generation;
                 self.with_disk(Asking::nobody(), |model, disk| model.refresh(disk));
@@ -586,6 +607,7 @@ impl View {
         match (kind, result) {
             (_, Err(error)) if error == fs::error(Error::DiskRemoved) => {
                 self.message = tf!("The disk {disk} was taken out.", disk = disk.title());
+                self.disks.gone = Some((disk.name, self.message.clone()));
             }
             // The user may be somewhere else by now.
             (Kind::Open, Ok(())) if self.in_computer() => self.go_to(&path_of(&disk)),

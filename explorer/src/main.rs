@@ -452,7 +452,7 @@ struct View {
     disk: Option<Volume>,
     /// The disks of the computer, for when they are what is shown.
     disks: Disks,
-    /// A click has just opened a disk: the second one of a double click is not
+    /// A click has just opened or closed a disk: the second one of a double click is not
     /// for what the list has shown since at that place.
     clicked_disk: bool,
     /// What the kinds of files are called and look like.
@@ -2889,11 +2889,10 @@ impl View {
                 }
                 Target::Place(index) => self.go_to(shown_at(Place::ALL[index])),
                 Target::Header(column) => self.model.sort_by(column),
-                Target::Row(_) => {
+                target @ (Target::Row(_) | Target::Eject(_)) => {
                     self.clicked_disk = true;
-                    self.open_disk();
+                    if matches!(target, Target::Eject(_)) { self.eject_disk() } else { self.open_disk() }
                 }
-                Target::Eject(_) => self.eject_disk(),
                 _ => {}
             },
             _ => {}
