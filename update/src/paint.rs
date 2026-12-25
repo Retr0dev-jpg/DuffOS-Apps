@@ -1,5 +1,6 @@
-//! What the page looks like: its name, the lines about the versions, and below them what
-//! there is to say, with the buttons at the bottom.
+//! What the window looks like: the names of its two pages at the top, and below them what
+//! the page has: the lines about the versions, or the list of programs with the box to search
+//! in it; what there is to say; and the buttons at the bottom.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -10,10 +11,11 @@ use duffos_sdk::gui::icons::{self, Icon};
 use duffos_sdk::gui::painter::Painter;
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Look, Touch};
-use duffos_sdk::lang::tr;
+use duffos_sdk::lang::{locale, tf, tr};
 use duffos_sdk::programs;
 
-use super::updates::{Act, Fact, Page, Panel};
+use super::app::{Act, App, Fact, Panel, Tab};
+use super::programs::{Line, Place, Standing};
 
 /// Blank space around everything.
 const INSET: i32 = 20;
@@ -35,6 +37,19 @@ const GAP: i32 = 12;
 const BAR: i32 = 8;
 const SMALL: i32 = icons::SMALL as i32;
 const CELL_HEIGHT: i32 = CELL_H as i32;
+/// Blank space between the names of the pages, and how far around a name the mouse finds it.
+const TAB_GAP: i32 = 28;
+const TAB_ROUND: i32 = 6;
+/// The line under the name of the page that shows.
+const TAB_LINE: i32 = 2;
+/// Height of a program in the list, with its name above and what it is about below.
+const PROGRAM: i32 = 41;
+/// Blank space inside the frame of the list, and at the sides of a program in it.
+const FRAME: i32 = 2;
+const SIDE: i32 = 8;
+/// How much further down the page of the programs begins than the lines about the versions.
+const BELOW: i32 = 10;
+const LARGE: i32 = icons::LARGE as i32;
 
 /// How many characters fit into so much room.
 fn cells(width: i32) -> usize {
@@ -45,34 +60,62 @@ fn cells(width: i32) -> usize {
 struct Layout {
     /// The first of the lines about the versions.
     rows: Rect,
+    /// The list of programs, and the box above it.
+    list: Rect,
+    field: Rect,
     /// What there is to say.
     panel: Rect,
+    /// The box to tick is one of them.
     buttons: Vec<(Act, Rect)>,
 }
 
-impl Page {
+/// Where the names of the pages are.
+fn tabs() -> [(Tab, Rect); 2] {
+    let mut x = INSET + HEAD + GAP;
+    Tab::ALL.map(|tab| {
+        let name = Rect::new(x, INSET - 2, font::text_width(tr(tab.label())), CELL_HEIGHT);
+        x = name.right() + TAB_GAP;
+        (tab, name)
+    })
+}
+
+impl App {
     fn layout(&self) -> Layout {
         let (width, height) = self.size;
         let rows = Rect::new(INSET, INSET + HEAD + HEAD_GAP, width - 2 * INSET, ROW);
-        let count = (self.rows().len() as i32).max(ROWS_AT_LEAST);
-        let top = rows.y + count * ROW + 2 * GAP;
         let line = height - INSET - theme::CONTROL_HEIGHT;
-        let panel = Rect::new(INSET, top, rows.w, (line - GAP - top).max(0));
-
         let acts = self.acts();
         let mut buttons = Vec::new();
-        if let Some(act) = acts.row {
-            // It is beside the second line, a little higher than that is.
-            let width = widgets::button_width(tr(act.label()));
-            let y = rows.y + ROW + (ROW - theme::CONTROL_HEIGHT) / 2;
-            buttons.push((act, Rect::new(rows.right() - width, y, width, theme::CONTROL_HEIGHT)));
+
+        let mut top = rows.y + BELOW;
+        if self.tab == Tab::Updates {
+            let lines = self.rows();
+            for (index, act) in lines.iter().enumerate().filter_map(|(index, row)| Some((index, row.act?))) {
+                // It is beside the line, a little higher than that is.
+                let width = widgets::button_width(tr(act.label()));
+                let y = rows.y + index as i32 * ROW + (ROW - theme::CONTROL_HEIGHT) / 2;
+                buttons.push((act, Rect::new(rows.right() - width, y, width, theme::CONTROL_HEIGHT)));
+            }
+            top = rows.y + (lines.len() as i32).max(ROWS_AT_LEAST) * ROW + 2 * GAP;
         }
+        let mut bottom = line - GAP;
+        if let Some(act) = acts.tick {
+            bottom -= widgets::TICK_LINE;
+            let words = font::text_width(tr(act.label())) + widgets::TICK_LINE + 8;
+            buttons.push((act, Rect::new(INSET, bottom, words.min(rows.w), widgets::TICK_LINE)));
+            bottom -= GAP / 2;
+        }
+        let panel = Rect::new(INSET, top, rows.w, (bottom - top).max(0));
         if let Some(act) = acts.left {
             buttons.push((act, Rect::new(INSET, line, widgets::button_width(tr(act.label())), theme::CONTROL_HEIGHT)));
         }
         let labels: Vec<&str> = acts.right.iter().map(|act| tr(act.label())).collect();
         buttons.extend(acts.right.iter().copied().zip(widgets::button_rects(&labels, rows.right(), line)));
-        Layout { rows, panel, buttons }
+
+        let field = Rect::new(INSET, rows.y + BELOW, rows.w, theme::CONTROL_HEIGHT);
+        let top = field.bottom() + SIDE;
+        let list = Rect::new(INSET, top, rows.w, (line - GAP - top).max(0));
+        Layout { rows, list, field, panel, buttons }
     }
 
     /// The button at this place.
@@ -80,49 +123,173 @@ impl Page {
         self.layout().buttons.iter().find(|(_, rect)| rect.contains(x, y)).map(|(act, _)| *act)
     }
 
+    /// The page whose name is at this place.
+    pub fn tab_at(&self, x: i32, y: i32) -> Option<Tab> {
+        tabs().into_iter().find(|(_, name)| name.inset(-TAB_ROUND).contains(x, y)).map(|(tab, _)| tab)
+    }
+
+    /// How many programs of the list are in view.
+    pub fn visible_rows(&self) -> usize {
+        ((self.layout().list.h - 2 * FRAME) / PROGRAM).max(0) as usize
+    }
+
+    /// The row of the list at this place, if there is a program in it.
+    pub fn row_at(&self, x: i32, y: i32) -> Option<usize> {
+        let list = self.layout().list;
+        if self.tab != Tab::Programs || !self.has_list() || !list.contains(x, y) || self.programs.bar.contains(x, y) {
+            return None;
+        }
+        let row = usize::try_from((y - list.y - FRAME) / PROGRAM).ok()?;
+        (row < self.visible_rows() && self.programs.line(self.programs.top + row).is_some()).then_some(self.programs.top + row)
+    }
+
+    /// Puts the box and the scroll bar where they are now, and the list where it can be.
+    pub fn arrange(&mut self) {
+        let Layout { list, field, .. } = self.layout();
+        let (all, visible) = (self.programs.shown.len(), self.visible_rows());
+        self.programs.top = self.programs.top.min(all.saturating_sub(visible));
+        self.programs.field.place(field);
+        let inside = list.inset(FRAME);
+        let bar = Rect::new(inside.right() - theme::SCROLLBAR, inside.y, theme::SCROLLBAR, inside.h);
+        self.programs.bar.set(bar, all, visible, self.programs.top);
+    }
+
     pub fn paint(&self, canvas: &mut Canvas<'_>) {
         let bounds = canvas.bounds();
         let mut painter = Painter::new(canvas);
         painter.fill(bounds, theme::SURFACE);
-        let Layout { rows, panel, buttons } = self.layout();
-
-        let icon = Icon::from_description(programs::UPDATE_ICON).unwrap_or(Icon::Info);
-        painter.icon(icon, icons::HUGE, INSET, INSET, theme::TEXT);
-        let x = INSET + HEAD + GAP;
-        let room = rows.right() - x;
-        painter.text_fitted(x, INSET - 2, tr("Updates"), room, theme::TEXT, Weight::Bold);
-        let about = tr("New versions of DuffOS, and the way back");
-        painter.text_fitted(x, INSET + LINE - 2, about, room, theme::TEXT_MUTED, Weight::Regular);
-
-        let lines = self.rows();
-        // What the lines say does not move when the second one gets another name.
-        let names = lines.iter().map(|(name, _)| *name).chain([tr("Version before")]);
-        let names = names.map(font::text_width).max().unwrap_or(0) + NAMES_GAP;
-        for (index, (name, value)) in lines.iter().enumerate() {
-            let y = rows.y + index as i32 * ROW + (ROW - CELL_HEIGHT) / 2;
-            painter.text(rows.x, y, name, theme::TEXT_MUTED);
-            let beside = buttons.first().filter(|(_, rect)| index == 1 && rect.y < panel.y);
-            let end = beside.map_or(rows.right(), |(_, rect)| rect.x - GAP);
-            painter.text_fitted(rows.x + names, y, value, end - rows.x - names, theme::TEXT, Weight::Regular);
+        let layout = self.layout();
+        self.paint_head(&mut painter, layout.rows.right());
+        match self.tab {
+            Tab::Updates => {
+                self.paint_rows(&mut painter, &layout);
+                paint_panel(&mut painter, layout.panel, &self.panel_of_updates());
+            }
+            Tab::Programs if self.has_list() => self.paint_list(&mut painter, &layout),
+            Tab::Programs => paint_panel(&mut painter, layout.panel, &self.panel_of_programs()),
         }
-        painter.fill(Rect::new(rows.x, panel.y - GAP, rows.w, 1), theme::DIVIDER);
-
-        paint_panel(&mut painter, panel, &self.panel());
 
         let first = self.acts().right.first().copied();
-        for (act, rect) in buttons {
+        let has_buttons = self.tab == Tab::Updates || !self.has_list() || self.programs.place == Place::Buttons;
+        for (act, rect) in layout.buttons {
+            let touch = Touch::new(self.hover == Some(act), self.pressed == Some(act))
+                .focused(has_buttons && self.focus == act)
+                .disabled(self.is_stopping());
+            if act == Act::Daily {
+                let (words, is_over, has_keys) = (tr(act.label()), self.hover == Some(act), self.focus == act);
+                widgets::tick_box(&mut painter, rect, rect.right(), words, self.daily, is_over, has_keys);
+                continue;
+            }
             // Where there is nothing else to be done, taking a file is what one has come for.
             let is_first = first.map_or(act == Act::FromFile, |first| act == first);
-            let look = if is_first && act != Act::Cancel { Look::Primary } else { Look::Plain };
-            let touch = Touch::new(self.hover == Some(act), self.pressed == Some(act))
-                .focused(self.focus == act)
-                .disabled(self.is_stopping());
+            let look = if is_first && !matches!(act, Act::Cancel | Act::Check) { Look::Primary } else { Look::Plain };
             widgets::button(&mut painter, rect, tr(act.label()), look, touch);
         }
         if self.takes == Some(true) {
             painter.stroke(bounds.inset(3), theme::RADIUS_CONTROL, theme::ACCENT_MARK);
         }
     }
+
+    /// The picture of the program, the names of the pages, and what the one that shows is
+    /// about.
+    fn paint_head(&self, painter: &mut Painter<'_, '_>, right: i32) {
+        let icon = Icon::from_description(programs::UPDATE_ICON).unwrap_or(Icon::Info);
+        painter.icon(icon, icons::HUGE, INSET, INSET, theme::TEXT);
+        for (tab, name) in tabs() {
+            if tab == self.tab {
+                painter.bold(name.x, name.y, tr(tab.label()), theme::TEXT);
+                painter.fill(Rect::new(name.x, name.bottom() + 1, name.w, TAB_LINE), theme::ACCENT_MARK);
+            } else {
+                let color = if self.hover_tab == Some(tab) { theme::TEXT } else { theme::TEXT_MUTED };
+                painter.text(name.x, name.y, tr(tab.label()), color);
+            }
+        }
+        let x = INSET + HEAD + GAP;
+        painter.text_fitted(x, INSET + LINE + 5, self.tab.about(), right - x, theme::TEXT_MUTED, Weight::Regular);
+    }
+
+    /// The lines about the versions.
+    fn paint_rows(&self, painter: &mut Painter<'_, '_>, layout: &Layout) {
+        let (area, lines) = (layout.rows, self.rows());
+        // What the lines say does not move when the second one gets another name.
+        let names = lines.iter().map(|row| row.name).chain([tr("Version before")]);
+        let names = names.map(font::text_width).max().unwrap_or(0) + NAMES_GAP;
+        for (index, row) in lines.iter().enumerate() {
+            let y = area.y + index as i32 * ROW + (ROW - CELL_HEIGHT) / 2;
+            painter.text(area.x, y, row.name, theme::TEXT_MUTED);
+            let beside = layout.buttons.iter().find(|(act, _)| Some(*act) == row.act);
+            let end = beside.map_or(area.right(), |(_, rect)| rect.x - GAP);
+            painter.text_fitted(area.x + names, y, &row.value, end - area.x - names, theme::TEXT, Weight::Regular);
+        }
+        painter.fill(Rect::new(area.x, layout.panel.y - GAP, area.w, 1), theme::DIVIDER);
+    }
+
+    /// The box, the programs, and why nothing can be done with them, if that is so.
+    fn paint_list(&self, painter: &mut Painter<'_, '_>, layout: &Layout) {
+        self.programs.field.paint(painter);
+        let area = layout.list;
+        let has_keyboard = self.programs.place == Place::List;
+        let frame = if has_keyboard { theme::ACCENT_MARK } else { theme::BORDER };
+        painter.panel(area, theme::RADIUS_CONTROL, theme::SURFACE, frame);
+        if self.programs.shown.is_empty() {
+            let why = match self.programs.field.is_empty() {
+                true => tr("There are no programs in the catalogue yet."),
+                false => tr("No program has that in its name or in what it is about."),
+            };
+            let room = area.w - 2 * GAP;
+            painter.text_fitted(area.x + GAP, area.y + GAP, why, room, theme::TEXT_MUTED, Weight::Regular);
+        }
+        let inside = area.inset(FRAME);
+        let width = inside.w - if self.programs.bar.needed() { theme::SCROLLBAR } else { 0 };
+        for index in 0..self.visible_rows() {
+            let row = self.programs.top + index;
+            let Some(line) = self.programs.line(row) else { break };
+            let place = Rect::new(inside.x, inside.y + index as i32 * PROGRAM, width, PROGRAM);
+            if row == self.programs.cursor {
+                painter.round(place, theme::RADIUS_CONTROL, theme::SELECTION);
+            } else if self.programs.hover == Some(row) {
+                painter.round(place, theme::RADIUS_CONTROL, theme::HOVER);
+            }
+            paint_program(painter, place, line);
+        }
+        self.programs.bar.paint(painter, false);
+        if let Some(why) = self.why_nothing_can_be_begun() {
+            let y = area.bottom() + GAP + (theme::CONTROL_HEIGHT - CELL_HEIGHT) / 2;
+            painter.text_fitted(area.x, y, why, area.w, theme::TEXT_MUTED, Weight::Regular);
+        }
+    }
+}
+
+/// A program: its picture, its name with the version and how it stands, and what it is about.
+fn paint_program(painter: &mut Painter<'_, '_>, place: Rect, line: &Line) {
+    painter.icon(line.icon, icons::LARGE, place.x + SIDE, place.y + (place.h - LARGE) / 2, theme::TEXT);
+    let x = place.x + SIDE + LARGE + GAP;
+    let right = place.right() - GAP;
+    let y = place.y + (place.h - 2 * CELL_HEIGHT) / 2;
+    let (standing, color) = match &line.standing {
+        Standing::New(bytes) => (locale().size(*bytes), theme::TEXT_MUTED),
+        Standing::Installed => (tr("installed").into(), theme::TEXT_MUTED),
+        Standing::Newer(version) => (tf!("{version} available", version = version), theme::TEXT),
+        Standing::Gone => (tr("installed").into(), theme::TEXT_MUTED),
+    };
+    let standing_x = right - font::text_width(&standing);
+    if matches!(line.standing, Standing::Newer(_)) {
+        painter.bold(standing_x, y, &standing, color);
+    } else {
+        painter.text(standing_x, y, &standing, color);
+    }
+    let room = standing_x - GAP - x;
+    let name_end = painter.text_fitted(x, y, &line.name, room, theme::TEXT, Weight::Bold);
+    let version_x = name_end + CELL_W as i32;
+    let room = standing_x - GAP - version_x;
+    if room >= font::text_width(&line.version) {
+        painter.text(version_x, y, &line.version, theme::TEXT_MUTED);
+    }
+    let about = match line.standing {
+        Standing::Gone => tr("It is not in the catalogue, so nobody can say whether there is a newer version."),
+        _ => &line.about,
+    };
+    painter.text_fitted(x, y + CELL_HEIGHT, about, right - x, theme::TEXT_MUTED, Weight::Regular);
 }
 
 fn paint_panel(painter: &mut Painter<'_, '_>, area: Rect, panel: &Panel) {

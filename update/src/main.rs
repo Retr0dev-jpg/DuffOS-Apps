@@ -1,16 +1,23 @@
-//! Programs and Updates: takes a new version of DuffOS from the file it comes in, and goes
-//! back to the one before. The version that runs goes on as it is; the next start tries
-//! the new one.
+//! Programs and Updates: brings new versions of DuffOS and programs from the network, takes
+//! a new version from the file it comes in, and goes back to the one before. The version
+//! that runs goes on as it is; the next start tries the new one.
 //!
 //! ```text
 //! update.app                 the window, which says which versions there are
+//! update.app --programs      the same with the page of the programs
 //! update.app <file>          the same with this file, a new version of DuffOS
 //! update.app [-f] <file>     in the Command Prompt: lines of text instead ([`console`])
+//! update.app --check         no window: asks for the catalogue, and tells the user of what
+//!                            is new ([`check`]). The desktop does this once a day
 //! ```
 //!
-//! The window has one page so far, *Updates* ([`updates`]). It never waits: whatever takes
-//! its time a second thread does ([`work`]), so that it can be moved, asked and stopped
-//! meanwhile.
+//! The window has two pages, *Updates* ([`updates`]) and *Programs* ([`programs`]); what
+//! they share is in [`app`]. It never waits: whatever takes its time a second thread does
+//! ([`work`]), so that it can be moved, asked and stopped meanwhile.
+//!
+//! What there is on the network says a catalogue that the makers of DuffOS sign
+//! (`duffos_sdk::catalogue`), at an address that the registry has. Nothing is asked for
+//! while there is none.
 //!
 //! It is a program of its own and not a command of the prompt because it checks
 //! signatures, and because the kernel carries a copy of the prompt with it, which is to
@@ -24,18 +31,23 @@
 
 extern crate alloc;
 
+mod app;
+mod check;
 mod console;
+mod fetch;
+mod install;
 mod paint;
+mod programs;
 mod updates;
 mod work;
 
 use alloc::format;
-use alloc::string::ToString;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use duffos_sdk::files::path;
 use duffos_sdk::gui::window::Window;
-use duffos_sdk::lang::tr;
+use duffos_sdk::lang::{Say, shown, tr};
+use duffos_sdk::packages::DOWNLOAD;
 use duffos_sdk::system::{self, LogLevel};
 use duffos_sdk::update::{NotTaken, Stage};
 use duffos_sdk::{env, println, process, users};
@@ -51,26 +63,33 @@ duffos_sdk::program! {
     icon: "#2E8B57 block 4 4 56 56 12; #FFFFFF line 32 14 32 38 6, line 21 28 32 39 6, line 43 28 32 39 6, line 18 50 46 50 6",
     single: "yes",
     opens: "dsu",
-    about: "Takes new versions of DuffOS, and goes back to the one before.",
+    about: "Installs programs and new versions of DuffOS, and goes back to the one before.",
 }
 
 /// The codes the program ends with, beside 0.
 const NOT_TAKEN: i32 = 1;
 const NOT_UNDERSTOOD: i32 = 2;
 
+/// The words that open one page of the window.
+const UPDATES: &str = "--updates";
+const PROGRAMS: &str = "--programs";
+
 fn main() -> i32 {
     let words: Vec<&str> = env::arguments().filter(|word| !word.is_empty()).collect();
+    if words == [check::CHECK] {
+        return check::run();
+    }
     let files: Vec<&str> = words.iter().copied().filter(|word| *word != console::FORCE).collect();
     if let Some(window) = Window::open() {
         // Whoever starts it with a window is asked there about everything.
-        updates::run(window, files.first().map(|file| path::normalize(&env::folder(), file)));
+        app::run(window, files.first().copied());
         return 0;
     }
     match files.as_slice() {
-        [file] => console::take(file, files.len() < words.len()),
+        [file] if app::Tab::named(file).is_none() => console::take(file, files.len() < words.len()),
         // There is nothing to be read then. It shows itself in a window, or the one that is
         // there comes to the front.
-        [] => match process::spawn_detached(env::path(), &[]) {
+        [] | [_] => match process::spawn_detached(env::path(), &files) {
             Ok(_) => 0,
             Err(error) => {
                 println!("{}", process::describe(error));
@@ -78,19 +97,33 @@ fn main() -> i32 {
             }
         },
         _ => {
-            println!("{}", tr("usage: update.app [-f] <file>"));
+            println!("{}", tr("usage: update.app [-f] <file>, or update.app --check"));
             NOT_UNDERSTOOD
         }
     }
 }
 
+/// A reason as a sentence of its own: with a capital letter in front, unless that is the name
+/// of a server or a path, and a full stop behind.
+fn sentence(why: &dyn Say) -> String {
+    let words = shown(why).to_string();
+    let first_word = words.split([' ', ':']).next().unwrap_or_default();
+    let mut letters = words.chars();
+    match letters.next() {
+        Some(_) if first_word.contains(['.', '/']) => format!("{words}."),
+        Some(first) => format!("{}{}.", first.to_uppercase(), letters.as_str()),
+        None => String::new(),
+    }
+}
+
 /// Writes down why the update in a file was not taken. Everybody can read that, and on a computer
-/// with accounts what the files of a user are called is his own affair.
+/// with accounts what the files of a user are called is his own affair. One that was fetched is
+/// nobody's.
 fn log_refusal(file: &str, why: &NotTaken) {
     let level = if *why == NotTaken::Stopped { LogLevel::Info } else { LogLevel::Warn };
     let mut why = why.to_string();
     let mut called = file;
-    if users::has_accounts() {
+    if users::has_accounts() && !file.starts_with(DOWNLOAD) {
         called = "a file of a user";
         // "/Home/next.dsu cannot be read: ..."
         if let Some(rest) = why.strip_prefix(file) {

@@ -1,16 +1,19 @@
-# Italian: Programs and Updates, which takes a new version of DuffOS from a file and goes
-# back to the one before. Why one cannot be taken is said in the repository of the system,
-# in common.txt.
+# Italian: Programs and Updates, which brings programs and new versions of DuffOS from the
+# network, takes one from a file, and goes back to the one before. Why one cannot be taken,
+# and what may be wrong with the catalogue, is said in the repository of the system, in
+# common.txt.
 
 # --- The page Updates --------------------------------------------------------------
 
 "Updates" = "Aggiornamenti"
+"Programs" = "Programmi"
 "New versions of DuffOS, and the way back" = "Nuove versioni di DuffOS e ritorno alla precedente"
 "Version now" = "Versione attuale"
 "Version before" = "Versione precedente"
 "there is none to go back to" = "non ce n'è una a cui tornare"
 "Next start" = "Prossimo avvio"
 "Last update" = "Ultimo aggiornamento"
+"New for programs" = "Per i programmi"
 
 # The buttons. "Later" closes the window: the computer is restarted at some other time.
 "Go back..." = "Torna indietro..."
@@ -18,14 +21,21 @@
 "Keep this version" = "Tieni questa"
 "From a file..." = "Da un file..."
 "Later" = "Più tardi"
+
+"Install" = "Installa"
+"Check now" = "Controlla ora"
+"Update now" = "Aggiorna ora"
+"Update all" = "Aggiorna tutti"
 "Try again" = "Riprova"
 "Stop" = "Interrompi"
 "Go on" = "Continua"
+"Look for new versions once a day" = "Cerca nuove versioni una volta al giorno"
 
 "Looking which versions there are..." = "Ricerca delle versioni presenti..."
 "This system cannot be updated" = "Questo sistema non si può aggiornare"
 "It cannot be seen which versions there are" = "Non si riesce a vedere quali versioni ci sono"
 "A new version of DuffOS comes in a file whose name ends with .dsu. Choose it here, or let go of it over this window." = "Una nuova versione di DuffOS arriva in un file il cui nome finisce con .dsu. Si può scegliere da qui, oppure trascinare in questa finestra."
+"DuffOS has no address yet where it could look for new versions by itself." = "DuffOS non ha ancora un indirizzo dove cercare da solo le nuove versioni."
 "DuffOS {version} is ready" = "DuffOS {version} è pronto"
 "It is used from the next start." = "Sarà usato dal prossimo avvio."
 "It is used from the next start. If it does not get to the desktop then, the computer goes back to DuffOS {used} by itself." = "Sarà usato dal prossimo avvio. Se non arriva al desktop, il computer torna da solo a DuffOS {used}."
@@ -35,6 +45,27 @@
 "DuffOS {version} runs for the first time" = "DuffOS {version} è al suo primo avvio"
 "In a few seconds it has shown that it works, and is used from then on." = "Tra pochi secondi avrà dimostrato di funzionare, e da allora resterà in uso."
 "The computer cannot be restarted" = "Il computer non si può riavviare"
+"The setting could not be stored" = "L'impostazione non si è potuta salvare"
+# What an administrator is asked for.
+"Change when the computer looks for new versions" = "Cambiare quando il computer cerca nuove versioni"
+
+# --- A new version from the network --------------------------------------------------
+
+"Looking for new versions..." = "Ricerca di nuove versioni..."
+"It cannot be seen whether there is something new" = "Non si riesce a vedere se c'è qualcosa di nuovo"
+"DuffOS is up to date" = "DuffOS è aggiornato"
+"The catalogue of {date} has no later version." = "Il catalogo del {date} non ha versioni successive."
+"The catalogue with the programs is of {date}." = "Il catalogo con i programmi è del {date}."
+"DuffOS {version} is available" = "È disponibile DuffOS {version}"
+"To be fetched" = "Da scaricare"
+"Listed on" = "In catalogo dal"
+"You can go on working while it is fetched and written." = "Durante lo scaricamento e la scrittura si può continuare a lavorare."
+"Fetching DuffOS {version}" = "Scaricamento di DuffOS {version}"
+"{done} of {all}" = "{done} di {all}"
+"DuffOS {version} is being fetched" = "DuffOS {version} si sta scaricando"
+# Why something was not fetched: behind a colon.
+"there is no address any more to fetch it from" = "non c'è più un indirizzo da cui scaricarlo"
+"{server} sent something else than what the catalogue names" = "{server} ha inviato qualcosa di diverso da ciò che indica il catalogo"
 
 # --- An update --------------------------------------------------------------------
 
@@ -74,9 +105,75 @@
 "Going back to DuffOS {version}..." = "Ritorno a DuffOS {version}..."
 "DuffOS {version} is not used again" = "Non si è potuti tornare a DuffOS {version}"
 
+# --- The page Programs --------------------------------------------------------------
+
+"Programs from the network, and newer versions" = "Programmi dalla rete e versioni più recenti"
+"Search" = "Cerca"
+"There is nowhere yet to fetch programs from" = "Non c'è ancora un posto da cui scaricare programmi"
+"DuffOS has no address where it could look for programs. Whoever makes one gives it to you as a file whose name ends with .duff. Open that file in the File Explorer, and the Installer puts the program in its place." = "DuffOS non ha un indirizzo dove cercare programmi. Chi ne fa uno te lo dà in un file il cui nome finisce con .duff. Apri quel file in Esplora file, e il programma di installazione lo mette al suo posto."
+"Looking which programs there are..." = "Ricerca dei programmi disponibili..."
+"It cannot be seen which programs there are" = "Non si riesce a vedere quali programmi ci sono"
+"There are no programs in the catalogue yet." = "Nel catalogo non ci sono ancora programmi."
+"No program has that in its name or in what it is about." = "Nessun programma lo ha nel nome o nella descrizione."
+# How a program stands, at the right of its line.
+"installed" = "installato"
+"{version} available" = "{version} disponibile"
+"It is not in the catalogue, so nobody can say whether there is a newer version." = "Non è nel catalogo, quindi non si sa se c'è una versione più recente."
+"DuffOS is being updated just now." = "DuffOS si sta aggiornando."
+"An update of DuffOS is being read just now." = "Si sta leggendo un aggiornamento di DuffOS."
+"Programs are being installed just now." = "Si stanno installando dei programmi."
+
+# The question before anything is done.
+"Install {name} {version}?" = "Installare {name} {version}?"
+"Update {name} to {version}?" = "Aggiornare {name} alla {version}?"
+"Version {version} makes room for it, and its settings stay." = "Prende il posto della versione {version}, e le impostazioni restano."
+"{name} needs {other}, which is installed with it." = "A {name} serve {other}, che si installa insieme."
+"{name} needs {others}, which are installed with it." = "A {name} servono {others}, che si installano insieme."
+"{size} are fetched from {server}." = "Si scaricano {size} da {server}."
+"Put a shortcut on the desktop" = "Metti un collegamento sul desktop"
+"Install the newer version?" = "Installare la nuova versione?"
+"Install {count} newer versions?" = "Installare {count} nuove versioni?"
+"{name} cannot be installed" = "{name} non si può installare"
+"Nothing can be brought up to date" = "Non si può aggiornare nulla"
+# What an administrator is asked for.
+"Install {name} {version}" = "Installare {name} {version}"
+"Bring the installed programs up to date" = "Aggiornare i programmi installati"
+
+# While it is done.
+"Installing {name} {version}" = "Installazione di {name} {version}"
+"Bringing the programs up to date" = "Aggiornamento dei programmi"
+"Fetching {what}" = "Scaricamento di {what}"
+"Installing {what}" = "Installazione di {what}"
+"Programs are being installed" = "Si stanno installando dei programmi"
+"If you stop it, those that are installed by now stay, and the others are not installed." = "Se si interrompe, quelli già installati restano e gli altri non vengono installati."
+
+# What came of it.
+"{name} {version} is installed" = "{name} {version} è installato"
+"{name} {version} was not installed" = "{name} {version} non è stato installato"
+"{name} was not installed" = "{name} non è stato installato"
+"{count} programs were not installed" = "{count} programmi non sono stati installati"
+"The programs are up to date" = "I programmi sono aggiornati"
+"It was stopped" = "L'operazione è stata interrotta"
+"Installed: {names}." = "Installati: {names}."
+"With it came {names}." = "Insieme sono arrivati: {names}."
+"It is in the Menu now." = "Ora è nel Menu."
+"It is in the Menu and on the desktop now." = "Ora è nel Menu e sul desktop."
+"Safe mode does not show it in the Menu." = "La modalità provvisoria non lo mostra nel Menu."
+# Behind a colon.
+"the package holds another program than the catalogue says" = "il pacchetto contiene un programma diverso da quello indicato nel catalogo"
+
+# --- The check once a day, in the corner of the screen ----------------------------------
+
+"{name} {version} is available" = "È disponibile {name} {version}"
+"{count} programs have a newer version" = "{count} programmi hanno una nuova versione"
+"It can be installed in Programs and Updates." = "Si può installare da Programmi e aggiornamenti."
+"Newer versions of programs: {names}." = "Nuove versioni di programmi: {names}."
+"DuffOS {version} is available." = "È disponibile DuffOS {version}."
+"Everything is up to date." = "Tutto è aggiornato."
+
 # --- In the Command Prompt -----------------------------------------------------------
 
-"usage: update.app [-f] <file>" = "uso: update.app [-f] <file>"
+"usage: update.app [-f] <file>, or update.app --check" = "uso: update.app [-f] <file>, oppure update.app --check"
 "This DuffOS knows no maker of updates yet." = "Questo DuffOS non conosce ancora nessun autore di aggiornamenti."
 "{file} cannot be taken: {why}." = "{file} non si può installare: {why}."
 "DuffOS {version} of {date}, signed by {maker}: {count} files, {size}." = "DuffOS {version} del {date}, firmato da {maker}: {count} file, {size}."

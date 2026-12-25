@@ -3,10 +3,14 @@ name = "update"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-description = "Takes a new version of DuffOS from the file it comes in, a program of DuffOS."
+description = "Fetches programs and new versions of DuffOS, takes one from the file it comes in, and goes back to the one before: a program of DuffOS."
 
 [dependencies]
-duffos-sdk = { workspace = true, features = ["gui", "signatures"] }
+duffos-sdk = { workspace = true, features = ["gui", "catalogue"] }
+# The shortcut that puts a new program on the desktop.
+duffos-desk = { workspace = true }
+# The volume, as that code reaches it.
+files = { workspace = true }
 
 # A program runs inside DuffOS only: there is nothing in it that the test
 # runner of the build machine could start.
