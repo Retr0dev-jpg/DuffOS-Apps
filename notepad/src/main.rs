@@ -35,7 +35,7 @@ use duffos_sdk::gui::widgets::{self, Dialog, Edited, PrintPanel, Scrollbar, Text
 use duffos_sdk::gui::window::{Cursor, MouseButton, Window, WindowEvent};
 use duffos_sdk::lang::{locale, t, tf, tr};
 use duffos_sdk::print::{self, Colours, Page, Plain, Progress};
-use duffos_sdk::{env, println, test_line, thread};
+use duffos_sdk::{env, println, test_line, thread, volumes};
 
 duffos_sdk::program! {
     main: main,
@@ -779,6 +779,16 @@ impl Notepad {
             }
             Err(error) => {
                 test_line!("notepad", "not saved {path}: {error}");
+                // The text is all there is of it now, if its disk is gone.
+                if let Some(disk) = path::volume_of(&path).filter(|_| volumes::of(&path).is_err()) {
+                    let text = tf!(
+                        "The disk {disk} is not in the computer any more, or it was closed. Put it back, or save the text on another disk.",
+                        disk = disk
+                    );
+                    let answers = [tr("Save as..."), tr("Cancel")];
+                    let dialog = Dialog::confirm(tr("The file was not saved"), &text, &answers).warning();
+                    return self.ask(dialog) == 0 && self.save_as();
+                }
                 let text = tf!("{name} could not be saved. {why}", name = name_of(&path), why = widgets::explain(error));
                 self.tell(tr("The file was not saved"), &text);
                 false

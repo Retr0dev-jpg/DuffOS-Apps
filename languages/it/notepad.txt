@@ -8,8 +8,6 @@
 
 "File|menu" = "File"
 "Edit" = "Modifica"
-
-
 "Save as..." = "Salva con nome..."
 "Find next" = "Trova successivo"
 "Find previous" = "Trova precedente"
@@ -29,6 +27,7 @@
 "Do you want to save the changes to {name}?" = "Vuoi salvare le modifiche a {name}?"
 "Don't save" = "Non salvare"
 "The file was not saved" = "Il file non è stato salvato"
+"The disk {disk} is not in the computer any more, or it was closed. Put it back, or save the text on another disk." = "Il disco {disk} non è più nel computer, o è stato chiuso. Rimettilo, oppure salva il testo su un altro disco."
 "{name} could not be saved. {why}" = "{name} non si è potuto salvare. {why}"
 "Notepad cannot open this file" = "Blocco note non può aprire questo file"
 "{name} is a folder, not a file." = "{name} è una cartella, non un file."
