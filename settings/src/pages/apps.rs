@@ -184,11 +184,13 @@ impl Apps {
                 question.push_str(tr("Its shortcuts on the desktop go too."));
             }
         }
-        // What does not work any more without it.
-        let others: Vec<String> = packages::needed_by(&program.id).iter().map(|name| String::from(tr_name(name))).collect();
+        // What does not work any more without it. Of many some are counted and not named, for
+        // the buttons below the question have to stay in the window.
+        let others = packages::needed_by(&program.id);
+        let others: Vec<&str> = others.iter().map(|name| tr_name(name)).collect();
         if !others.is_empty() {
             question.push(' ');
-            question.push_str(&tf!("It is needed by {programs}.", programs = others.join(", ")));
+            question.push_str(&tf!("It is needed by {programs}.", programs = several::listed(&others)));
         }
         if place.tell(self, Dialog::confirm(tr(UNINSTALL), &question, &[tr(UNINSTALL), tr("Cancel")])) != 0 {
             return;
