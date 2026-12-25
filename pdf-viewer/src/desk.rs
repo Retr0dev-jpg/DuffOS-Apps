@@ -37,7 +37,7 @@ pub const STACK_BYTES: u64 = 512 * 1024;
 const PLACES: usize = 16;
 /// So many bytes of a file are read at a time.
 const PIECE: usize = 256 * 1024;
-/// Whoever draws a page gives up after so long: some have no end.
+/// Whoever draws a page or reads its text gives up after so long: some have no end.
 const LONGEST_MS: u64 = 60_000;
 /// And after so long everything else comes first that is wanted meanwhile.
 const LONG_MS: u64 = 10_000;
@@ -509,6 +509,17 @@ pub fn draw_what_fits<'a>(
     }
 }
 
+/// The text of a page: none where the page has no end, and `None` if something else is wanted
+/// by now.
+fn text_of<'a>(desk: &Desk, pdf: &'a Pdf, cache: &Cache<'a>, page: usize) -> Option<Text> {
+    let begun = time::uptime_ms();
+    let is_late = || time::uptime_ms() - begun > LONGEST_MS;
+    match pdf::text(&pdf.pages()[page], cache, &|| desk.stops() || is_late()) {
+        Err(_) if !is_late() => None,
+        text => Some(text.unwrap_or_default()),
+    }
+}
+
 /// Lays the parts of the pixels out as the screen has them.
 fn for_the_screen(pixels: &mut [u32]) {
     if color::layout() != PixelLayout::BGR {
@@ -560,7 +571,7 @@ fn work(desk: &Desk, source: &Source) {
                 desk.tell(Told::Page { wanted, sheet });
             }
             Job::Text(page) => {
-                let Ok(text) = pdf::text(&pdf.pages()[page], &cache, &|| desk.stops()) else { continue };
+                let Some(text) = text_of(desk, &pdf, &cache, page) else { continue };
                 let places = places.get_or_insert_with(|| Places::new(&pdf));
                 desk.tell(Told::Text(page, text, places.links(page)));
             }
@@ -582,7 +593,7 @@ fn work(desk: &Desk, source: &Source) {
                     desk.searched_one(number);
                     continue;
                 }
-                let Ok(text) = pdf::text(&pdf.pages()[page], &cache, &|| desk.stops()) else { continue };
+                let Some(text) = text_of(desk, &pdf, &cache, page) else { continue };
                 let hits: Vec<Hit> = text.find(&search.needle, MOST_HITS - found).into_iter().map(|range| (range.clone(), text.spots(range))).collect();
                 if !hits.is_empty() {
                     found += hits.len();
