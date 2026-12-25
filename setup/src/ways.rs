@@ -5,6 +5,7 @@
 use drives::disks::volumes;
 use duffos_fs::VolumeKind;
 use duffos_sdk::boot::{self, SecureBoot};
+use duffos_sdk::system;
 use duffos_setup::{DiskView, Plan, Reason, Way, Ways, Wish};
 
 use crate::computer::Computer;
@@ -15,14 +16,12 @@ use crate::computer::Computer;
 /// ([`OpenDisk::take`](duffos_sdk::disk::OpenDisk::take)). If it cannot be, the system
 /// refuses the claims.
 ///
-/// No partition for memory is made: this system does not move memory to a disk yet,
-/// and the plan would promise something that is not so. It is `swap` here.
-///
 /// The volume of a new system has DuffFS unless the person wants FAT32. A system that is
-/// repaired keeps what it has.
+/// repaired keeps what it has. `swap` is the memory of this computer: the size of the
+/// partition that memory is moved to goes by it.
 fn wish(way: Way, others: &[DiskView], kind: VolumeKind) -> Wish<'_> {
     let secure_boot = boot::info().map_or(SecureBoot::NotOffered, |start| start.secure_boot);
-    Wish { way, kind, swap: None, others, in_use: &[], secure_boot }
+    Wish { way, kind, swap: Some(system::memory().total), others, in_use: &[], secure_boot }
 }
 
 /// The choices there are for a disk. They count with a system without anybody's files,
