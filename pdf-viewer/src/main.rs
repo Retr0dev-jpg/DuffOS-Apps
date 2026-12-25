@@ -67,6 +67,9 @@ duffos_sdk::program! {
     window_min: "460x320",
     icon: "pdf-file",
     opens: "pdf",
+    // It asks for the password of a document, so nothing of it is in memory together with a copy
+    // that somebody else has started.
+    share: "no",
     about: "Shows PDF documents, finds words in them and prints them.",
 }
 
