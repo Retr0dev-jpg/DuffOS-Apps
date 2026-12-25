@@ -1,0 +1,25 @@
+[package]
+name = "recovery"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Recovery: a program of the system that puts a DuffOS in order that does not start or work as it should."
+
+[dependencies]
+duffos-sdk = { workspace = true, features = ["gui"] }
+# Putting the start in order: the same crate an installation is made with, tested on the
+# build machine.
+duffos-setup = { workspace = true }
+# The disk the computer starts from, and what is on it.
+duffos-fs = { workspace = true }
+# The shortcuts to a program that is taken off.
+duffos-desk = { workspace = true }
+files = { workspace = true }
+
+# A program runs inside DuffOS only: there is nothing in it that the test
+# runner of the build machine could start.
+[[bin]]
+name = "recovery"
+path = "src/main.rs"
+test = false
+bench = false

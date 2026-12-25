@@ -1,0 +1,81 @@
+# Italian: Recovery, which puts a DuffOS in order that does not start or work as it
+# should. What it says about the files that start DuffOS is in the file setup.txt of the
+# system.
+
+"Put DuffOS in order" = "Rimetti a posto DuffOS"
+"This is DuffOS {version}. Nothing happens before you have said yes." = "Questo è DuffOS {version}. Non succede niente finché non dici di sì."
+"Close this window to go on in safe mode." = "Chiudi la finestra per restare in provvisoria."
+"The start is being repaired. Do not turn the computer off." = "Riparo l'avvio. Non spegnere il computer."
+
+# --- The buttons ------------------------------------------------------------------
+
+"Restart" = "Riavvia"
+"Shut down" = "Spegni"
+"Go back" = "Torna indietro"
+"Put back" = "Ripristina"
+"Take off" = "Togli"
+
+# --- The lines, and what is below each --------------------------------------------
+# What is below has one line of the window: 62 letters at most.
+
+"Go back to the version before" = "Torna alla versione precedente"
+"Go back to DuffOS {version}" = "Torna a DuffOS {version}"
+"The next start does it. This version stays on the disk." = "Lo fa il prossimo avvio. Questa versione resta sul disco."
+"If this version makes trouble. It stays on the disk." = "Se questa versione dà problemi. Resta comunque sul disco."
+"Check the disk" = "Controlla il disco"
+"At the next start, which says what it has found." = "Al prossimo avvio, che dice poi che cosa ha trovato."
+"The next start does it, and says what it has found." = "Lo fa il prossimo avvio, che dice poi che cosa ha trovato."
+"Put the settings back" = "Ripristina le impostazioni"
+"As on a new computer. The old ones are kept in a folder." = "Come su un computer nuovo. Le vecchie restano in una cartella."
+"Take a program off" = "Togli un programma"
+"One that was installed from a package and makes trouble." = "Uno installato da un pacchetto, se dà problemi."
+"Repair the start" = "Ripara l'avvio"
+"If the computer does not find DuffOS, or only an older one." = "Se il computer non trova DuffOS, o ne trova uno più vecchio."
+"Look at the last failure" = "Guarda l'ultimo blocco"
+"What the system wrote down when it broke down." = "Che cosa ha scritto il sistema quando si è bloccato."
+"For whoever knows the commands." = "Per chi conosce i comandi."
+
+# Why a line cannot be used now.
+"DuffOS runs from a medium, which has one version and one start." = "DuffOS gira da un supporto, che ha una sola versione."
+"That is for a DuffOS that was installed on a disk." = "Vale per un DuffOS installato su un disco."
+"Whether there is one is known a few seconds after the start." = "Se ce n'è una si sa qualche secondo dopo l'avvio."
+"There is no version before this one." = "Non c'è una versione prima di questa."
+"The disk the computer was started from is not there." = "Il disco da cui si è avviato il computer non c'è."
+"DuffOS runs from memory. No disk is in use that could be checked." = "DuffOS gira dalla memoria: non c'è un disco da controllare."
+"Nobody here can tell the next start to do that." = "Qui nessuno può chiederlo al prossimo avvio."
+"No program was installed from a package." = "Nessun programma è stato installato da un pacchetto."
+"There is no report of one." = "Non c'è nessun rapporto."
+
+# --- What an administrator is asked for -------------------------------------------
+# Below "{program} wants to change this computer", in the panel of the system. "Uninstall"
+# and "Put the settings back" are asked for as well.
+
+"Have the next start check the disk" = "Far controllare il disco al prossimo avvio"
+"Repair what the computer starts DuffOS with" = "Riparare ciò con cui il computer avvia DuffOS"
+"Uninstall {name} {version}" = "Disinstallare {name} {version}"
+
+# --- What will be done, and what came of it ----------------------------------------
+
+"DuffOS {before} is used again, from the next start on. The {now} that runs now stays on the disk, and the same way leads back to it. Your files and settings are not touched." = "Dal prossimo avvio si usa di nuovo DuffOS {before}. La {now} che gira adesso resta sul disco, e ci si torna nello stesso modo. I tuoi file e le tue impostazioni non si toccano."
+"The next start is that of DuffOS {version}." = "Il prossimo avvio è quello di DuffOS {version}."
+"The version stays as it is: {why}." = "La versione resta quella di adesso: {why}."
+"The next start cannot be asked for that: {why}." = "Non si può chiederlo al prossimo avvio: {why}."
+"The next start looks through the whole disk before anything uses it, and repairs what it can. A notification says what was found, and names the file with the report." = "Il prossimo avvio guarda tutto il disco prima che qualcosa lo usi, e ripara quello che può. Una notifica dice che cosa è stato trovato e indica il file con il rapporto."
+"How the desktop looks, the screen, the sound, the network, the printers and the programs are set as on a new computer. Your files, the programs, the language, the keyboard and the time zone stay. The old settings are kept in a folder." = "L'aspetto, lo schermo, l'audio, la rete, le stampanti e i programmi tornano impostati come su un computer nuovo. I tuoi file, i programmi, la lingua, la tastiera e il fuso orario restano. Le vecchie impostazioni si conservano in una cartella."
+"The other users keep theirs." = "Gli altri utenti tengono le loro."
+"The settings are those of a new computer. The old ones are in {folders}. Some count from the next start on." = "Le impostazioni sono quelle di un computer nuovo. Le vecchie sono in {folders}. Alcune valgono dal prossimo avvio."
+"The settings are those of a new computer. Some count from the next start on." = "Le impostazioni sono quelle di un computer nuovo. Alcune valgono dal prossimo avvio."
+"Not all of the settings could be put back: {why}. Try again." = "Non è stato possibile ripristinare tutte le impostazioni: {why}. Riprova."
+"Which one? Its folder is removed with everything in it, and so are its settings." = "Quale? La sua cartella viene eliminata con tutto quello che contiene, e così le sue impostazioni."
+"{name} was taken off the system." = "{name} è stato tolto dal sistema."
+"{name} was taken off the system. Some of its files could not be removed yet ({left}); the system removes them when it starts next." = "{name} è stato tolto dal sistema. Alcuni suoi file non si sono ancora potuti eliminare ({left}): il sistema li eliminerà al prossimo avvio."
+"{name} could not be taken off the system: {error}." = "{name} non si è potuto togliere dal sistema: {error}."
+"What the computer starts DuffOS with is compared with what the system keeps: the kernels, the boot manager, the boot record, and the entry in the firmware. What is missing or damaged is written again. Nothing else on the disk is changed." = "Ciò con cui il computer avvia DuffOS si confronta con ciò che conserva il sistema: i kernel, il gestore di avvio, il registro di avvio e la voce nel firmware. Quello che manca o è danneggiato si scrive di nuovo. Nient'altro sul disco cambia."
+"It could not be opened: {why}." = "Non si è potuto aprire: {why}."
+"The system did not do that: {error}." = "Il sistema non l'ha fatto: {error}."
+"Nobody could be asked for that: {error}." = "Non è stato possibile chiederlo a nessuno: {error}."
+
+# Why the start was not repaired.
+"The partition the computer was started from is on none of the disks." = "La partizione da cui si è avviato il computer non è su nessuno dei dischi."
+"Another program is using the partition the computer starts from. Try again in a moment." = "Un altro programma sta usando la partizione da cui si avvia il computer. Riprova fra un momento."
+"The system does not allow it: {error}." = "Il sistema non lo permette: {error}."

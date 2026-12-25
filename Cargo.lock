@@ -1329,6 +1329,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "recovery"
+version = "0.6.0"
+dependencies = [
+ "duffos-desk",
+ "duffos-fs",
+ "duffos-sdk",
+ "duffos-setup",
+ "files",
+]
+
+[[package]]
 name = "regedit"
 version = "0.6.0"
 dependencies = [
