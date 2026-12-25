@@ -128,9 +128,7 @@ impl About {
         if self.present > 1 {
             facts.push((tr("Processors"), self.processors_words(settings)));
         }
-        facts.extend([
-            (tr("Memory"), of(info.memory_bytes, info.memory_free_bytes)),
-        ]);
+        facts.push((tr("Memory"), of(info.memory_bytes, info.memory_free_bytes)));
         if self.offers_swap {
             facts.push((tr("Swap"), self.swap_words(settings)));
         }
