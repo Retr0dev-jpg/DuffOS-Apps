@@ -269,6 +269,13 @@ impl PrintersPage {
         place.tell(self, Dialog::message(tr("Printers"), &text).warning());
     }
 
+    /// Draws the page as it is without the panel that has just been answered: the system may
+    /// ask something over it now.
+    fn show_page(&mut self, place: &mut Place<'_>) {
+        place.redraw();
+        place.draw(self);
+    }
+
     /// Asks for an address, and begins to look which printer is there.
     fn add(&mut self, place: &mut Place<'_>, address: &str) {
         let text = tr("Where is the printer? Its own menu or its label says the address: 192.168.1.20, or a name.");
@@ -367,6 +374,7 @@ impl PrintersPage {
         if dialog.ticked() {
             values.push((String::from(stored::DEFAULT), Value::Number(i64::from(number))));
         }
+        self.show_page(place);
         if let Err(error) = store(&said!("Add the printer {name}", name = Plain(&printer.name)), &values) {
             self.not_kept(place, error);
             return;
@@ -385,6 +393,7 @@ impl PrintersPage {
         if place.tell(self, Dialog::confirm(tr("Remove"), &question, &[tr("Remove"), tr("Cancel")])) != 0 {
             return;
         }
+        self.show_page(place);
         let mut keys = stored::keys_of(number);
         if self.stored.default == Some(number) {
             keys.push(String::from(stored::DEFAULT));
@@ -430,6 +439,7 @@ impl PrintersPage {
         let Some(chosen) = place.choose(self, Chooser::new(tr("Paper"), text, choices.to_vec()).selected(at)) else {
             return;
         };
+        self.show_page(place);
         let paper = Value::Text(String::from(Paper::ALL[chosen].name()));
         let outcome =
             rights::with_administrator(&Word(t!("Change the paper in the printers")), || registry::write(stored::PAPER, &paper));
