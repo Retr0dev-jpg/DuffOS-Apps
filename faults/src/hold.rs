@@ -11,6 +11,18 @@ const BLOCK_BYTES: usize = 256 * 1024;
 /// More blocks than a program can have.
 const MOST_BLOCKS: usize = 4096;
 
+/// Keeps so much memory until somebody ends it, for whoever wants to know which of several programs the
+/// system chooses.
+pub fn holds(kilobytes: usize) -> i32 {
+    if let Err(error) = mem::map(kilobytes.saturating_mul(1024)) {
+        println!("faults: there is no memory for that ({}).", error.message());
+        return 1;
+    }
+    test_line!("faults", "has {kilobytes} KiB and waits");
+    while time::sleep_ms(1000).is_ok() {}
+    0
+}
+
 /// Takes all the memory it gets and goes on using it: one thread writes to all of it, the other one
 /// has the kernel write there. When the system takes the memory away, both are in the
 /// middle of that.

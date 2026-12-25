@@ -897,6 +897,8 @@ fn main() -> i32 {
         ["read-kernel", address] => address.parse().map_or(2, read_kernel_at),
         // For so many seconds.
         ["registers", seconds] => general::keep_for(seconds),
+        // So many kilobytes, and not everything.
+        ["hold", kilobytes] => kilobytes.parse().map_or(2, hold::holds),
         ["reach", path] => reach::everything(path),
         // The copy that `vector` starts.
         ["vector", "other"] => registers::keep_others(),
@@ -927,6 +929,7 @@ fn main() -> i32 {
             println!("  {:<13} writes packages that are wrong into a folder", "packages <dir>");
             println!("  {:<13} writes a file that leaves n KiB of the volume free", "fill <file> <n>");
             println!("  {:<13} tries every way to a file that is not its to use", "reach <file>");
+            println!("  {:<13} keeps n KiB of memory until somebody ends it", "hold <n>");
             if arguments.is_empty() { 0 } else { 2 }
         }
     }
