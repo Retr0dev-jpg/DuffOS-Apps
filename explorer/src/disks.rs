@@ -81,6 +81,9 @@ pub(super) struct Disks {
     /// The disk that the status bar says is gone, and the words for it. They
     /// do not stay longer than they are true.
     gone: Option<(String, String)>,
+    /// What the status bar says has to wait for a check: that too only as long
+    /// as it is so.
+    held_up: Option<String>,
     work: Option<Work>,
     /// The disk that is looked at for damage while the user does something
     /// else.
@@ -124,6 +127,7 @@ impl Disks {
             again: false,
             wanted: None,
             gone: None,
+            held_up: None,
             work: None,
             checked: None,
             top: 0,
@@ -470,10 +474,18 @@ impl View {
     /// The answer to the question which disks there are.
     fn disks_are_found(&mut self, found: Result<Vec<Volume>, FsError>) {
         *self.disks.found.borrow_mut() = found;
-        if self.disks.no_longer_gone().is_some_and(|words| words == self.message) {
+        let gone = self.disks.no_longer_gone();
+        let held_up = if self.disks_are_busy() { None } else { self.disks.held_up.take() };
+        if [gone, held_up].into_iter().flatten().any(|words| words == self.message) {
             self.message.clear();
             self.stale = true;
         }
+    }
+
+    /// Says what cannot be done as long as a disk is being checked.
+    fn say_until_checked(&mut self, words: &str) {
+        self.say(words);
+        self.disks.held_up = Some(words.into());
     }
 
     /// Shows the disks, with the one that is called `select` selected; an
@@ -642,7 +654,7 @@ impl View {
             return;
         };
         if disk.progress.is_some() {
-            self.say(&tf!("{disk} can be opened when the check is over.", disk = disk.title()));
+            self.say_until_checked(&tf!("{disk} can be opened when the check is over.", disk = disk.title()));
         } else if let Some(folder) = &disk.path {
             self.go_to(folder);
         } else if !disk.can_be_opened() || disk.needs_password() {
@@ -663,11 +675,9 @@ impl View {
         if self.is_at_work() {
             return;
         }
-        let checked = self.disks.found.borrow().as_ref().is_ok_and(|disks| {
-            disks.iter().any(|other| other.disk == disk.disk && other.progress.is_some())
-        });
-        if checked {
-            self.say(&tf!("{disk} can be taken out when the check is over.", disk = disk.title()));
+        let is_checked = |other: &Volume| other.disk == disk.disk && other.progress.is_some();
+        if self.disks.found.borrow().as_ref().is_ok_and(|disks| disks.iter().any(is_checked)) {
+            self.say_until_checked(&tf!("{disk} can be taken out when the check is over.", disk = disk.title()));
             return;
         }
         let (id, what) = (disk.id, tf!("Closing {disk}...", disk = disk.title()));
