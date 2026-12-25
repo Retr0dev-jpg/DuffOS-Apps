@@ -462,7 +462,12 @@ impl App {
             }
             // The heading has said the first half of it.
             Outcome::Failed(failed) if failed.why == Why::Stopped => Vec::from([shown(&failed.left).to_string()]),
-            Outcome::Failed(failed) => Vec::from([shown(&failed.why).to_string(), shown(&failed.left).to_string()]),
+            Outcome::Failed(failed) => {
+                let mut words = Vec::from([shown(&failed.why).to_string(), shown(&failed.left).to_string()]);
+                // The next repair would not know of it any more.
+                words.extend(failed.repaired.iter().flat_map(|repaired| repaired.in_words()).map(|said| shown(&said).to_string()));
+                words
+            }
             Outcome::NotBegun(error) => {
                 let error = shown(error);
                 Vec::from([tf!("It could not be begun: {error}. Nothing on the disk was changed.", error = error)])

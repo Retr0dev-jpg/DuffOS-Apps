@@ -15,7 +15,7 @@ use duffos_sdk::sync::Mutex;
 use duffos_sdk::system::{self, LogLevel};
 use duffos_sdk::thread::{self, JoinHandle};
 use duffos_sdk::{Error, random, test_line, time, users};
-use duffos_setup::{Done, Entry, Failed, Plan, Step, Tools, Way, Why, install};
+use duffos_setup::{Done, Entry, Failed, Plan, Repaired, Step, Tools, Way, Why, install};
 
 use crate::computer::{ThisSystem, volumes};
 
@@ -233,7 +233,31 @@ fn finished(step: Step, number: u32, is_repair: bool) -> Option<String> {
     })
 }
 
+/// Names everything that a volume has lost. The window has room for a few of them only.
+fn tell_what_is_lost(repaired: &Repaired, number: u32) {
+    let Repaired { damage, damaged, renamed, recovered_in } = repaired;
+    log(LogLevel::Warn, &format!("The volume of DuffOS on disk {number} was damaged ({damage}); it is repaired"));
+    for (places, what) in [(damaged, "is damaged, or something in it is gone"), (renamed, "has this name now")] {
+        for path in &places.paths {
+            log(LogLevel::Warn, &format!("Repaired: {path} {what}"));
+        }
+        if places.more > 0 {
+            log(LogLevel::Warn, &format!("Repaired: {} more, each {what}", places.more));
+        }
+    }
+    if let Some(folder) = recovered_in {
+        log(LogLevel::Warn, &format!("Repaired: what has lost its folder is in {folder}"));
+    }
+}
+
 fn tell_the_log(result: &Result<Done, Failed>, version: &str, number: u32, is_repair: bool) {
+    let repaired = match result {
+        Ok(done) => &done.repaired,
+        Err(failed) => &failed.repaired,
+    };
+    if let Some(repaired) = repaired {
+        tell_what_is_lost(repaired, number);
+    }
     match result {
         Ok(done) => {
             match &done.entry {
