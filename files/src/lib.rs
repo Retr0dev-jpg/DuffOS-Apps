@@ -9,6 +9,7 @@
 //!   asked where only he may;
 //! * [`kinds`]: the kinds of files and their pictures;
 //! * [`open`]: what opening a file or a folder does, shortcuts included;
+//! * [`owners`]: whose a file is and who may do what with it;
 //! * [`with`]: letting the user choose the program a file is opened with;
 //! * [`archive`]: having an archive unpacked, or made;
 //! * [`installed`]: taking a program off the system;
@@ -26,6 +27,7 @@ pub mod disk;
 pub mod installed;
 pub mod kinds;
 pub mod open;
+pub mod owners;
 pub mod with;
 
 pub use disk::{Asking, Disk};

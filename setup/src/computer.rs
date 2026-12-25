@@ -9,7 +9,7 @@ use core::fmt;
 
 use duffos_fs::block::BlockError;
 use duffos_fs::fat32::{Repair, report_text};
-use duffos_fs::{FsError, Metadata};
+use duffos_fs::{Access, FsError, Metadata};
 use duffos_sdk::disk::{self, Bus, Disk, OpenDisk};
 use duffos_sdk::lang::{Moment, Say, Speaker, locale, say, tr};
 use duffos_sdk::volumes::{self, Volume};
@@ -17,9 +17,6 @@ use duffos_sdk::{Error, files, system};
 use duffos_setup::{Closed, DiskView, Load, NoLoad, Run, Source, SystemVolumes, look, survey};
 
 /// The volume of the system that runs, as the installation reads it.
-///
-/// Whose a file is goes unsaid (`Source::access`): the system has no call that tells it,
-/// and goes by the path itself.
 pub struct ThisSystem;
 
 impl Source for ThisSystem {
@@ -29,6 +26,11 @@ impl Source for ThisSystem {
 
     fn read(&mut self, path: &str, at: u64, into: &mut [u8]) -> Result<usize, FsError> {
         files::read_at(path, at, into)
+    }
+
+    /// Nothing on FAT32: the new system says itself then whose its folders are.
+    fn access(&mut self, path: &str) -> Option<Access> {
+        files::access(path).ok()
     }
 }
 

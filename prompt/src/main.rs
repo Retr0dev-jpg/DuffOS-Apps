@@ -38,7 +38,7 @@ use alloc::vec::Vec;
 
 use duffos_sdk::boot::{self, NextStart};
 use duffos_sdk::drag::{self, Carried, Effect};
-use duffos_sdk::files::{self as fs, FsError, Metadata, Timestamp, WriteMode};
+use duffos_sdk::files::{self as fs, Access, FsError, Metadata, Timestamp, WriteMode};
 use duffos_sdk::gui::grid;
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::menu::MenuItem;
@@ -307,6 +307,18 @@ impl Env for Session {
 
     fn sync(&mut self, path: &str) -> Result<(), FsError> {
         fs::sync(path)
+    }
+
+    fn access(&mut self, path: &str) -> Result<Access, FsError> {
+        fs::access(path)
+    }
+
+    fn set_access(&mut self, path: &str, owner: Option<u32>, mode: Option<u16>) -> Result<(), FsError> {
+        fs::set_access(path, owner, mode).map(drop)
+    }
+
+    fn users(&mut self) -> Vec<(u32, String)> {
+        duffos_sdk::users::names()
     }
 
     fn volumes(&mut self) -> Result<Vec<Volume>, FsError> {

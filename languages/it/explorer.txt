@@ -124,6 +124,15 @@
 "Open {folder}" = "Aprire {folder}"
 "Make {name} in {folder}" = "Creare {name} in {folder}"
 "Rename {name}" = "Rinominare {name}"
+"Change the rights of {name}" = "Cambiare i permessi di {name}"
 "Restore {name}" = "Ripristinare {name}"
 "Move {what} to {folder}" = "Spostare {what} in {folder}"
 "Copy {what} to {folder}" = "Copiare {what} in {folder}"
+
+# --- Rights --------------------------------------------------------------------------
+
+"Rights..." = "Permessi..."
+"Rights" = "Permessi"
+"Changing the rights..." = "Cambio i permessi..."
+"The rights of {name} are changed" = "I permessi di {name} sono cambiati"
+"The rights of {name} cannot be changed" = "I permessi di {name} non si possono cambiare"

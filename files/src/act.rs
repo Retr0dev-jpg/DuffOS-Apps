@@ -33,6 +33,7 @@ use duffos_sdk::lang::{Plain, Said, said, shown, tf, tr, tr_name};
 use duffos_sdk::programs::{self, Content};
 use duffos_sdk::{Error, volumes};
 
+use crate::owners::Rights;
 use crate::{Kinds, Refusal, kinds};
 
 /// More things than this are not opened at once: every one of them may be
@@ -473,6 +474,7 @@ pub fn properties_of_one(
         facts.push((tr("Size"), several::both_sizes(found.size)));
     }
     facts.push((tr("Modified"), words::long_date(found.modified)));
+    facts.extend(Rights::of(files, target, found.is_dir).iter().flat_map(Rights::facts));
     facts
 }
 

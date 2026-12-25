@@ -32,6 +32,7 @@
 extern crate alloc;
 
 mod disks;
+mod rights;
 
 use alloc::boxed::Box;
 use alloc::format;
@@ -1391,11 +1392,16 @@ impl View {
     /// Shows a dialog over the window. Returns the number of the button the
     /// user chose, and what the text field of the dialog held.
     fn ask(&mut self, mut dialog: Dialog) -> (usize, String) {
+        (self.ask_with(&mut dialog), dialog.value())
+    }
+
+    /// The same for a dialog that has more to say afterwards than a text.
+    fn ask_with(&mut self, dialog: &mut Dialog) -> usize {
         self.arrange();
         let window = self.window.clone();
         let choice = dialog.run(&window, &mut |canvas| self.paint(canvas));
         self.window_is_back();
-        (choice, dialog.value())
+        choice
     }
 
     /// The window is the program's own again, after a dialog had it.
@@ -2356,6 +2362,12 @@ impl View {
         }
         let entries = self.chosen_all();
         let here = String::from(self.model.folder());
+        // What the rights are of that Properties lead on to.
+        let thing = match entries.as_slice() {
+            [] => Some((here.clone(), true)),
+            [one] => Some((path::join(&here, &one.name), one.is_dir)),
+            _ => None,
+        };
         let facts: Vec<(&str, String)> = if !entries.is_empty() {
             let work = |files: &mut dyn Files| act::properties(&mut kinds.borrow_mut(), files, &here, &entries);
             if act::properties_take_time(&entries) {
@@ -2381,7 +2393,7 @@ impl View {
                 }
             }
         };
-        self.ask(Dialog::facts(tr("Properties"), &facts));
+        self.show_facts(&facts, thing);
     }
 
     // --- Menus -------------------------------------------------------------

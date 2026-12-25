@@ -2,12 +2,14 @@
 //! program's to use, one after the other.
 
 use duffos_sdk::abi::Error;
+use duffos_sdk::fs::access;
 use duffos_sdk::{env, fs, println, process};
 
 /// Tries it all, and says for which ways the system has refused. Returns the code to end with.
 pub fn everything(path: &str) -> i32 {
     const OWN: &str = "/tmp/faults-own.txt";
     const TAKEN: &str = "/tmp/faults-taken";
+    const EVERYBODY: u32 = access::OWNER_READS | access::OWNER_WRITES | access::OTHERS_READ | access::OTHERS_WRITE;
     if let Err(error) = fs::write(OWN, b"mine") {
         println!("faults: {OWN}: {}", error.message());
         return 1;
@@ -27,6 +29,8 @@ pub fn everything(path: &str) -> i32 {
         ("give mine its name", fs::rename(OWN, path)),
         ("put mine in its place", fs::replace(OWN, path)),
         ("go into it", env::set_folder(path)),
+        ("see whose it is", fs::access(path).map(drop)),
+        ("open it to all", fs::set_access(path, None, Some(EVERYBODY)).map(drop)),
         ("start it", process::spawn(path, &[], false).map(drop)),
         ("delete it", fs::remove(path)),
     ];

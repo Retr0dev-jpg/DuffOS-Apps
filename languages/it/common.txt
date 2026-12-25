@@ -76,6 +76,19 @@
 "{path}, but the disk {disk} is not open" = "{path}, ma il disco {disk} non è aperto"
 "Nowhere: {why}" = "Da nessuna parte: {why}"
 "Unknown: the shortcut could not be read" = "Non si sa: non si può leggere"
+# Whose something is, and what he and the others can do: "Può: leggere e modificare".
+"Owner" = "È di"
+"Owner can" = "Può"
+"Others can" = "Gli altri"
+"You can" = "Puoi"
+# In the question for the rights, which Properties lead to: whose it is, and boxes to tick.
+"{name} belongs to you." = "{name} è tuo."
+"{name} belongs to {owner}." = "{name} è di {owner}."
+"You can change it" = "Puoi modificarlo"
+"{name} can change it" = "{name} può modificarlo"
+"Others can read it" = "Gli altri possono leggerlo"
+"Others can change it" = "Gli altri possono modificarlo"
+"The same for everything in it" = "Lo stesso per tutto quello che contiene"
 
 # --- Copying and moving -----------------------------------------------------------
 

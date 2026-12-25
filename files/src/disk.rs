@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use duffos_explorer::{Files, is_private};
-use duffos_sdk::files::{self as fs, FsError, Metadata, WriteMode};
+use duffos_sdk::files::{self as fs, Access, FsError, Metadata, WriteMode};
 use duffos_sdk::lang::{Said, Say, Speaker, shown};
 use duffos_sdk::{Error, rights, users, volumes};
 
@@ -51,6 +51,14 @@ impl Files for Disk {
 
     fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
         fs::replace(from, to)
+    }
+
+    fn access(&mut self, path: &str) -> Result<Access, FsError> {
+        fs::access(path)
+    }
+
+    fn set_access(&mut self, path: &str, owner: Option<u32>, mode: Option<u16>) -> Result<(), FsError> {
+        fs::set_access(path, owner, mode).map(drop)
     }
 }
 
@@ -154,5 +162,13 @@ impl Files for Asking {
 
     fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
         self.allowed(|| Disk.replace(from, to))
+    }
+
+    fn access(&mut self, path: &str) -> Result<Access, FsError> {
+        self.allowed(|| Disk.access(path))
+    }
+
+    fn set_access(&mut self, path: &str, owner: Option<u32>, mode: Option<u16>) -> Result<(), FsError> {
+        self.allowed(|| Disk.set_access(path, owner, mode))
     }
 }
