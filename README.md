@@ -247,10 +247,10 @@ fn main() -> i32 {
   (what a file says about its program, the programs the system knows, the kind
   of a file), `packages` (reading, installing and removing packages, who has
   signed one, and which programs need another: only a program of the system may
-  write where they go), `volumes` (sticks and other disks; see "Other volumes"
-  below), `net` (the network; see "The network" below). With the feature
-  `float` also `float::math`, and with the feature `web` also `web`, which
-  fetches from the web (see "From the web" below).
+  write where they go; checking a signature takes the feature `signatures`),
+  `net` (the network; see "The network" below). With the feature `float` also
+  `float::math`, and with the feature `web` also `web`, which fetches from the
+  web (see "From the web" below).
 * With the feature `gui` of the SDK: `gui::window` (the windows, their events,
   drawing into them, menus; see "Several windows" below), `gui::canvas`,
   `painter`, `font`, `theme` and `icons` (the drawing code the desktop itself
@@ -263,22 +263,22 @@ fn main() -> i32 {
   `gui::text` (text that is being edited), `gui::keyboard` (the layouts the
   keyboard can have), `clipboard`, `drag` (things carried from one window to
   another with the mouse; see "Dragging" below), `files` (copying, moving and
-  deleting with a report of what was done), and some that are for the programs
-  of the system only: `boot` (how this system was started, in safe mode for
-  instance, whether Secure Boot is on and who has signed the kernel, which
-  version one could go back to, and what the computer starts, as its firmware
-  has it), `disk` (the disks as such: a program can read any sector, and write
-  to the part it has claimed; Install DuffOS works with it), `usb` (devices on
-  the USB that no driver of the system wants: a program takes an interface for
-  itself and moves bytes over it; the list is for every program;
-  `prompt/src/usb.rs` and `print/src/usb.rs` are the examples), `users` (who
-  uses the computer, making and changing them, locking the screen, signing out;
-  whoever is needed for it is asked by the system, and no password comes by the
-  program), `rights` (having an administrator asked; see below) and `update`
-  (reading, checking and writing a new version of the system, `prepare`, which
-  says whether the next start can try one that lies in `/System/Versions` and
-  what it would cost, and `enter`, which has it do so; `update/` is the
-  example).
+  deleting with a report of what was done), `volumes` (sticks and other disks;
+  see "Other volumes" below), and some that are for the programs of the system
+  only: `boot` (how this system was started, in safe mode for instance, whether
+  Secure Boot is on and who has signed the kernel, which version one could go
+  back to, and what the computer starts, as its firmware has it), `disk` (the
+  disks as such: a program can read any sector, and write to the part it has
+  claimed; Install DuffOS works with it), `usb` (devices on the USB that no
+  driver of the system wants: a program takes an interface for itself and moves
+  bytes over it; the list is for every program; `prompt/src/usb.rs` and
+  `print/src/usb.rs` are the examples), `users` (who uses the computer, making
+  and changing them, locking the screen, signing out; whoever is needed for it
+  is asked by the system, and no password comes by the program), `rights`
+  (having an administrator asked; see below) and `update` (reading, checking
+  and writing a new version of the system, `prepare`, which says whether the
+  next start can try one that lies in `/System/Versions` and what it would
+  cost, and `enter`, which has it do so; `update/` is the example).
 * The keys a program is told of are those of the layout the user has chosen:
   `Key::Character` is the letter that came out, whatever key it is on, and
   Ctrl+Z is the key that says Z. The right Alt key, where it brings the third
@@ -345,7 +345,7 @@ fn main() -> i32 {
 A stick, or another disk, has its files in `/Volumes/<name>` as long as its
 volume is open, and `fs` works with them as with all others. A stick that is
 plugged in is opened by the system; the program need not know. What it may want
-to know:
+to know is in `volumes`, with the feature `gui`:
 
 ```rust
 use duffos_sdk::{println, volumes};
