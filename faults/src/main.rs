@@ -3,11 +3,12 @@
 //! Each of its modes is one thing: reading memory of the kernel, dividing
 //! by zero, never ending. The system is expected to end the program, to
 //! say in the log what it did, and to go on as if nothing had happened; or,
-//! where a system call is asked something impossible, to refuse. Five modes do
+//! where a system call is asked something impossible, to refuse. Six modes do
 //! what a program may do: `vector` and `registers`, where the system is expected to
 //! keep others out of its registers, `places`, where it is expected to load the
-//! program somewhere else each time, and `shared` and `libraries`, where its copies have the
-//! same pages for its code and for that of a library.
+//! program somewhere else each time, `shared` and `libraries`, where its copies have the
+//! same pages for its code and for that of a library, and `pattern`, where its memory is
+//! expected to stay as it is although there is more of it than the computer has.
 //!
 //! ```text
 //! faults.app                 lists the modes
@@ -30,6 +31,9 @@
 //! faults.app reads-again <file>
 //!                            reads a file until it is ended, and says when it
 //!                            may and when it may not
+//! faults.app pattern <MiB> <n>
+//!                            fills so much memory with numbers, and looks n times
+//!                            whether they are all still there
 //! ```
 
 #![no_std]
@@ -43,6 +47,7 @@ mod hold;
 mod level;
 mod libraries;
 mod notices;
+mod pattern;
 mod permissions;
 mod places;
 mod reach;
@@ -918,6 +923,7 @@ fn main() -> i32 {
         ["together", file, programs @ ..] => permissions::starts_together(file, programs),
         ["too-early", file, program] => permissions::ends_too_early(file, program),
         ["reads-again", file] => permissions::reads_on(file),
+        ["pattern", mib, rounds] => pattern::fills_and_checks(mib, rounds),
         // The copy that `vector` starts.
         ["vector", "other"] => registers::keep_others(),
         // One of those that `places` starts.
@@ -952,6 +958,7 @@ fn main() -> i32 {
             println!("  together <file> <program>...   starts these programs at once, each with the file");
             println!("  too-early <file> <program>     starts the program so, and ends it after a while");
             println!("  reads-again <file>             reads it until it is ended, and says when it may not");
+            println!("  {:<13} fills memory with numbers, and looks n times whether they stay", "pattern <MiB> <n>");
             if arguments.is_empty() { 0 } else { 2 }
         }
     }
