@@ -1,0 +1,171 @@
+//! What is done to a disk, on a thread of its own, and what the log says of it.
+
+use alloc::format;
+use alloc::string::String;
+
+use drives::disks::volumes;
+use drives::work::{self, Progress, WHOLE};
+use duffos_disks::{Change, Failed, NewVolume, Plan, Step, Tools, Why, Writing, carry_out, make_image, write_image};
+use duffos_fs::VolumeKind;
+use duffos_sdk::disk::{Disk, OpenDisk};
+use duffos_sdk::gui::window::Poster;
+use duffos_sdk::lang::ENGLISH;
+use duffos_sdk::system::{self, LogLevel};
+use duffos_sdk::volumes as system_volumes;
+use duffos_sdk::{Error, random, test_line};
+
+use crate::image::{ImageFile, NewImage};
+
+/// Something that somebody has agreed to.
+pub enum Job {
+    Change(Plan),
+    /// An image goes to the disk.
+    Write(Writing, ImageFile),
+    /// One is made of it.
+    Read(NewImage),
+}
+
+/// One that is under way.
+pub type Running = work::Running<Step, Result<(), Failed>>;
+
+/// Where a step begins on the bar and where it ends. Making a volume takes nearly all of the
+/// time of a change; an image is written, and read once more.
+fn stretch(step: Step, is_image: bool) -> (u32, u32) {
+    match step {
+        Step::Prepare => (0, 20),
+        Step::Volume => (20, 950),
+        Step::Table => (950, WHOLE),
+        Step::Write => (20, 560),
+        Step::Compare => (560, 980),
+        Step::Finish => (980, WHOLE),
+        Step::Read if is_image => (0, WHOLE),
+        Step::Read => (0, 0),
+    }
+}
+
+/// Begins. `open` has the claims for it, which go back when it is over. The window of `poster`
+/// hears of every step.
+pub fn start(job: Job, disk: Disk, open: OpenDisk, poster: Poster) -> Result<Running, Error> {
+    let first = if matches!(job, Job::Read(_)) { Step::Read } else { Step::Prepare };
+    Running::start("changing a disk", poster, first, true, move |progress| run(job, &disk, open, progress))
+}
+
+fn log(level: LogLevel, text: &str) {
+    let _ = system::write_log(level, text);
+}
+
+/// What the log calls it. Everybody can read the log, so it has no names: neither those of
+/// files nor those that somebody gives to a volume.
+struct Words {
+    begins: String,
+    done: String,
+    not_done: String,
+}
+
+fn words(job: &Job, disk: &Disk) -> Words {
+    let number = disk.number;
+    let kind = |volume: &NewVolume| match volume.kind {
+        VolumeKind::Fat32 => "FAT32",
+        VolumeKind::Duff => "DuffFS",
+    };
+    // The log is English, whatever the language is.
+    let size = |sectors: u64| ENGLISH.size(sectors * 512);
+    let (doing, done, not) = match job {
+        Job::Change(plan) => match plan.change() {
+            Change::Format { number: part, volume } => {
+                let what = format!("partition {part} of disk {number} with {}", kind(volume));
+                (format!("Formatting {what}"), format!("Formatted {what}"), format!("Partition {part} of disk {number} was not formatted"))
+            }
+            Change::Delete { number: part } => (
+                format!("Deleting partition {part} of disk {number}"),
+                format!("Deleted partition {part} of disk {number}"),
+                format!("Partition {part} of disk {number} was not deleted"),
+            ),
+            Change::New { run, volume } => {
+                let what = format!("a partition of {} with {} on disk {number}", size(run.sectors), kind(volume));
+                (format!("Making {what}"), format!("Made {what}"), format!("The new partition on disk {number} was not made"))
+            }
+            Change::Table { volume } => {
+                let what = volume.as_ref().map_or("no partition".into(), |volume| format!("one partition with {}", kind(volume)));
+                (
+                    format!("Making a new partition table on disk {number}, with {what}"),
+                    format!("Made a new partition table on disk {number}, with {what}"),
+                    format!("Disk {number} has no new partition table"),
+                )
+            }
+        },
+        Job::Write(plan, _) => {
+            let what = format!("an image of {} to disk {number}", ENGLISH.size(plan.bytes()));
+            (format!("Writing {what}"), format!("Wrote {what} and compared it"), format!("The image was not written to disk {number}"))
+        }
+        Job::Read(_) => {
+            let what = format!("an image of disk {number} ({})", size(disk.sectors));
+            (format!("Making {what}"), format!("Made {what}"), format!("No image was made of disk {number}"))
+        }
+    };
+    Words { begins: doing, done, not_done: not }
+}
+
+fn run(job: Job, disk: &Disk, mut open: OpenDisk, progress: &Progress<Step>) -> Result<(), Failed> {
+    let words = words(&job, disk);
+    log(LogLevel::Info, &words.begins);
+    let is_change = matches!(job, Job::Change(_));
+    let new_volume = match &job {
+        Job::Change(plan) if plan.change().volume().is_some() => Some(plan.first_sector()),
+        _ => None,
+    };
+    let mut before = None;
+    let mut say = |step: Step, done: u64, all: u64| {
+        if before.replace(step) != Some(step) {
+            test_line!("disks", "step: {}", duffos_sdk::lang::Said::of(&step));
+        }
+        if step == Step::Finish {
+            progress.is_past_stopping();
+        }
+        progress.is_at(step, work::within(stretch(step, !is_change), done, all));
+    };
+    let mut volumes = volumes();
+    let mut random = || {
+        let mut bytes = [0; 16];
+        // Without random numbers they stay zeros, and whoever wants them says so.
+        let _ = random::fill(&mut bytes);
+        bytes
+    };
+    let mut stop = || {
+        let is_to_stop = progress.is_to_stop();
+        // A change is asked once, before it writes anything. A partition is not left half made.
+        if is_change && !is_to_stop {
+            progress.is_past_stopping();
+        }
+        is_to_stop
+    };
+    let mut tools = Tools { volumes: &mut volumes, random: &mut random, say: &mut say, stop: &mut stop };
+    let result = match job {
+        Job::Change(plan) => carry_out(&mut open, &plan, &mut tools),
+        Job::Write(plan, mut image) => write_image(&mut open, &plan, &mut image, &mut tools),
+        Job::Read(mut image) => make_image(&mut open, &mut image, &mut tools),
+    };
+    // Whoever looks at the disk next finds it free. The system looks at it anew then.
+    drop(open);
+    match &result {
+        Ok(()) => log(LogLevel::Ok, &words.done),
+        Err(failed) if failed.why == Why::Stopped => log(LogLevel::Info, &format!("{}. {failed}", words.not_done)),
+        Err(failed) => log(LogLevel::Warn, &format!("{}. {failed}", words.not_done)),
+    }
+    if let Some(first) = new_volume.filter(|_| result.is_ok()) {
+        open_volume(disk.number, first);
+    }
+    result
+}
+
+/// Opens a volume that was just made: whoever makes one wants to put something on it.
+fn open_volume(disk: u32, first: u64) {
+    let volumes = system_volumes::list().unwrap_or_default();
+    let new = volumes.iter().find(|volume| volume.disk == disk && volume.first_sector == first);
+    if let Some(volume) = new.filter(|volume| volume.can_be_opened())
+        && let Err(error) = system_volumes::open(volume.id)
+    {
+        // It is there all the same, and can be opened like any other.
+        test_line!("disks", "the new volume was not opened: {}", error.message());
+    }
+}

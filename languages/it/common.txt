@@ -99,6 +99,7 @@
 "{disk} was not opened" = "{disk} non è stato aperto"
 "{disk} cannot be taken out yet" = "{disk} non si può ancora rimuovere"
 "A program is at work with something on it. Close that program and try again." = "Un programma sta usando qualcosa su questo disco. Chiudi il programma e riprova."
+"Manage disks..." = "Gestisci dischi..."
 # Looking for damage.
 "Check..." = "Controlla..."
 "Check {disk} for errors?" = "Controllare se {disk} ha errori?"

@@ -1,0 +1,100 @@
+# Italian: the window of Disks. What is asked before a disk is changed, and what is left of
+# it when something goes wrong, belongs to `duffos_disks` and is in the file of the same name
+# in the repository of the system.
+
+# --- The disks, and what is on one -----------------------------------------------
+
+"There is no disk in this computer." = "In questo computer non c'è nessun disco."
+# The button with the menu for what is about all of the disk.
+"Whole disk" = "Tutto il disco"
+# Two columns of numbers, of eight letters each.
+"Size|column" = "Spazio"
+"Free|column" = "Liberi"
+# How a volume is doing: a column of about fifteen letters.
+"DuffOS runs from it" = "In uso da DuffOS"
+"Cannot be read" = "Non leggibile"
+"Opened" = "Aperto"
+# Below the table.
+"DuffOS is running from this disk. It can be looked at, and nothing on it is changed." = "DuffOS è in esecuzione da questo disco. Lo si può guardare, ma non modificare."
+"The disk can be changed when the check is over." = "Il disco si potrà modificare alla fine del controllo."
+
+# --- The buttons and the menus ----------------------------------------------------
+# The five buttons stand next to each other in a window that is 560 pixels wide.
+
+"Format..." = "Formatta..."
+"New..." = "Nuova..."
+"New partition table..." = "Nuova tabella delle partizioni..."
+"Write an image to this disk..." = "Scrivi un'immagine su questo disco..."
+"Make an image of this disk..." = "Crea un'immagine di questo disco..."
+
+# --- The questions about a new volume ---------------------------------------------
+
+"Format a partition" = "Formatta una partizione"
+"Partition {number} of {disk}" = "Partizione {number} di {disk}"
+"New partition" = "Nuova partizione"
+"New partition table" = "Nuova tabella delle partizioni"
+# One line of 60 characters at 560 pixels each.
+"Every computer and every camera reads it. A file can have 4 GB at most." = "Lo legge qualsiasi computer. Un file può avere al massimo 4 GB."
+"Only DuffOS reads it. A power cut does it no harm, and a file can have any size." = "Lo legge solo DuffOS. Resiste a un blackout, i file senza limiti."
+"No partition yet" = "Nessuna partizione per ora"
+"The disk gets an empty table, and partitions are made afterwards." = "Il disco riceve una tabella vuota, le partizioni si creano dopo."
+"Without a name" = "Senza nome"
+"Make it" = "Crea"
+"Make it..." = "Crea..."
+
+# --- What is asked before something is lost ---------------------------------------
+
+"Look at the disks, and change what is on them" = "Leggere i dischi e modificare quello che contengono"
+"Format this partition?" = "Formattare questa partizione?"
+"Format|button" = "Formatta"
+"Delete this partition?" = "Eliminare questa partizione?"
+"Make a new partition table?" = "Creare una nuova tabella delle partizioni?"
+"Write this image?" = "Scrivere questa immagine?"
+"Erase the disk" = "Cancella il disco"
+# The word is that of `duffos_disks`: "cancella".
+"Type {word} to go on." = "Per continuare scrivi {word}."
+"That was another word." = "Era un'altra parola."
+
+# --- Images -----------------------------------------------------------------------
+
+"The file is on this very disk. Copy it to another one first." = "Il file è proprio su questo disco. Prima copialo su un altro."
+"The file would be on this very disk. Choose a folder on another one." = "Il file sarebbe proprio su questo disco. Scegli una cartella su un altro."
+"The image has {size}, and with FAT32 a file can have 4 GB at most. Choose a folder on a disk with DuffFS." = "L'immagine è di {size}, e con FAT32 un file può avere al massimo 4 GB. Scegli una cartella su un disco con DuffFS."
+"The image has {size}, and on {disk} there are only {free} free." = "L'immagine è di {size}, e su {disk} ci sono solo {free} liberi."
+
+# --- While it is done -------------------------------------------------------------
+
+"Formatting a partition" = "Formattazione di una partizione"
+"Deleting a partition" = "Eliminazione di una partizione"
+"Making a partition" = "Creazione di una partizione"
+"Making a partition table" = "Creazione della tabella delle partizioni"
+"Writing an image" = "Scrittura di un'immagine"
+"Making an image" = "Creazione di un'immagine"
+"Stop now?" = "Interrompere adesso?"
+"Stop" = "Interrompi"
+"What was on the disk is gone already, and nothing starts from it." = "Quello che c'era sul disco non c'è già più, e da lì non si avvia niente."
+"Nothing on the disk was changed, and what there is of the file is deleted." = "Sul disco non è cambiato niente, e quello che c'è del file viene eliminato."
+
+# --- What came of it --------------------------------------------------------------
+
+"The partition is formatted." = "La partizione è formattata."
+"The partition was not formatted" = "La partizione non è stata formattata"
+"The partition is deleted." = "La partizione è eliminata."
+"The partition was not deleted" = "La partizione non è stata eliminata"
+"The new partition is made." = "La nuova partizione è pronta."
+"The partition was not made" = "La partizione non è stata creata"
+"The disk has its new partition table." = "Il disco ha la sua nuova tabella delle partizioni."
+"The partition table was not made" = "La tabella delle partizioni non è stata creata"
+"The image is on the disk, and every byte of it was compared." = "L'immagine è sul disco, e ogni byte è stato confrontato."
+"The image was not written" = "L'immagine non è stata scritta"
+"The image of the disk is made." = "L'immagine del disco è pronta."
+"The image was not made" = "L'immagine non è stata creata"
+"The disk cannot be changed now" = "Adesso il disco non si può modificare"
+
+# --- Looking for damage -----------------------------------------------------------
+
+"You can go on with something else: this window says what was found when it is done." = "Puoi continuare con altro: alla fine questa finestra dirà che cosa è stato trovato."
+"DuffOS runs from this disk, so it is checked when the computer starts the next time." = "DuffOS è in esecuzione da questo disco, perciò si controlla al prossimo avvio del computer."
+"At the next start" = "Al prossimo avvio"
+"Check the disk of the system at the next start" = "Controllare il disco del sistema al prossimo avvio"
+"The disk is checked when the computer starts the next time." = "Il disco verrà controllato al prossimo avvio del computer."

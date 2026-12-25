@@ -29,6 +29,7 @@ use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets;
 use duffos_sdk::lang::{self, Said, said, tf, tr};
+use duffos_sdk::programs;
 use duffos_sdk::volumes::{self, Asked, Volume};
 use duffos_sdk::{Error, test_line, time};
 use files::{Asking, act};
@@ -752,6 +753,13 @@ impl View {
         };
         if self.ask(dialog).0 == 0 && offers_repair && self.ask(check::repair_question(disk)).0 == 0 {
             self.begin_check(disk, true);
+        }
+    }
+
+    /// Starts the program that divides disks and formats them.
+    pub(super) fn manage_disks(&mut self) {
+        if let Some(program) = programs::file_of(programs::DISKS) {
+            self.start(tr("Disks"), &program, None);
         }
     }
 

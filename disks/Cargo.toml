@@ -1,0 +1,28 @@
+[package]
+name = "disks"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Disks: a program of the system that shows what is on the disks of the computer, divides and formats them, and writes and makes images."
+
+[dependencies]
+duffos-sdk = { workspace = true, features = ["gui"] }
+# What can be done to a disk, what is lost by it, and doing that: all of it is
+# there and tested on the build machine. This program is the window for it.
+duffos-disks = { workspace = true }
+# What is on a disk, whose it is, and which disks nothing is written to.
+duffos-setup = { workspace = true }
+# The two formats there are to choose from.
+duffos-fs = { workspace = true }
+# The disks there are, how one is drawn, and the thread that writes to one.
+drives = { workspace = true }
+# The look for damage on a volume, which the File Explorer begins as well.
+check = { workspace = true }
+
+# A program runs inside DuffOS only: there is nothing in it that the test
+# runner of the build machine could start.
+[[bin]]
+name = "disks"
+path = "src/main.rs"
+test = false
+bench = false

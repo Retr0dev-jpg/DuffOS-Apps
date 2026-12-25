@@ -185,6 +185,8 @@ const COMPRESS: u16 = 42;
 /// What is done with a disk.
 const EJECT: u16 = 43;
 const CHECK: u16 = 44;
+/// Work for the program Disks.
+const MANAGE_DISKS: u16 = 45;
 /// The items for the places follow from these numbers on.
 const PLACE_OPEN: u16 = 20;
 const PLACE_WINDOW: u16 = 30;
@@ -2509,7 +2511,11 @@ impl View {
     fn folder_menu(&self) -> Vec<MenuItem> {
         // Nothing is made or pasted among the disks either.
         if self.in_computer() {
-            return alloc::vec![MenuItem::new(REFRESH, tr("Refresh")).shortcut("F5")];
+            return alloc::vec![
+                MenuItem::new(REFRESH, tr("Refresh")).shortcut("F5"),
+                MenuItem::separator(),
+                MenuItem::new(MANAGE_DISKS, tr("Manage disks...")),
+            ];
         }
         // The Recycle Bin is emptied; nothing is made or pasted there.
         if self.in_bin() {
@@ -2552,10 +2558,14 @@ impl View {
     }
 
     fn place_menu(&self, index: usize) -> Vec<MenuItem> {
-        alloc::vec![
+        let mut items = alloc::vec![
             MenuItem::new(PLACE_OPEN + index as u16, tr("Open")),
             MenuItem::new(PLACE_WINDOW + index as u16, tr("Open in a new window")),
-        ]
+        ];
+        if Place::ALL.get(index) == Some(&Place::Computer) {
+            items.extend([MenuItem::separator(), MenuItem::new(MANAGE_DISKS, tr("Manage disks..."))]);
+        }
+        items
     }
 
     fn open_new_menu(&mut self) {
@@ -2593,6 +2603,7 @@ impl View {
             COMPRESS => self.compress(),
             EJECT => self.eject_disk(),
             CHECK => self.check_disk(),
+            MANAGE_DISKS => self.manage_disks(),
             DELETE => self.delete(false),
             RESTORE => self.restore(),
             EMPTY_BIN => self.empty_bin(),
