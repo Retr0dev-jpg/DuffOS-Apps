@@ -32,7 +32,8 @@ const NOWHERE: Ipv4 = Ipv4([192, 0, 2, 1]);
 /// A way, and what came of it.
 type Tried = (&'static str, Result<(), Error>);
 
-/// For a call that has nothing to give in any case: whether it was refused is all there is to know.
+/// For a call that has nothing to give in any case, or not without a cable: whether it was refused is all there
+/// is to know.
 fn asked<T>(result: Result<T, Error>) -> Result<(), Error> {
     match result {
         Err(Error::NotAllowed) => Err(Error::NotAllowed),
@@ -119,7 +120,7 @@ fn changes() -> bool {
 
 fn connects() -> bool {
     let ways = [
-        ("asking for a connection", Tcp::open().map(drop)),
+        ("asking for a connection", asked(Tcp::open())),
         ("asking for the address of a name", asked(net::resolve("faults.example", 1))),
         ("an answer to a ping", asked(net::ping(NOWHERE, 1, 1))),
         ("a connection", asked(Tcp::connect(NOWHERE, 9, 1))),
@@ -130,8 +131,8 @@ fn connects() -> bool {
 
 fn listens() -> bool {
     let ways = [
-        ("listening at a port", Tcp::open().and_then(|mut tcp| tcp.listen(PORT))),
-        ("receiving at a port", Udp::open().and_then(|mut udp| udp.bind(PORT)).map(drop)),
+        ("listening at a port", asked(Tcp::open().and_then(|mut tcp| tcp.listen(PORT)))),
+        ("receiving at a port", asked(Udp::open().and_then(|mut udp| udp.bind(PORT)))),
     ];
     say("accepting connections", &ways, None)
 }
