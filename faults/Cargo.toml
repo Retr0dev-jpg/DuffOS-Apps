@@ -6,7 +6,7 @@ publish.workspace = true
 description = "A DuffOS program that does on purpose what a program may not do, to show that the system ends it and nothing else."
 
 [dependencies]
-duffos-sdk.workspace = true
+duffos-sdk = { workspace = true, features = ["gui"] }
 # To make packages that are wrong in one way and right in every other.
 duffos-pack.workspace = true
 

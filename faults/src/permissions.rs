@@ -141,9 +141,18 @@ fn listens() -> bool {
 fn has_its_own() -> bool {
     let folder = "/Home/AppData/faults/its data";
     let file = format!("{folder}/a file.txt");
+    let moves = || {
+        let (from, to) = ("/tmp/faults moves.txt", "/Home/AppData/faults/moved.txt");
+        fs::write(from, b"faults")?;
+        fs::rename(from, to)?;
+        fs::remove(to)
+    };
     let ways = [
         ("reading a guide", fs::read("/docs/programs.txt").map(drop)),
         ("reading its own file", fs::read_at(env::path(), 0, &mut [0; 4]).map(drop)),
+        // The first time there is no folder for its data yet.
+        ("moving a file to its data", moves()),
+        ("making a folder that is there", files::create_dirs("/docs").map_err(|_| Error::NotAllowed)),
         ("making a folder for its data", files::create_dirs(folder).map_err(|_| Error::NotAllowed)),
         ("writing a file there", fs::write(&file, b"faults")),
         ("reading that", fs::read(&file).map(drop)),
