@@ -19,12 +19,12 @@
 extern crate alloc;
 
 use alloc::format;
-use alloc::string::String;
+use alloc::string::{String, ToString};
 
 use duffos_sdk::lang::{Locale, Plain, locale, said, shown, t, tf, tr};
 use duffos_sdk::system::{self, LogLevel};
-use duffos_sdk::update::{self, NotTaken, Refusal, Stage, Update};
-use duffos_sdk::{env, println, rights, test_line};
+use duffos_sdk::update::{self, NotEntered, NotTaken, Refusal, Stage, Update};
+use duffos_sdk::{Error, env, println, rights, test_line, users};
 
 duffos_sdk::program! {
     main: main,
@@ -52,8 +52,13 @@ fn main() -> i32 {
     };
     match take(file, force) {
         Ok(code) => code,
+        // Whoever has left the question knows why nothing happens.
+        Err(NotTaken::NotEntered(NotEntered::System(Error::Cancelled))) => {
+            println!("{}", tr("No administrator has allowed it."));
+            NOT_TAKEN
+        }
         Err(why) => {
-            let _ = system::write_log(LogLevel::Warn, &format!("Update — {file} was not taken: {why}"));
+            log_refusal(file, &why);
             println!(
                 "{}",
                 match why {
@@ -66,9 +71,39 @@ fn main() -> i32 {
     }
 }
 
+/// Writes into the log why an update was not taken. Everybody can read that, and on a computer
+/// with accounts what the files of a user are called is his own affair.
+fn log_refusal(file: &str, why: &NotTaken) {
+    let mut why = why.to_string();
+    let mut called = file;
+    if users::has_accounts() {
+        called = "a file of a user";
+        // "/Home/next.dsu cannot be read: ..."
+        if let Some(rest) = why.strip_prefix(file) {
+            why = format!("it{rest}");
+        }
+    }
+    let _ = system::write_log(LogLevel::Warn, &format!("Update — {called} was not taken: {why}"));
+}
+
+/// Checks the update. The partition the computer starts from is everybody's, as the system
+/// is: on a computer with accounts an administrator has to allow what comes behind the first
+/// look at the file. He allows it until the program ends, so also what is written then.
+fn check(file: &str) -> Result<Update, NotTaken> {
+    match update::check_file(file, |_, _| {}) {
+        Err(NotTaken::NotEntered(NotEntered::System(error))) if rights::needs_administrator(error) => {
+            let update = update::known(file)?;
+            let wish = said!("Update to DuffOS {version}", version = Plain(&update.head.description.version));
+            rights::as_administrator(&wish).map_err(NotEntered::System)?;
+            update::check_file(file, |_, _| {})
+        }
+        checked => checked,
+    }
+}
+
 /// Checks the update and takes it. Returns the code to end with.
 fn take(file: &str, force: bool) -> Result<i32, NotTaken> {
-    let checked = update::check_file(file, |_, _| {})?;
+    let checked = check(file)?;
     let Update { update, gives_up, .. } = &checked;
     let (head, description) = (&update.head, &update.head.description);
     let version = &description.version;
@@ -93,11 +128,6 @@ fn take(file: &str, force: bool) -> Result<i32, NotTaken> {
             println!("{}", tr("Nothing was changed. With -f it is taken all the same."));
             return Ok(NOT_TAKEN);
         }
-    }
-    let wish = said!("Update to DuffOS {version}", version = Plain(version));
-    if let Err(error) = rights::as_administrator(&wish) {
-        println!("{}", shown(&error));
-        return Ok(NOT_TAKEN);
     }
 
     let mut before: Option<(Stage, String)> = None;
