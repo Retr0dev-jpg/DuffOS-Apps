@@ -517,6 +517,9 @@ duffos_sdk::program! {
     window_min: "240x120",
     icon: "#3A6FD8 block 4 4 56 56 12; #FFFFFF disc 32 32 12",
     about: "A new program.",
+    // What the program may do beyond its window, its settings and its own folder: the user is asked whether he
+    // allows it. The words for it are listed at `duffos_sdk::program!`.
+    // asks: "documents, network",
 }
 
 const WORDS: &str = "Hello from {name}.";
