@@ -26,6 +26,8 @@ use super::sentence;
 use super::updates::State;
 use super::work::{Job, Step, Worker};
 
+/// What stands in the box as long as it is empty.
+pub const SEARCH: &str = t!("Search");
 /// Lines that the wheel turns the list by.
 const WHEEL_ROWS: i32 = 3;
 
@@ -107,7 +109,7 @@ pub struct Programs {
 impl Programs {
     pub fn new() -> Self {
         Self {
-            field: TextField::new(t!("Search")).with_icon(Icon::Search),
+            field: TextField::new(tr(SEARCH)).with_icon(Icon::Search),
             all: Vec::new(),
             shown: Vec::new(),
             cursor: 0,
@@ -407,7 +409,7 @@ impl App {
         } else {
             let (title, text) = words_of(&outcome);
             let kind = if outcome.wrong.is_empty() { Kind::Info } else { Kind::Warning };
-            self.news = Some(News { title, text, kind });
+            self.news = Some(News { tab: Tab::Programs, title, text, kind });
             self.programs.doing = Doing::Ended(outcome);
         }
         self.say_whether_unsaved();

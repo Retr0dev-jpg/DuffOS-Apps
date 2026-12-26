@@ -419,6 +419,7 @@ impl App {
                     }
                 }
                 self.news = Some(News {
+                    tab: Tab::Updates,
                     title: tf!("DuffOS {version} is ready", version = version),
                     text: tr("It is used from the next start.").into(),
                     kind: Kind::Info,
@@ -451,7 +452,8 @@ impl App {
 
     /// What went wrong is told also to somebody who is at work in another window.
     fn report(&mut self, wrong: &Wrong) {
-        self.news = Some(News { title: wrong.heading(), text: self.wrong_words(wrong), kind: Kind::Warning });
+        let (title, text) = (wrong.heading(), self.wrong_words(wrong));
+        self.news = Some(News { tab: Tab::Updates, title, text, kind: Kind::Warning });
     }
 
     // --- What there is to say --------------------------------------------------------------

@@ -24,7 +24,7 @@ use duffos_sdk::registry::{self, Value, updates};
 use duffos_sdk::update::ENDING;
 use duffos_sdk::{Error, env, rights, system, test_line, time};
 
-use super::programs::{Doing, Place, Programs};
+use super::programs::{Doing, Place, Programs, SEARCH};
 use super::updates::{Seen, State, name_of};
 use super::work::{Answer, Job, Worker};
 use super::{PROGRAMS, UPDATES, fetch};
@@ -61,13 +61,16 @@ impl Tab {
         }
     }
 
-    /// The page that somebody who starts the program names.
-    pub fn named(word: &str) -> Option<Self> {
-        match word {
-            UPDATES => Some(Tab::Updates),
-            PROGRAMS => Some(Tab::Programs),
-            _ => None,
+    /// The word that somebody names the page with who starts the program.
+    fn word(self) -> &'static str {
+        match self {
+            Tab::Updates => UPDATES,
+            Tab::Programs => PROGRAMS,
         }
+    }
+
+    pub fn named(word: &str) -> Option<Self> {
+        Tab::ALL.into_iter().find(|tab| tab.word() == word)
     }
 
     pub fn other(self) -> Self {
@@ -182,8 +185,9 @@ pub struct Fact {
     pub is_sure: bool,
 }
 
-/// What came of the work, for somebody who does not see the window.
+/// What came of the work, for somebody who does not see the page it was done on.
 pub struct News {
+    pub tab: Tab,
     pub title: String,
     pub text: String,
     pub kind: Kind,
@@ -248,8 +252,8 @@ pub struct App {
     /// Whether what is carried over the window would be taken.
     pub takes: Option<bool>,
     pub news: Option<News>,
-    /// The number of the notification that said so.
-    notified: Option<u32>,
+    /// The number of the notification that said so, and the page it is about.
+    notified: Option<(u32, Tab)>,
     /// The window goes as soon as the work has stopped.
     pub closes: bool,
     pub ended: bool,
@@ -470,6 +474,7 @@ impl App {
     pub fn turn_to(&mut self, tab: Tab) {
         if self.tab != tab {
             (self.tab, self.hover, self.pressed, self.stale) = (tab, None, None, true);
+            self.take_news_back();
             self.focus = self.first_focus();
             self.arrange();
         }
@@ -514,6 +519,7 @@ impl App {
 
     fn press(&mut self, act: Act) {
         test_line!("update", "pressed {}", act.label());
+        self.stale = true;
         match act {
             Act::Check => self.check(),
             Act::Daily => self.set_daily(!self.daily),
@@ -642,21 +648,29 @@ impl App {
         }
     }
 
-    /// Tells the user in the corner of the screen what the window says, unless it is in
-    /// front.
+    /// Whether the user sees a page.
+    fn is_seen(&self, tab: Tab) -> bool {
+        self.is_in_front && self.tab == tab
+    }
+
+    /// Tells the user in the corner of the screen what a page says that they do not see. A
+    /// click on it brings them there.
     fn tell_news(&mut self) {
-        let Some(news) = self.news.take().filter(|_| !self.is_in_front) else { return };
-        let shown = notify::show(&Notification { title: &news.title, text: &news.text, kind: news.kind, argument: None });
+        let Some(news) = self.news.take().filter(|news| !self.is_seen(news.tab)) else { return };
+        let (title, text, argument) = (&news.title, &news.text, Some(news.tab.word()));
+        let shown = notify::show(&Notification { title, text, kind: news.kind, argument });
         if let Err(error) = shown {
             test_line!("update", "no notification: {}", error.message());
         }
-        self.notified = shown.ok();
+        self.notified = shown.ok().map(|number| (number, news.tab));
     }
 
-    /// The user sees the window, or is done with it: the notification has nothing to say any
-    /// more. They may have thrown it away before.
+    /// If the user sees the page now, or is done with the window, the notification has nothing
+    /// to say any more. They may have thrown it away before.
     fn take_news_back(&mut self) {
-        if let Some(number) = self.notified.take() {
+        let Some((number, tab)) = self.notified else { return };
+        if self.ended || self.is_seen(tab) {
+            self.notified = None;
             let _ = notify::withdraw(number);
         }
     }
@@ -681,6 +695,7 @@ impl App {
         let (width, height) = self.window.size();
         self.size = (width as i32, height as i32);
         // The words and the colours may be others as well.
+        self.programs.field.set_hint(tr(SEARCH));
         self.arrange();
         self.stale = true;
     }

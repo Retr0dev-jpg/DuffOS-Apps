@@ -265,7 +265,12 @@ fn paint_program(painter: &mut Painter<'_, '_>, place: Rect, line: &Line) {
     painter.icon(line.icon, icons::LARGE, place.x + SIDE, place.y + (place.h - LARGE) / 2, theme::TEXT);
     let x = place.x + SIDE + LARGE + GAP;
     let right = place.right() - GAP;
-    let y = place.y + (place.h - 2 * CELL_HEIGHT) / 2;
+    let about = match line.standing {
+        Standing::Gone => tr("It is not in the catalogue, so nobody can say whether there is a newer version."),
+        _ => &line.about,
+    };
+    let lines = if about.is_empty() { 1 } else { 2 };
+    let y = place.y + (place.h - lines * CELL_HEIGHT) / 2;
     let (standing, color) = match &line.standing {
         Standing::New(bytes) => (locale().size(*bytes), theme::TEXT_MUTED),
         Standing::Installed => (tr("installed").into(), theme::TEXT_MUTED),
@@ -285,10 +290,6 @@ fn paint_program(painter: &mut Painter<'_, '_>, place: Rect, line: &Line) {
     if room >= font::text_width(&line.version) {
         painter.text(version_x, y, &line.version, theme::TEXT_MUTED);
     }
-    let about = match line.standing {
-        Standing::Gone => tr("It is not in the catalogue, so nobody can say whether there is a newer version."),
-        _ => &line.about,
-    };
     painter.text_fitted(x, y + CELL_HEIGHT, about, right - x, theme::TEXT_MUTED, Weight::Regular);
 }
 
