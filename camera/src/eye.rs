@@ -46,8 +46,6 @@ const WAIT_MS: u64 = 200;
 const PATIENCE_MS: u64 = 5000;
 /// So many bytes there is room for at a time.
 const PIECE: usize = 64 * 1024;
-/// A packet of a bulk endpoint is a multiple of this long, unless it is the last one.
-const LEAST_PACKET: usize = 64;
 /// Of the pictures between two looks at the clock so many have to be damaged, and one of so many, for the
 /// window to say so.
 const MANY: u64 = 3;
@@ -77,7 +75,8 @@ impl Known {
         }
     }
 
-    fn is(&self, other: &Self) -> bool {
+    /// Whether it is the same one. Who has it at the moment is another matter.
+    pub fn is(&self, other: &Self) -> bool {
         (self.device.device, self.device.interface) == (other.device.device, other.device.interface)
     }
 }
@@ -411,8 +410,8 @@ impl Shared {
     /// Takes the pictures of a camera, one after the other.
     fn film(&self, camera: &Known, wishes: &Wishes, interface: &Interface, agreed: &Agreed, assembler: &mut Assembler, times: u64) -> End {
         let mut buffer = vec![0; PIECE];
-        // How much of a piece of a bulk endpoint has come.
-        let mut come = 0;
+        // Where one is in a packet of a bulk endpoint is remembered there.
+        let mut way = agreed.way.clone();
         let begun = time::uptime_ms();
         {
             let mut drawn = self.drawn.lock();
@@ -422,7 +421,7 @@ impl Shared {
         // When something of a picture came the last time.
         let mut heard = None;
         loop {
-            let result = match &agreed.way {
+            let result = match &mut way {
                 Way::Packets(setting) => interface.stream(setting.endpoint, &mut buffer, WAIT_MS).map(|packets| {
                     for packet in packets {
                         // Between two pictures some send packets with nothing in them.
@@ -436,18 +435,14 @@ impl Shared {
                         }
                     }
                 }),
-                &Way::Bulk { endpoint, piece_bytes } => {
-                    let room = PIECE.min(piece_bytes - come);
+                Way::Bulk(pieces) => {
+                    let room = pieces.to_read(PIECE);
                     let asked = time::uptime_ms();
-                    interface.read(endpoint, &mut buffer[..room], WAIT_MS).map(|count| {
-                        heard = Some(time::uptime_ms());
-                        come += count;
-                        // It is also over when the time is. Then the piece goes on.
-                        let is_short = count < room && (!count.is_multiple_of(LEAST_PACKET) || time::uptime_ms() < asked + WAIT_MS);
-                        let is_last = is_short || come == piece_bytes;
-                        if is_last {
-                            come = 0;
-                        }
+                    interface.read(pieces.endpoint(), &mut buffer[..room], WAIT_MS).map(|count| {
+                        let now = time::uptime_ms();
+                        heard = Some(now);
+                        // If the time was over, the packet may go on.
+                        let is_last = pieces.have_come(room, count, now < asked + WAIT_MS);
                         if assembler.piece(&buffer[..count], is_last) {
                             self.hand_over(agreed, assembler.picture(), times);
                         }
