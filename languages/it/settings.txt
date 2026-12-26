@@ -7,8 +7,6 @@
 
 "On" = "Sì"
 "Off" = "No"
-"The setting could not be changed: {error}." = "L'impostazione non si è potuta modificare: {error}."
-"The setting is in use, but it could not be written to the disk ({error}). It will be gone after a restart." = "L'impostazione è attiva, ma non si è potuta scrivere sul disco ({error}). Dopo un riavvio sarà persa."
 
 # --- Display ----------------------------------------------------------------------
 
@@ -196,8 +194,6 @@
 "Appearance" = "Aspetto"
 "How the windows and the desktop look." = "L'aspetto delle finestre e del desktop."
 "Theme" = "Tema"
-"Light" = "Chiaro"
-"Dark" = "Scuro"
 "Accent: {name}" = "Colore in evidenza: {name}"
 "Blue" = "Blu"
 "Teal" = "Verde acqua"
@@ -233,12 +229,9 @@
 "The clock was set." = "L'orologio è stato regolato."
 "The clock could not be set: {error}." = "L'orologio non si è potuto regolare: {error}."
 "Time zone" = "Fuso orario"
-"Automatic|zone" = "Automatico"
-"that of the computer's own clock" = "dall'orologio del computer"
-"{zone} is set, which is not in this list." = "È impostato {zone}, che non è in questo elenco."
+"{zone} all year round. For summer time choose a place." = "{zone} tutto l'anno. Per l'ora legale scegli un luogo."
 "The clock stays as it is: set it above." = "L'orologio non cambia: regolalo qui sopra."
 "It goes by the computer's clock, in summer too." = "Segue l'orologio del computer, anche d'estate."
-"DuffOS knows no summer time: add an hour in summer." = "Niente ora legale: d'estate scegli un'ora in più."
 
 # --- Power ------------------------------------------------------------------------
 

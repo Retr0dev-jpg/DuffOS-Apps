@@ -14,6 +14,8 @@ duffos-desk = { workspace = true }
 duffos-explorer = { workspace = true }
 # The volume, as that code reaches it.
 files = { workspace = true }
+# What Welcome lets the user choose from as well, and how a choice is kept.
+choices = { workspace = true }
 
 # A program runs inside DuffOS only: there is nothing in it that the test
 # runner of the build machine could start.

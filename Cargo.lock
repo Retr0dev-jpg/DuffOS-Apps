@@ -194,6 +194,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "choices"
+version = "0.6.0"
+dependencies = [
+ "duffos-sdk",
+]
+
+[[package]]
 name = "cipher"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1525,6 +1532,7 @@ dependencies = [
 name = "settings"
 version = "0.6.0"
 dependencies = [
+ "choices",
  "duffos-desk",
  "duffos-explorer",
  "duffos-sdk",

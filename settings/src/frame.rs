@@ -7,7 +7,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::mem;
 
-use duffos_sdk::files as fs;
+use choices::store;
 use duffos_sdk::gui::canvas::{Canvas, Rect};
 use duffos_sdk::gui::font;
 use duffos_sdk::gui::icons::{self, Icon};
@@ -15,10 +15,9 @@ use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::Scrollbar;
 use duffos_sdk::gui::window::Window;
-use duffos_sdk::lang::{Word, shown, t, tf, tr};
-use duffos_sdk::registry;
+use duffos_sdk::lang::{Word, t, tr};
 use duffos_sdk::registry::system::{self as stored, Settings};
-use duffos_sdk::{Error, rights, test_line};
+use duffos_sdk::test_line;
 
 /// Width of the list of pages.
 const SIDEBAR: i32 = 168;
@@ -32,9 +31,7 @@ const MARGIN: i32 = 24;
 const CONTROLS_TOP: i32 = 84;
 
 /// The settings as the registry has them now.
-pub fn stored_settings() -> Settings {
-    stored::read(|key| registry::read(key).ok().flatten()).0
-}
+pub use choices::store::settings as stored_settings;
 
 /// What an administrator is asked for before the setting at `key` is changed. Most settings are
 /// the user's own, and nobody is asked: these are those of the computer.
@@ -268,37 +265,9 @@ impl Frame {
     /// is a text for the user, about what could not be kept; none if it is
     /// he who has not allowed it.
     pub fn change(&mut self, apply: impl FnOnce(&mut Settings)) -> Result<(), String> {
-        let before = stored_settings();
-        let mut after = before;
-        apply(&mut after);
-        self.store(&before, &after)
-    }
-
-    fn store(&mut self, before: &Settings, after: &Settings) -> Result<(), String> {
-        let mut failed = None;
-        for (key, value) in stored::changes(before, after) {
-            let place = registry::settings_key(key);
-            match rights::with_administrator(&wish_of(key), || registry::write(&place, &value)) {
-                Ok(_) => {}
-                // What belongs together is asked for once.
-                Err(Error::Cancelled) => break,
-                Err(error) => failed = Some(error),
-            }
-        }
+        let kept = store::change(apply, wish_of);
         self.read_again();
-        let Some(error) = failed else {
-            return Ok(());
-        };
-        // The registry puts a value to use before it writes it down:
-        // where the value is in use, it is the disk that failed.
-        Err(if self.settings == *after {
-            tf!(
-                "The setting is in use, but it could not be written to the disk ({error}). It will be gone after a restart.",
-                error = shown(&fs::error(error))
-            )
-        } else {
-            tf!("The setting could not be changed: {error}.", error = shown(&error))
-        })
+        kept
     }
 
     // --- Painting ---------------------------------------------------------------

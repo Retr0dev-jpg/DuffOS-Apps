@@ -193,3 +193,14 @@
 "Delete {what}" = "Eliminare {what}"
 # Afterwards, in the window of the program.
 "No administrator has allowed it." = "Nessun amministratore lo ha consentito."
+
+# --- What Settings and Welcome both offer -----------------------------------------
+
+"The setting could not be changed: {error}." = "L'impostazione non si è potuta modificare: {error}."
+"The setting is in use, but it could not be written to the disk ({error}). It will be gone after a restart." = "L'impostazione è attiva, ma non si è potuta scrivere sul disco ({error}). Dopo un riavvio sarà persa."
+# The two themes.
+"Light" = "Chiaro"
+"Dark" = "Scuro"
+# The first row of the places the clock can go by.
+"Automatic|zone" = "Automatico"
+"that of the computer's own clock" = "dall'orologio del computer"

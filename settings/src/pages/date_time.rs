@@ -7,16 +7,19 @@
 //! the line below them says the date in words, so that nobody takes the day
 //! for the month.
 //!
-//! The zone is one of a list. "Automatic" is the one the computer's own clock
-//! is ahead of universal time by. There are no rules for summer time yet: who
-//! lives where the clocks are changed takes the next zone for the summer, and
-//! the page says so where a zone of the list is chosen.
+//! The zone is that of a place of a list, with the summer time of the place: the
+//! page says when the clocks change next. "Automatic" is the zone that the
+//! computer's own clock is ahead of universal time by. A zone without a place,
+//! `+01:00`, is one that was chosen before there were rules for summer time, or
+//! with the Registry Editor. It goes on as it was, all year round, and the page
+//! says how to do better.
 
 use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use choices::zones;
 use duffos_sdk::gui::canvas::Rect;
 use duffos_sdk::gui::font;
 use duffos_sdk::gui::icons::Icon;
@@ -25,11 +28,11 @@ use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Dialog, Look, TextField};
 use duffos_sdk::lang::{Word, locale, shown, t, tf, tr};
-use duffos_sdk::net::{self, ZONES, Zone};
+use duffos_sdk::net;
 use duffos_sdk::registry::Value;
 use duffos_sdk::registry::network::{self as stored, Network};
 use duffos_sdk::registry::system::Settings;
-use duffos_sdk::time::{self, Date, DateTime};
+use duffos_sdk::time::{self, Date, DateTime, TimeZone};
 use duffos_sdk::{Error, rights};
 
 use super::language::moment;
@@ -45,9 +48,11 @@ const REFRESH_MS: u64 = 1000;
 /// Height of the row with the fields, and of the clock with the line below.
 const FIELD_ROW: i32 = theme::CONTROL_HEIGHT + 8;
 const CLOCK: i32 = FIELD_ROW + 16 + 14;
-/// Height of the heading above the list of zones, and of the line below it.
+/// Height of the heading above the list of zones, of a line below it, and of the room
+/// between the two.
 const HEADING: i32 = 22;
-const REMARK: i32 = 8 + 16;
+const REMARK: i32 = 16;
+const REMARK_GAP: i32 = 8;
 /// Width of a field for two digits and of the one for the year.
 const TWO_DIGITS: i32 = 40;
 const YEAR: i32 = 56;
@@ -56,8 +61,6 @@ const SIGN: i32 = 8;
 const BETWEEN: i32 = 10;
 /// The button that sets the clock.
 const SET: &str = t!("Set|value");
-/// What the first row of the zones is called.
-const AUTOMATIC: &str = t!("Automatic|zone");
 /// The years the clock can be set to.
 const YEARS: (u16, u16) = (2000, 2099);
 
@@ -99,14 +102,6 @@ pub struct DateAndTime {
     /// The clock was set just now.
     set: bool,
     zones: List,
-}
-
-/// The row of a zone in the list; `None` for one that is not offered.
-fn row_of(zone: Option<Zone>) -> Option<usize> {
-    match zone {
-        None => Some(0),
-        Some(zone) => ZONES.iter().position(|(other, _)| *other == zone).map(|index| index + 1),
-    }
 }
 
 /// The date and the time of day without the seconds, which nobody sees.
@@ -264,11 +259,31 @@ impl DateAndTime {
         area.y + SWITCH_ROW
     }
 
-    fn zones_rect(area: Rect) -> Rect {
+    /// The list of the zones, above so many lines about the one that is chosen.
+    fn zones_rect(area: Rect, lines: usize) -> Rect {
         let above = SWITCH_ROW + CLOCK + HEADING;
         // Whole rows, as many as there is room for.
-        let rows = (area.h - above - REMARK - 2) / ROW;
+        let rows = (area.h - above - REMARK_GAP - lines as i32 * REMARK - 2) / ROW;
         Rect::new(area.x, area.y + above, area.w, List::height_of(rows.max(1) as usize))
+    }
+
+    /// What there is to say about the zone that is chosen.
+    fn remarks(&self) -> Vec<String> {
+        let mut remarks = Vec::new();
+        match self.stored.zone {
+            TimeZone::Place(place) => remarks.push(time::about_summer_time(place)),
+            TimeZone::Fixed(zone) => {
+                remarks.push(tf!("{zone} all year round. For summer time choose a place.", zone = zone));
+            }
+            TimeZone::Automatic if !self.by_hand() => {
+                remarks.push(String::from(tr("It goes by the computer's clock, in summer too.")));
+            }
+            TimeZone::Automatic => {}
+        }
+        if self.by_hand() {
+            remarks.push(String::from(tr("The clock stays as it is: set it above.")));
+        }
+        remarks
     }
 
     fn rect_of(area: Rect, part: Part) -> Rect {
@@ -286,7 +301,8 @@ impl DateAndTime {
                 let width = widgets::button_width(tr(SET));
                 Rect::new(Self::rect_of(area, Part::Minute).right() + 8, y, width, theme::CONTROL_HEIGHT)
             }
-            Part::Zones | Part::Zone(_) => Self::zones_rect(area),
+            // The list knows its place itself.
+            Part::Zones | Part::Zone(_) => area,
         }
     }
 
@@ -338,7 +354,7 @@ impl DateAndTime {
     fn choose_zone(&mut self, place: &mut Place<'_>, row: usize) {
         self.zones.cursor = row;
         self.zones.show_cursor();
-        let zone = row.checked_sub(1).and_then(|index| ZONES.get(index)).map(|(zone, _)| *zone);
+        let zone = zones::at(row);
         if zone != self.stored.zone {
             self.keep(place, Word(t!("Change the time zone")), stored::zone_value(zone));
         }
@@ -417,7 +433,7 @@ impl page::Page for DateAndTime {
         (self.touched, self.set) = (false, false);
         self.look();
         self.fill();
-        self.zones.cursor = row_of(self.stored.zone).unwrap_or(0);
+        self.zones.cursor = zones::row_of(self.stored.zone).unwrap_or(0);
         self.zones.show_cursor();
     }
 
@@ -457,7 +473,7 @@ impl page::Page for DateAndTime {
 
     fn arrange(&mut self, place: &mut Place<'_>) {
         let area = place.area();
-        self.zones.arrange(Self::zones_rect(area), ZONES.len() + 1);
+        self.zones.arrange(Self::zones_rect(area, self.remarks().len()), zones::ROWS);
         for (part, field) in FIELDS.into_iter().zip(&mut self.fields) {
             field.place(Self::rect_of(area, part));
         }
@@ -483,32 +499,18 @@ impl page::Page for DateAndTime {
                 Part::Zone(spot) => Some(spot),
                 _ => None,
             }),
-            chosen: row_of(self.stored.zone),
+            chosen: zones::row_of(self.stored.zone),
         };
-        self.zones.paint(painter, &marks, |painter, row, area| {
-            let weight = if marks.chosen == Some(row) { font::Weight::Bold } else { font::Weight::Regular };
-            let (name, places) = match row.checked_sub(1).and_then(|index| ZONES.get(index)) {
-                None => (String::from(tr(AUTOMATIC)), tr("that of the computer's own clock")),
-                Some((zone, places)) => (format!("{zone}"), tr(places)),
-            };
-            painter.text_fitted(area.x, text_y(area), &name, area.w, theme::TEXT, weight);
-            // The places begin in one column.
-            let x = area.x + font::text_width(tr(AUTOMATIC)).max(font::text_width("+00:00")) + 16;
-            painter.text_fitted(x, text_y(area), places, area.right() - x, theme::TEXT_MUTED, font::Weight::Regular);
-        });
+        self.zones.paint(painter, &marks, |painter, row, area| zones::paint(painter, row, area, marks.chosen == Some(row)));
 
-        let remark = match (row_of(self.stored.zone), self.stored.zone) {
-            (None, Some(zone)) => tf!("{zone} is set, which is not in this list.", zone = zone),
-            _ if self.by_hand() => String::from(tr("The clock stays as it is: set it above.")),
-            (_, None) => String::from(tr("It goes by the computer's clock, in summer too.")),
-            _ => String::from(tr("DuffOS knows no summer time: add an hour in summer.")),
-        };
-        let y = list.bottom() + 8;
-        painter.text_fitted(area.x, y, &remark, area.w, theme::TEXT_MUTED, font::Weight::Regular);
+        for (line, remark) in self.remarks().iter().enumerate() {
+            let y = list.bottom() + REMARK_GAP + line as i32 * REMARK;
+            painter.text_fitted(area.x, y, remark, area.w, theme::TEXT_MUTED, font::Weight::Regular);
+        }
     }
 
     fn told(&self, place: &Place<'_>) -> String {
-        let zone = self.stored.zone.map_or(String::from("automatic"), |zone| format!("{zone}"));
+        let zone = self.stored.zone;
         let mut told = format!("Date and time: from the network {}, ", yes_no(!self.by_hand()));
         if self.by_hand() {
             told.push_str(&match self.wanted() {
