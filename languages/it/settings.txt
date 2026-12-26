@@ -308,6 +308,35 @@
 "Take {name} out of the list? What it is printing now goes on." = "Togliere {name} dall'elenco? Ciò che sta stampando va avanti."
 "{name} was removed." = "{name} è stata tolta."
 
+# --- Permissions ------------------------------------------------------------------
+# The names of what a program may do are the ones of the question of the system, with a capital letter.
+
+"Permissions" = "Permessi"
+"What the programs may do that are not of the system." = "Cosa possono fare i programmi non di sistema."
+"Show the permissions" = "Mostra i permessi"
+"Show the programs" = "Mostra i programmi"
+"Forget" = "Dimentica"
+"For everybody on this computer" = "Per tutti su questo computer"
+# Below the name of a program: 38 letters.
+"Installed, version {version}" = "Installato, versione {version}"
+"It is not installed any more." = "Non è più installato."
+"Programs that may do it: {may} of {all}" = "Programmi che possono farlo: {may} su {all}"
+"No program asks for it." = "Non lo chiede nessun programma."
+"The programs that ask for it:" = "I programmi che lo chiedono:"
+# At the right of those: 17 letters.
+"{may} of {all} allowed" = "{may} su {all} concessi"
+"asks for nothing" = "non chiede nulla"
+"It asks for no permissions." = "Non chiede nessun permesso."
+"No program has asked for a permission yet. Those of the system need none, and are not listed here." = "Nessun programma ha ancora chiesto un permesso. Quelli del sistema non ne hanno bisogno e non sono elencati qui."
+# How a permission stands, below its name: 42 letters.
+"Allowed" = "Consentito"
+"Refused" = "Rifiutato"
+"You are asked when it is needed." = "Ti viene chiesto quando serve."
+"Each user is asked when it is needed." = "Viene chiesto a ogni utente quando serve."
+"Refused for everybody" = "Rifiutato per tutti"
+"An administrator has said no to this for everybody who uses this computer. To change that, tick the box below the list." = "Un amministratore lo ha rifiutato per tutti quelli che usano questo computer. Per cambiarlo spunta la casella sotto l'elenco."
+"What {name} may do could not be changed: {error}." = "Non si è potuto cambiare cosa può fare {name}: {error}."
+
 # --- The test page of a printer ---------------------------------------------------
 
 "Test page" = "Pagina di prova"
@@ -422,3 +451,4 @@
 "Change where the address comes from" = "Cambiare da dove viene l'indirizzo"
 "Use the address {address}" = "Usare l'indirizzo {address}"
 "Call this computer {name}" = "Chiamare questo computer {name}"
+"Change what {name} may do" = "Cambiare cosa può fare {name}"
