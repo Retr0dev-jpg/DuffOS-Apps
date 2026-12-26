@@ -44,6 +44,17 @@
 //! faults.app choose open|save|folder [<folder>]
 //!                            lets the user choose something, and says what it may
 //!                            do with that
+//! faults.app again <what> <n>
+//!                            does something n times that every program may do: opens and
+//!                            closes a window (windows), starts a program (programs), or a file
+//!                            that is none (failures), or does what it may not (refusals), itself
+//!                            or by another one each time (refused)
+//! faults.app long <KiB> <n> <sign>
+//!                            hands so much over in one piece, n times, as soon as there is
+//!                            something at <sign>
+//! faults.app hands-on <file>...
+//!                            starts itself with these files, and the copy asks about the first of
+//!                            them until it is there
 //! ```
 //!
 //! What is named so the user has pointed at, and that is a permission. To have the
@@ -54,6 +65,7 @@
 
 extern crate alloc;
 
+mod again;
 mod edges;
 mod general;
 mod given;
@@ -946,6 +958,11 @@ fn main() -> i32 {
         ["too-early", file, program] => permissions::ends_too_early(file, program),
         ["reads-again", file] => permissions::reads_on(given::path_in(file)),
         ["pattern", mib, rounds] => pattern::fills_and_checks(mib, rounds),
+        ["again", what, times] => again::does(what, times),
+        ["long", kilobytes, times, sign] => again::hands_over(kilobytes, times, sign),
+        ["hands-on", files @ ..] => again::hands_on(files),
+        // The copy that this starts.
+        ["uses", files @ ..] => again::uses(files),
         // The copy that `vector` starts.
         ["vector", "other"] => registers::keep_others(),
         // One of those that `places` starts.
@@ -981,6 +998,9 @@ fn main() -> i32 {
             println!("  too-early <file> <program>     starts the program so, and ends it after a while");
             println!("  reads-again <file>             reads it until it is ended, and says when it may not");
             println!("  {:<13} fills memory with numbers, and looks n times whether they stay", "pattern <MiB> <n>");
+            println!("  again <what> <n>               does what has a line in the log n times: windows, programs, failures, refusals, refused");
+            println!("  long <KiB> <n> <sign>          hands so much over n times, once there is something at the sign");
+            println!("  hands-on <file>...             has a copy of itself ask about the first of these files until it is there");
             println!("  given <file>...                says what it may do with these files");
             println!("  makes <folder>                 makes the folder and a file in it, and says what it may do with both");
             println!("  with <program> <words>...      starts the program so, and says what that says");
