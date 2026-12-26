@@ -154,6 +154,10 @@ fn refused(session: &mut Session, command: &str, error: Error) {
 /// Waits, and says what the timers and the clock have done meanwhile.
 fn waits(session: &mut Session) -> Result<(), Error> {
     let look = || Ok::<_, Error>((test::timer_interrupts()?, time::uptime_ms(), test::counter_ms()?));
+    // For some seconds after the start nobody knows yet how fast the counter is.
+    while test::counter_ms() == Err(Error::Busy) {
+        time::sleep_ms(200)?;
+    }
     let before = look()?;
     time::sleep_ms(IDLE_S * 1000)?;
     let after = look()?;
