@@ -8,7 +8,8 @@
 //! * `crash usb bell <device>`: waits until the device rings,
 //! * `crash usb refused <device>`: asks for everything that is not given,
 //! * `crash usb many <device>`: takes as many interfaces as it gets,
-//! * `crash usb hold <device>`: takes the first interface and keeps it until this program ends,
+//! * `crash usb hold <device> <interface>`: takes this interface, without a number the first one, and
+//!   keeps it until this program ends,
 //! * `crash usb wait <device> <milliseconds>`: reads from a device that says nothing; without a
 //!   number of milliseconds for as long as it takes,
 //! * `crash usb send <device> <bytes> <milliseconds>`: sends so much, and says how much was taken,
@@ -53,6 +54,7 @@ pub fn command(words: &str, session: &mut Session) {
         (Some("refused"), Some(&[device])) => find(device).and_then(|device| refused(&device)),
         (Some("many"), Some(&[device])) => many(device),
         (Some("hold"), Some(&[device])) => find(device).and_then(|device| hold(&device)),
+        (Some("hold"), Some(&[device, interface])) => find_interface(device, interface).and_then(|device| hold(&device)),
         (Some("wait"), Some(&[device, ref milliseconds @ ..])) => {
             session.print("Waiting for the device.\n");
             find(device).and_then(|device| wait(&device, milliseconds.first().copied().unwrap_or(FOREVER)))
@@ -75,6 +77,11 @@ fn words(error: Error) -> String {
 fn find(number: u64) -> Result<Device, String> {
     let devices = usb::list().map_err(words)?;
     devices.into_iter().find(|device| u64::from(device.device) == number).ok_or_else(|| "there is no such device".into())
+}
+
+fn find_interface(number: u64, interface: u64) -> Result<Device, String> {
+    let is_it = |device: &Device| (device.device.into(), device.interface.into()) == (number, interface);
+    usb::list().map_err(words)?.into_iter().find(is_it).ok_or_else(|| "there is no such interface".into())
 }
 
 fn list() -> Result<String, String> {
