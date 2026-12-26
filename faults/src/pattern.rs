@@ -10,12 +10,13 @@ use duffos_sdk::{fs, mem, println, test_line, thread};
 
 /// How much is asked for at a time.
 const BLOCK_BYTES: usize = 256 * 1024;
-const WORDS_OF_PAGE: usize = mem::PAGE_BYTES / 8;
 const BLOCKS_OF_MIB: usize = (1 << 20) / BLOCK_BYTES;
 /// Each of them looks after one part of the memory.
 const THREADS: usize = 2;
 /// A file whose text the kernel writes into some of the pages.
 const FILE: &str = "/samples/hello.txt";
+
+type Page = [u64; mem::PAGE_BYTES / 8];
 
 /// A block, of which only one thread knows at a time.
 struct Block(NonNull<u8>);
@@ -24,11 +25,10 @@ struct Block(NonNull<u8>);
 unsafe impl Send for Block {}
 
 impl Block {
-    fn pages(&mut self) -> impl Iterator<Item = &mut [u64]> {
+    fn pages(&mut self) -> &mut [Page] {
         // SAFETY: the block is this program's until the end and has so many bytes, beginning with a page;
         // it is borrowed for as long as the pages are in use, and any bits are a number.
-        let words = unsafe { slice::from_raw_parts_mut(self.0.as_ptr().cast::<u64>(), BLOCK_BYTES / 8) };
-        words.chunks_exact_mut(WORDS_OF_PAGE)
+        unsafe { slice::from_raw_parts_mut(self.0.as_ptr().cast::<Page>(), BLOCK_BYTES / mem::PAGE_BYTES) }
     }
 }
 
@@ -46,7 +46,7 @@ struct Part {
 }
 
 impl Part {
-    fn pages(&mut self) -> impl Iterator<Item = (u64, &mut [u64])> {
+    fn pages(&mut self) -> impl Iterator<Item = (u64, &mut Page)> {
         (self.first_page..).zip(self.blocks.iter_mut().flat_map(Block::pages))
     }
 
