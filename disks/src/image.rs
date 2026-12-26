@@ -48,10 +48,14 @@ pub struct NewImage {
 
 impl NewImage {
     pub fn at(path: &str) -> Self {
-        let unfinished = alloc::format!("{path}.part");
-        // One that an earlier attempt could not take away.
-        let _ = files::remove(&unfinished);
-        Self { path: path.into(), unfinished }
+        // Whatever has that name already is somebody else's: programs that fetch files call
+        // them so until they are whole.
+        let names = (1..).map(|number| match number {
+            1 => alloc::format!("{path}.part"),
+            number => alloc::format!("{path}.part{number}"),
+        });
+        let mut free = names.filter(|name| files::metadata(name).is_err());
+        Self { path: path.into(), unfinished: free.next().unwrap_or_default() }
     }
 }
 
