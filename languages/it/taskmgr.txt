@@ -15,6 +15,7 @@
 "Tasks" = "Attività"
 "{used} of {total} MiB" = "{used} di {total} MiB"
 "Swap {used} of {total} MiB" = "Swap {used} di {total} MiB"
+"Swap {used} of {total} GiB" = "Swap {used} di {total} GiB"
 "{count} of {most}" = "{count} di {most}"
 "off in safe mode" = "modalità provvisoria"
 

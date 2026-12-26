@@ -203,6 +203,19 @@ fn swap() -> Option<(u64, u64)> {
     (memory.swap > 0).then(|| (mib(memory.swap - memory.swap_free), mib(memory.swap)))
 }
 
+/// The same in words: `Swap 153 of 255 MiB`, and `Swap 1.2 of 8.0 GiB` if the numbers would be too long for the
+/// box.
+fn swap_text((used, total): (u64, u64)) -> String {
+    /// From so many MiB on there would be four digits.
+    const LARGE: u64 = 1000;
+    if total < LARGE {
+        return tf!("Swap {used} of {total} MiB", used = used, total = total);
+    }
+    // To the nearest tenth: the partition is a page smaller than what it was made for.
+    let gib = |mib: u64| locale().decimal((mib * 10 + 512) / 1024);
+    tf!("Swap {used} of {total} GiB", used = gib(used), total = gib(total))
+}
+
 /// A number of bytes in the unit that suits it: `464 KiB`, `1.3 MiB`.
 fn memory_text(bytes: u64) -> String {
     const MIB: u64 = 1024 * 1024;
@@ -627,7 +640,7 @@ impl TaskManager {
         let used = info.memory_bytes.saturating_sub(info.memory_free_bytes);
         let mib = |bytes: u64| bytes / (1024 * 1024);
         let memory = tf!("{used} of {total} MiB", used = mib(used), total = mib(info.memory_bytes));
-        let swap = self.swap.map(|(used, total)| tf!("Swap {used} of {total} MiB", used = used, total = total));
+        let swap = self.swap.map(swap_text);
         let values: Vec<&str> = [Some(memory.as_str()), swap.as_deref()].into_iter().flatten().collect();
         self.paint_tile(&mut painter, 1, tr("Memory"), &values, Some(used * 1000 / info.memory_bytes.max(1)));
         let count = self.rows.len() as u64;
