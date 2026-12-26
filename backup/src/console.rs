@@ -11,7 +11,7 @@ use duffos_fs::path;
 use duffos_sdk::lang::{shown, t, tf, tr};
 use duffos_sdk::{env, println};
 
-use crate::place::{Found, Here, State};
+use crate::place::{Found, Here, State, is_in};
 use crate::words::{self, Told};
 use crate::work::{self, Job, Outcome, Wish};
 use crate::{NOT_ALL, NOT_UNDERSTOOD};
@@ -88,7 +88,7 @@ fn named(backups: &[Name], name: &str) -> Option<Name> {
 /// Does what was asked for. Returns the code to end with.
 pub fn run(asked: &Asked<'_>) -> i32 {
     let mut here = Here::read(false);
-    let found = here.look();
+    let found = here.look(true);
     let trouble = trouble(&here, &found);
     // What is there can be read from a disk that nothing can be written to.
     let only_reads = !matches!(asked, Asked::Now) && matches!(found.state, State::Unusable(_));
@@ -125,8 +125,7 @@ pub fn run(asked: &Asked<'_>) -> i32 {
             let from = env::folder();
             let wanted = path::normalize(&from, wanted);
             // A folder can be missing in a list that is damaged, with its files still there.
-            let is_in = |path: &str| path.strip_prefix(wanted.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
-            if wanted != path::ROOT && !snapshot.things.iter().any(|thing| is_in(&thing.path)) {
+            if wanted != path::ROOT && !snapshot.things.iter().any(|thing| is_in(&thing.path, &wanted)) {
                 return complain(&tf!("{path} is not in this backup.", path = wanted));
             }
             work(Job::Restore {
@@ -137,8 +136,8 @@ pub fn run(asked: &Asked<'_>) -> i32 {
         }
     };
     let code = match outcome {
-        Outcome::NotBegun(why) => complain(&words::not_begun(&why)),
-        Outcome::BackedUp(Ok(done)) => tell(&words::backed_up(&done)),
+        Outcome::NotBegun => complain(words::not_begun()),
+        Outcome::BackedUp(Ok(backed_up)) => tell(&words::backed_up(&backed_up)),
         Outcome::Checked(Ok(checked)) => tell(&words::checked(&checked)),
         Outcome::Restored { restored, end, settings } => tell(&words::restored(&restored, &end, settings.as_ref())),
         Outcome::BackedUp(Err(error)) => complain(&words::not_backed_up(&error)),

@@ -235,9 +235,10 @@ impl App {
             Stop::Whose if is_everybodys => tr("The files of all users").into(),
             Stop::Whose => tr("My files").into(),
             Stop::Target => match (&self.found.volume, &self.here.choice.target) {
-                (Some(volume), _) => {
+                (Some(volume), _) if volume.path.is_some() => {
                     tf!("{disk}, {size} free", disk = volume.title(), size = sizes::size(volume.free_bytes))
                 }
+                (Some(volume), _) => volume.title().into(),
                 (None, None) => tr("Not chosen yet").into(),
                 (None, Some(_)) => self.here.disk(),
             },
@@ -292,6 +293,9 @@ impl App {
                 tr("Every other disk will do, also a stick. Whoever has it can read the backups: they are not encrypted.").into()
             }
             (_, State::Missing) => tf!("The disk {disk} is not here.", disk = disk),
+            (_, State::Unusable(_)) if self.found.volume.as_ref().is_some_and(|volume| volume.can_be_opened() && !volume.needs_password()) => {
+                tf!("The disk {disk} is closed. F5 opens it, and so does choosing it anew.", disk = disk)
+            }
             (_, State::Unusable(why)) => tf!("Nothing can be written to {disk}: {why}.", disk = disk, why = shown(why)),
             (_, State::Failed(error)) => widgets::explain(*error).into(),
             (_, State::Empty) if self.here.choice.last.is_some() => {
@@ -400,9 +404,9 @@ impl App {
                 Page::Browse => tr("This folder is empty."),
                 Page::Folders => tr("Without any folder it is all of the home folder."),
                 _ if !self.has_looked => tr("Looking at the disks..."),
-                _ if self.found.state == State::Missing && self.here.choice.last.is_some() => {
-                    tr("The backups are on the disk that is not here.")
-                }
+                _ if self.here.choice.last.is_none() => tr("There is no backup yet."),
+                _ if self.found.state == State::Missing => tr("The backups are on the disk that is not here."),
+                _ if matches!(self.found.state, State::Unusable(_) | State::Failed(_)) => tr("The backups cannot be read at the moment."),
                 _ => tr("There is no backup yet."),
             };
             painter.text_fitted(area.x + NEAR, area.y + NEAR, words, area.w - 2 * NEAR, theme::TEXT_MUTED, Weight::Regular);

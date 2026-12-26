@@ -120,12 +120,18 @@ struct App {
     here: Here,
     found: Found,
     volumes: Vec<Volume>,
+    /// The ones that the menu for the disk was opened with: there can be others by the time
+    /// one of them is chosen.
+    offered: Vec<Volume>,
     /// Another Backup works, the one that the desktop has started.
     is_busy: bool,
     looking: Option<Asked<Look>>,
     has_looked: bool,
-    /// It has to be looked at once more.
+    /// Something else was chosen since the look began, and it has to be looked at once more.
     again: bool,
+    /// The next look opens the disk with the backups, if it is only closed: somebody has just
+    /// asked for it. Otherwise it was closed by somebody, and that is how it stays.
+    opens: bool,
     /// How many changes there had been to any volume by then.
     generation: u64,
     /// The folders as they are on their page.
@@ -159,10 +165,11 @@ impl App {
         }
         self.generation = files::generation();
         let is_everybodys = self.here.scope == Scope::Everybody;
+        let opens = core::mem::take(&mut self.opens);
         let poster = self.window.poster();
         let look = move || {
             let here = Here::read(is_everybodys);
-            let found = here.look();
+            let found = here.look(opens);
             let volumes = duffos_sdk::volumes::for_people(duffos_sdk::volumes::list().unwrap_or_default());
             Look { here, found, volumes, is_busy: lock::is_taken() }
         };
@@ -178,11 +185,13 @@ impl App {
             return false;
         };
         self.looking = None;
-        let is_new = self.show(look);
+        // It is of the time before: whose files it is about, or where they go, may be something
+        // else by now, and would be again what it was.
         if core::mem::take(&mut self.again) {
             self.look();
+            return false;
         }
-        is_new
+        self.show(look)
     }
 
     /// The backups, the last one first, as the list has them.
@@ -279,7 +288,10 @@ impl App {
                 self.focus = stops[at.map_or(0, |at| (at + step) % stops.len())].0;
             }
             (Key::Escape, _) => self.escape(),
-            (Key::Function(5), _) if self.page == Page::Main => self.look(),
+            (Key::Function(5), _) if self.page == Page::Main => {
+                self.opens = true;
+                self.look();
+            }
             (Key::Backspace, _) if self.page == Page::Browse => self.go_up(),
             (Key::Up, _) if key.modifiers.alt && self.page == Page::Browse => self.go_up(),
             (Key::Enter, Stop::List) => self.open_line(),
@@ -467,6 +479,7 @@ fn main() -> i32 {
             }
         };
     };
+    lock::let_go_of_old();
     let here = Here::read(false);
     let mut app = App {
         window,
@@ -474,10 +487,12 @@ fn main() -> i32 {
         here,
         found: Found::default(),
         volumes: Vec::new(),
+        offered: Vec::new(),
         is_busy: false,
         looking: None,
         has_looked: false,
         again: false,
+        opens: true,
         generation: 0,
         folders: Vec::new(),
         browse: None,

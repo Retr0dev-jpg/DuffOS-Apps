@@ -20,10 +20,10 @@ use duffos_sdk::registry::{self, key};
 use duffos_sdk::sync::{Condvar, Mutex};
 use duffos_sdk::system::{self, LogLevel};
 use duffos_sdk::thread::{self, JoinHandle};
-use duffos_sdk::{Error, packages, time, users};
+use duffos_sdk::{Error, packages, time, users, volumes};
 
-use crate::lock::{self, NotNow};
-use crate::place::{Here, values};
+use crate::lock;
+use crate::place::{Here, is_in, open_volumes_of, values};
 use crate::tree::Tree;
 
 /// The window hears of it no more often than this. With many small files each step has something
@@ -64,9 +64,9 @@ pub enum Wish {
 
 /// What came of it.
 pub enum Outcome {
-    /// Nothing was begun, because another Backup is at work or nobody can tell.
-    NotBegun(NotNow),
-    BackedUp(Result<Done, BackupError>),
+    /// Nothing was begun, because another Backup is at work or has just done it.
+    NotBegun,
+    BackedUp(Result<BackedUp, BackupError>),
     Checked(Result<Checked, BackupError>),
     Deleted(Result<Removed, BackupError>),
     Read(Result<Snapshot, BackupError>),
@@ -76,6 +76,14 @@ pub enum Outcome {
         end: Result<(), BackupError>,
         settings: Option<Result<Settings, Trouble>>,
     },
+}
+
+/// A backup that was made.
+pub struct BackedUp {
+    pub done: Done,
+    /// The volumes with the files that are damaged. A folder there names what can still be found
+    /// of it, and nobody can say what is missing.
+    pub damaged: Vec<String>,
 }
 
 /// How many settings were put back, and how many the system did not take.
@@ -103,11 +111,25 @@ fn beside(here: &Here) -> [(&'static str, String); 2] {
     [(extras::SETTINGS, settings), (extras::PROGRAMS, extras::programs_text(&programs))]
 }
 
-fn back_up(here: &mut Here, store: &str, say: Say<'_>) -> Result<Done, BackupError> {
+/// The volumes with any of `paths` that are known to be damaged.
+fn damaged_among(paths: &[String]) -> Vec<String> {
+    let mut names = Vec::new();
+    for volume in paths.iter().filter_map(|path| volumes::of(path).ok()).filter(|volume| volume.is_damaged) {
+        let name = String::from(volume.title());
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
+}
+
+fn back_up(here: &mut Here, store: &str, say: Say<'_>) -> Result<BackedUp, BackupError> {
     let begun = time::uptime_ms();
-    let mut source = Tree::at(ANYWHERE);
     let mut target = Tree::at(store);
-    let (paths, without) = (here.scope.paths(&here.choice.folders), here.scope.without(target.top()));
+    let paths = here.scope.paths(&here.choice.folders);
+    let without = here.scope.without(target.top(), &paths);
+    open_volumes_of(paths.iter().map(String::as_str));
+    let mut source = Tree::at(ANYWHERE);
     let plan = plan(&mut source, &What { paths: &paths, without: &without })?;
     log(LogLevel::Info, &format!("Backing up {} files, {} KB", plan.files, plan.bytes.div_ceil(1024)));
     let beside = beside(here);
@@ -115,28 +137,32 @@ fn back_up(here: &mut Here, store: &str, say: Say<'_>) -> Result<Done, BackupErr
     let now = files::clock();
     let mut store = Store::open(&mut target, store);
     let done = store.back_up(&mut source, &plan, &extras, now, say)?;
-    // What cannot be tidied up this time is tidied up the next time.
-    let removed = store.thin(now).unwrap_or_default();
+    // That a disk is damaged is often found when it is read.
+    let damaged = damaged_among(&paths);
+    // What cannot be tidied up this time is tidied up the next time. Nor is it when files are
+    // missing from the new backup: the old ones may be all there is of them.
+    let removed = if damaged.is_empty() { store.thin(now).unwrap_or_default() } else { Removed::default() };
     let Done { files, unchanged, written, torn, unread, untidy, .. } = &done;
     log(
-        LogLevel::Ok,
+        if damaged.is_empty() { LogLevel::Ok } else { LogLevel::Warn },
         &format!(
             "Backed up {files} files in {} ms: {unchanged} were known, {} KB are new; {} were being changed, {} could not be read; \
-             {} old backups removed{}",
+             {} old backups removed{}{}",
             time::uptime_ms() - begun,
             written.div_ceil(1024),
             torn.len(),
             unread.len(),
             removed.names.len(),
-            if untidy.is_some() { "; what is not needed any more is still there" } else { "" }
+            if untidy.is_some() { "; what is not needed any more is still there" } else { "" },
+            if damaged.is_empty() { "" } else { "; the disk with the files is damaged, and more of them can be missing" }
         ),
     );
     let mut choice = here.choice.clone();
-    (choice.last, choice.is_told) = (Some(now), false);
+    (choice.last, choice.told) = (Some(now), None);
     if let Err(error) = here.save(choice) {
         log(LogLevel::Warn, &format!("When the last backup was made could not be noted — {error}"));
     }
-    Ok(done)
+    Ok(BackedUp { done, damaged })
 }
 
 fn check(store: &str, say: Say<'_>) -> Result<Checked, BackupError> {
@@ -195,6 +221,10 @@ fn restore(
     say: Say<'_>,
 ) -> Result<(), BackupError> {
     let place = folder.map_or(Place::Back, Place::Folder);
+    if folder.is_none() {
+        let is_wanted = |path: &str| paths.is_empty() || paths.iter().any(|wanted| is_in(path, wanted));
+        open_volumes_of(snapshot.things.iter().map(|thing| thing.path.as_str()).filter(|path| is_wanted(path)));
+    }
     let mut target = Tree::at(folder.unwrap_or(ANYWHERE)).asking(said!("Restore files from a backup"));
     let end = Store::open(&mut Tree::at(store), store).restore(snapshot, &Wanted { paths, place }, &mut target, ask, say, restored);
     let Restored { files, folders, same, skipped, damaged, failed, .. } = &*restored;
@@ -213,23 +243,15 @@ fn restore(
 
 /// Does it, and comes back when it is done. `store` is the folder with the backups.
 pub fn run(job: &Job, here: &mut Here, store: &str, ask: Ask<'_>, say: Say<'_>) -> Outcome {
-    let _at_work = if matches!(job, Job::Read(_) | Job::Programs(_)) {
-        None
-    } else {
-        match lock::take() {
-            Ok(at_work) => Some(at_work),
-            Err(why) => {
-                let reason = match &why {
-                    NotNow::Busy => "another program is at work with them".into(),
-                    NotNow::Failed(error) => format!("whether another program is at work with them cannot be told — {error}"),
-                };
-                log(LogLevel::Warn, &format!("Nothing was done with the backups: {reason}"));
-                return Outcome::NotBegun(why);
-            }
-        }
-    };
+    // Whoever only looks into a backup is in nobody's way.
+    let only_reads = matches!(job, Job::Read(_) | Job::Programs(_));
+    let at_work = if only_reads { None } else { lock::take() };
+    if at_work.is_none() && !only_reads {
+        log(LogLevel::Warn, "Nothing was done with the backups: another program is at work with them");
+        return Outcome::NotBegun;
+    }
     let result = match job {
-        Job::BackUpIfDue if !Here::read(false).choice.is_due(files::clock()) => return Outcome::NotBegun(NotNow::Busy),
+        Job::BackUpIfDue if !Here::read(false).choice.is_due(files::clock()) => return Outcome::NotBegun,
         Job::BackUp | Job::BackUpIfDue => Outcome::BackedUp(back_up(here, store, say)),
         Job::MendAndBackUp(checked) => {
             let mended = Store::open(&mut Tree::at(store), store).set_aside(checked);
@@ -344,6 +366,8 @@ impl Shared {
 /// Work that is under way.
 pub struct Running {
     shared: Arc<Shared>,
+    /// The folder with the backups that it is about.
+    store: String,
     thread: JoinHandle<(Outcome, Here)>,
 }
 
@@ -358,13 +382,14 @@ impl Running {
             poster,
         });
         let theirs = shared.clone();
+        let folder = store.clone();
         let thread = thread::spawn("working on the backups", move || {
             let mut told = 0;
             let mut for_all = None;
             let outcome = run(
                 &job,
                 &mut here,
-                &store,
+                &folder,
                 &mut |taken| {
                     let (answer, is_for_all) = for_all.unwrap_or_else(|| {
                         theirs.ask(Question {
@@ -390,7 +415,11 @@ impl Running {
             theirs.tell();
             (outcome, here)
         })?;
-        Ok(Self { shared, thread })
+        Ok(Self { shared, store, thread })
+    }
+
+    pub fn store(&self) -> &str {
+        &self.store
     }
 
     pub fn at(&self) -> At {

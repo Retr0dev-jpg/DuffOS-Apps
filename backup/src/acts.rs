@@ -4,7 +4,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use duffos_backup::{Answer, Every, Name, Scope, extras, may_be_chosen};
+use duffos_backup::{Answer, Every, Name, Scope, extras};
 use duffos_explorer::words as sizes;
 use duffos_fs::path;
 use duffos_sdk::files::Timestamp;
@@ -18,7 +18,7 @@ use duffos_sdk::volumes::{self, Asked, Volume};
 use duffos_sdk::{packages, rights, test_line, users};
 
 use crate::browse::Browse;
-use crate::place::{Here, NotReady, State, prepare};
+use crate::place::{Here, NotReady, Prepared, State, is_in, prepare};
 use crate::words::{self, Told};
 use crate::work::{Job, Outcome, Running, Wish};
 use crate::{App, Page, SOON_MS, Stop};
@@ -69,7 +69,7 @@ pub enum Doing {
 
 /// A disk is made ready for the backups.
 pub struct Preparing {
-    asked: Asked<Result<Here, NotReady>>,
+    asked: Asked<Result<Prepared, NotReady>>,
     top: String,
     /// What the computer is to be called there.
     name: String,
@@ -99,7 +99,7 @@ impl App {
                 Vec::from([
                     (Act::Back, tr("Back"), true),
                     (Act::RestoreAll, tr("Restore everything..."), has_files),
-                    (Act::RestoreThis, tr("Restore..."), has_marked),
+                    (Act::RestoreThis, tr("Restore..."), self.line().is_some_and(|line| !line.is_empty)),
                 ])
             }
             Page::Working => {
@@ -215,7 +215,9 @@ impl App {
         };
         let items = self.volumes.iter().enumerate();
         let items = items.map(|(place, volume)| Self::choice(place + 1, &label(volume), Some(volume.id) == chosen).enabled(can(volume)));
-        self.pop_up(Menu::Targets, Stop::Target, None, items.collect());
+        let items = items.collect();
+        self.offered = self.volumes.clone();
+        self.pop_up(Menu::Targets, Stop::Target, None, items);
     }
 
     pub fn open_every(&mut self) {
@@ -237,9 +239,9 @@ impl App {
             ]),
             Page::Folders => Vec::from([MenuItem::new(DELETE, tr("Remove")).shortcut("Del")]),
             Page::Browse => {
-                let is_folder = self.line().is_some_and(|line| line.is_folder);
+                let (is_folder, is_empty) = self.line().map_or((false, true), |line| (line.is_folder, line.is_empty));
                 let open = is_folder.then(|| MenuItem::new(FOLDER, tr("Open")));
-                open.into_iter().chain([MenuItem::new(OPEN, tr("Restore..."))]).collect()
+                open.into_iter().chain([MenuItem::new(OPEN, tr("Restore...")).enabled(!is_empty)]).collect()
             }
             Page::Working => return,
         };
@@ -252,7 +254,7 @@ impl App {
         match self.menu {
             Menu::Whose => self.choose_whose(id == 2),
             Menu::Targets => {
-                if let Some(volume) = self.volumes.get(place).cloned() {
+                if let Some(volume) = self.offered.get(place).cloned() {
                     self.choose_target(&volume);
                 }
             }
@@ -272,9 +274,13 @@ impl App {
         }
     }
 
+    fn say_unsaved(&mut self, error: &duffos_sdk::Error) {
+        self.say(tf!("That holds until the computer is started again. It could not be written down: {why}.", why = shown(error)));
+    }
+
     fn save(&mut self, choice: duffos_backup::Choice) {
         if let Err(error) = self.here.save(choice) {
-            self.say(tf!("That could not be written down: {why}.", why = shown(&error)));
+            self.say_unsaved(&error);
         }
         self.look();
         self.tell();
@@ -292,6 +298,7 @@ impl App {
         self.here = Here::read(is_everybodys);
         self.found = Default::default();
         self.has_looked = false;
+        self.opens = true;
         self.said.clear();
         (self.mark, self.above) = (0, 0);
         self.look();
@@ -341,19 +348,22 @@ impl App {
             return false;
         };
         match result {
-            Ok(here) => {
+            Ok(Prepared { here, unsaved }) => {
                 test_line!("backup", "ready: {top}, called {name}");
                 self.here = here;
-                self.found = self.here.look();
+                self.found = self.here.look(false);
                 self.look();
                 self.tell();
+                if let Some(error) = unsaved {
+                    self.say_unsaved(&error);
+                }
                 if then_back_up {
                     self.back_up();
                 }
             }
             Err(NotReady::Strange) => self.ask_whose_they_are(top, name, then_back_up),
             Err(NotReady::Failed(error)) => self.say(tf!("The disk cannot be used: {why}", why = explain(error))),
-            Err(NotReady::NotSaved(error)) => self.say(tf!("That could not be written down: {why}.", why = shown(&error))),
+            Err(NotReady::NoNumber(error)) => self.say(tf!("The disk cannot be used: {why}", why = shown(&error))),
         }
         true
     }
@@ -389,14 +399,11 @@ impl App {
         let Some(folder) = pick_folder(&window, &mut |canvas: &mut Canvas<'_>| self.paint(canvas), "/Home") else {
             return;
         };
-        if !may_be_chosen(&folder) {
-            self.say(tr("The folder of the system is not backed up: its files come back when DuffOS is installed.").into());
+        if !self.here.scope.may_choose(&folder) {
+            let words = tr("That folder is not backed up: it belongs to the system or to the backups, or what is in it is only there for a while.");
+            self.say(words.into());
             return;
         }
-        let is_in = |inner: &str, outer: &str| {
-            let rest = inner.strip_prefix(outer.trim_end_matches(path::SEPARATOR));
-            rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(path::SEPARATOR))
-        };
         if let Some(outer) = self.folders.iter().find(|outer| is_in(&folder, outer)) {
             let words = tf!("{folder} is in {outer} already. To back up this one alone, remove the other.", folder = folder, outer = outer);
             self.say(words);
@@ -529,7 +536,7 @@ impl App {
     }
 
     fn restore_marked(&mut self) {
-        let Some(line) = self.line().cloned() else {
+        let Some(line) = self.line().filter(|line| !line.is_empty).cloned() else {
             return;
         };
         if line.path == extras::PROGRAMS && line.is_extra {
@@ -586,7 +593,12 @@ impl App {
 
     pub fn start(&mut self, job: Job, doing: Doing) {
         self.said.clear();
-        match Running::start(job, self.here.clone(), self.found.store.clone(), self.window.poster()) {
+        // What is on show was read there, wherever the disk is now.
+        let store = match (&job, &self.browse) {
+            (Job::Restore { .. } | Job::Programs(_), Some(browse)) => browse.store.clone(),
+            _ => self.found.store.clone(),
+        };
+        match Running::start(job, self.here.clone(), store, self.window.poster()) {
             Ok(running) => {
                 self.running = Some((running, doing));
                 self.kept = (self.mark, self.above);
@@ -636,16 +648,18 @@ impl App {
             }
         }
         if let Some((running, doing)) = self.running.take_if(|(running, _)| running.is_over()) {
+            let store = String::from(running.store());
             let (outcome, here) = running.end();
             self.here = here;
-            self.is_over(outcome, doing);
+            self.is_over(outcome, doing, store);
         }
     }
 
-    fn is_over(&mut self, outcome: Outcome, doing: Doing) {
+    /// Something is done, with the backups in the folder `store`.
+    fn is_over(&mut self, outcome: Outcome, doing: Doing, store: String) {
         // The list is right at once, and not only when the disk was looked at.
         match &outcome {
-            Outcome::BackedUp(Ok(done)) => self.found.backups.push(done.name),
+            Outcome::BackedUp(Ok(backed_up)) => self.found.backups.push(backed_up.done.name),
             Outcome::Deleted(Ok(removed)) => self.found.backups.retain(|name| !removed.names.contains(name)),
             _ => {}
         }
@@ -662,22 +676,29 @@ impl App {
         self.take_look(SOON_MS);
         self.take_look(SOON_MS);
         let told = match outcome {
-            Outcome::NotBegun(why) => return self.say(words::not_begun(&why)),
+            Outcome::NotBegun => return self.say(words::not_begun().into()),
             Outcome::Read(Ok(snapshot)) => {
                 if !snapshot.whole {
                     let text = tr("Its list is damaged. What can still be read of it is shown, and can be restored.");
                     self.ask(Dialog::message(tr("This backup is damaged"), text).warning());
                 }
-                self.browse = Some(Browse::new(snapshot));
+                self.browse = Some(Browse::new(snapshot, store));
                 self.go_to(Page::Browse);
                 return;
             }
             Outcome::Programs(Ok(programs)) => return self.show_programs(&programs),
             Outcome::Programs(Err(why)) => Told::failed(tr("The list cannot be read"), format!("{}.", shown(&why))),
             Outcome::Read(Err(error)) => Told::failed(tr("The backup cannot be read"), words::error(&error)),
-            Outcome::BackedUp(Ok(done)) => words::backed_up(&done),
+            Outcome::BackedUp(Ok(backed_up)) => words::backed_up(&backed_up),
             Outcome::BackedUp(Err(error)) => Told::failed(tr("The backup was not finished"), words::not_backed_up(&error)),
             Outcome::Deleted(Ok(removed)) => {
+                if let Some(other) = removed.held_back_by.first() {
+                    let time = words::backup(other);
+                    return self.say(tf!(
+                        "The backup was deleted. It gives no room as long as the one of {time} is there: its list is damaged, and does not say what it needs.",
+                        time = time
+                    ));
+                }
                 let size = sizes::size(removed.bytes);
                 return self.say(tf!("The backup was deleted. That gives {size} of room.", size = size));
             }
@@ -687,7 +708,9 @@ impl App {
             Outcome::Checked(Ok(checked)) => {
                 let told = words::checked(&checked);
                 self.tell_elsewhere(&told);
-                if checked.bad_pieces() == 0 || self.found.state != State::Ready {
+                // Whatever a file still has the next backup copies anew: what is damaged, and what is missing.
+                let has_damage = checked.snapshots.iter().any(|snapshot| !snapshot.damaged.is_empty());
+                if !has_damage || self.found.state != State::Ready {
                     self.tell_all(&told);
                 } else {
                     let dialog = Dialog::confirm(&told.title, &told.text(), &[tr("Back up now"), tr("Close")]).warning();

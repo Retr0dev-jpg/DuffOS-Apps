@@ -10,7 +10,8 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use duffos_backup::{Choice, Identity, Name, Scope, Store, is_of_a_store};
+use duffos_backup::{BackupError, Choice, Identity, Name, Scope, Store, is_of_a_store};
+use duffos_fs::name::names_equal;
 use duffos_fs::path;
 use duffos_sdk::files::{self, FsError, WriteMode};
 use duffos_sdk::lang::Said;
@@ -30,6 +31,12 @@ pub struct Here {
     /// What the computer is called.
     pub computer: String,
     pub choice: Choice,
+}
+
+/// Whether something is a folder, or lies in it.
+pub fn is_in(path: &str, folder: &str) -> bool {
+    let rest = path.strip_prefix(folder.trim_end_matches(path::SEPARATOR));
+    rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(path::SEPARATOR))
 }
 
 /// Everything that stands below these keys of the registry.
@@ -61,16 +68,19 @@ impl Here {
         path::file_name(target).map_or_else(volumes::title_of_root, String::from)
     }
 
-    /// Writes down what is chosen now.
+    /// Writes down what is chosen now. If that cannot be done it holds all the same, for as long
+    /// as the computer runs: the registry has it, and only its file does not. So somebody
+    /// whose system disk is damaged can still choose another one, and save his files.
     pub fn save(&mut self, choice: Choice) -> Result<(), Error> {
-        for (key, value) in choice.changes(&self.choice, &self.scope) {
-            match value {
-                Some(value) => registry::write(&key, &value).map(|_| ())?,
-                None => registry::remove(&key).map(|_| ())?,
-            }
-        }
+        let write = |(key, value): (String, Option<Value>)| match value {
+            Some(value) => registry::write(&key, &value),
+            None => registry::remove(&key),
+        };
+        let changes = choice.changes(&self.choice, &self.scope);
         self.choice = choice;
-        Ok(())
+        // All of them, whatever becomes of the first.
+        let written: Vec<_> = changes.into_iter().map(write).collect();
+        written.into_iter().try_for_each(|written| written.map(|_| ()))
     }
 }
 
@@ -112,19 +122,30 @@ fn open_at(top: &str) -> Option<Volume> {
     volume.path.as_deref().is_some_and(|path| path::components(path).eq(path::components(top))).then_some(volume)
 }
 
-/// The same, and opens it if it is only closed, as the volumes of the disks that stay in the
-/// computer are when it starts.
-fn at(top: &str) -> Option<Volume> {
+/// The same, or the one that will have its files there once it is open. `opens` says whether it is
+/// opened here, if nobody has to say a password for that.
+fn at(top: &str, opens: bool) -> Option<Volume> {
     if let Some(volume) = open_at(top) {
         return Some(volume);
     }
     let name = path::volume_of(top)?;
-    let closed = volumes::list().ok()?.into_iter().find(|volume| volume.name == name && volume.can_be_opened())?;
-    if closed.needs_password() {
-        return None;
+    let is_it = |volume: &Volume| names_equal(&volume.name, name) && (volume.can_be_opened() || volume.needs_password());
+    let closed = volumes::list().ok()?.into_iter().find(is_it)?;
+    if opens && !closed.needs_password() && volumes::open(closed.id).is_ok() {
+        return open_at(top).or(Some(closed));
     }
-    volumes::open(closed.id).ok()?;
-    open_at(top)
+    Some(closed)
+}
+
+/// Opens the volumes that files are on, as far as they are only closed: those of the disks that
+/// stay in the computer are when it starts. Whoever goes on finds out about the others.
+pub fn open_volumes_of<'p>(files: impl Iterator<Item = &'p str>) {
+    let mut names: Vec<&str> = files.filter_map(path::volume_of).collect();
+    names.sort_unstable();
+    names.dedup();
+    for name in names {
+        let _ = at(&path::join(&path::join(path::ROOT, path::VOLUMES), name), true);
+    }
 }
 
 /// Whose backups are in a folder.
@@ -158,13 +179,18 @@ impl Here {
         })
     }
 
-    /// Looks at the disk that was chosen. It can take as long as a disk takes to answer.
-    pub fn look(&self) -> Found {
+    /// Looks at the disk that was chosen. It can take as long as a disk takes to answer. `opens`
+    /// says whether a volume that is closed is opened for it: if somebody has asked for something
+    /// that needs it. Whoever has closed it wants it to stay so.
+    pub fn look(&self, opens: bool) -> Found {
         let Some(target) = self.choice.target.as_deref() else {
             return Found::default();
         };
-        let chosen = at(target).map(|volume| {
-            let state = self.is_ours(target).unwrap_or_else(State::Failed);
+        let chosen = at(target, opens).map(|volume| {
+            let state = match volume.path {
+                Some(_) => self.is_ours(target).unwrap_or_else(State::Failed),
+                None => State::Missing,
+            };
             (volume, state)
         });
         let (volume, state) = match chosen {
@@ -184,14 +210,13 @@ impl Here {
         if found.state == State::Ready {
             match Store::open(&mut Tree::at(&top), &found.store).snapshots() {
                 Ok(backups) => found.backups = backups,
+                Err(BackupError::Store(_, error)) => found.state = State::Failed(error),
+                Err(BackupError::NoMemory) => found.state = State::Failed(FsError::NoMemory),
                 Err(_) => found.state = State::Failed(FsError::NotMounted),
             }
         }
-        // They can be read all the same, and put back.
-        if let Some(volume) = &found.volume
-            && (volume.is_read_only || volume.is_damaged || volume.progress.is_some())
-            && let Some(why) = volume.remark()
-        {
+        // They can be read all the same, and put back, unless it is closed.
+        if let Some(why) = found.volume.as_ref().and_then(Volume::remark) {
             found.state = State::Unusable(why);
         }
         found
@@ -213,14 +238,21 @@ pub enum NotReady {
     /// installed anew: somebody has to say which.
     Strange,
     Failed(FsError),
-    /// What was chosen could not be written down.
-    NotSaved(Error),
+    /// There was no number to be had for them.
+    NoNumber(Error),
+}
+
+/// A disk is ready for the backups.
+pub struct Prepared {
+    pub here: Here,
+    /// What was chosen could not be written down, and is forgotten at the next start.
+    pub unsaved: Option<Error>,
 }
 
 /// Makes the folder for the backups on a volume whose top is `top`, where the computer is called
 /// `name`, and writes down that this is where they go. `is_this_computer` says that those that
 /// are there are of this one.
-pub fn prepare(mut here: Here, top: &str, name: &str, is_this_computer: bool) -> Result<Here, NotReady> {
+pub fn prepare(mut here: Here, top: &str, name: &str, is_this_computer: bool) -> Result<Prepared, NotReady> {
     let before = here.choice.clone();
     let mut choice = before.clone();
     choice.target = Some(top.into());
@@ -237,7 +269,7 @@ pub fn prepare(mut here: Here, top: &str, name: &str, is_this_computer: bool) ->
             Some(id) => id.clone(),
             None => {
                 let mut bytes = [0; 8];
-                random::fill(&mut bytes).map_err(NotReady::NotSaved)?;
+                random::fill(&mut bytes).map_err(NotReady::NoNumber)?;
                 Identity::from_random(bytes)
             }
         };
@@ -252,8 +284,8 @@ pub fn prepare(mut here: Here, top: &str, name: &str, is_this_computer: bool) ->
         choice.id = Some(id);
     }
     // It was said of another disk that it is not there.
-    choice.is_told = false;
+    choice.told = None;
     here.choice = before;
-    here.save(choice).map_err(NotReady::NotSaved)?;
-    Ok(here)
+    let unsaved = here.save(choice).err();
+    Ok(Prepared { here, unsaved })
 }

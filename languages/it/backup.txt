@@ -32,6 +32,7 @@
 "All of my home folder" = "Tutta la mia cartella Home"
 "All home folders and the common settings" = "Tutte le cartelle Home e le impostazioni comuni"
 "The backups are on the disk that is not here." = "I backup sono sul disco che non c'è."
+"The backups cannot be read at the moment." = "In questo momento i backup non si possono leggere."
 "There is no backup any more" = "Non c'è più nessun backup"
 "There is no backup yet." = "Non c'è ancora nessun backup."
 
@@ -43,6 +44,7 @@
 # What stands above the buttons.
 "Every other disk will do, also a stick. Whoever has it can read the backups: they are not encrypted." = "Va bene qualsiasi altro disco, anche una chiavetta. Chi ce l'ha in mano può leggere i backup: non sono cifrati."
 "The disk {disk} is not here." = "Il disco {disk} non è collegato."
+"The disk {disk} is closed. F5 opens it, and so does choosing it anew." = "Il disco {disk} è chiuso. Si apre con F5 o scegliendolo di nuovo."
 "Nothing can be written to {disk}: {why}." = "Su {disk} non si può scrivere: {why}."
 "The disk is being made ready..." = "Preparazione del disco..."
 "There are no backups of this computer on {disk} any more. The next one begins anew." = "Su {disk} non ci sono più backup di questo computer. Il prossimo ricomincia da capo."
@@ -62,14 +64,14 @@
 "Another one" = "Era un altro"
 "A name for this computer" = "Un nome per questo computer"
 "The backups of this computer get a folder of their own. What is it to be called?" = "I backup di questo computer vanno in una cartella a parte. Come si deve chiamare?"
-"That could not be written down: {why}." = "Non è stato possibile registrarlo: {why}."
+"That holds until the computer is started again. It could not be written down: {why}." = "Vale fino al prossimo avvio del computer. Non è stato possibile registrarlo: {why}."
 
 # --- The folders --------------------------------------------------------------------------
 
 "What is backed up" = "Che cosa si salva"
 "These folders, with everything in them" = "Queste cartelle, con tutto il loro contenuto"
 "The bin, the caches of programs and the system itself are never backed up. Settings and the list of the installed programs always are." = "Il cestino, le cache dei programmi e il sistema stesso non si salvano mai. Le impostazioni e l'elenco dei programmi installati sempre."
-"The folder of the system is not backed up: its files come back when DuffOS is installed." = "La cartella del sistema non si salva: i suoi file tornano quando si installa DuffOS."
+"That folder is not backed up: it belongs to the system or to the backups, or what is in it is only there for a while." = "Quella cartella non si salva: è del sistema o dei backup, oppure contiene solo cose di passaggio."
 "{folder} is in {outer} already. To back up this one alone, remove the other." = "{folder} è già dentro {outer}. Per salvare solo questa, togli l'altra."
 "Without any folder it is all of the home folder." = "Senza nessuna cartella si salva tutta la cartella Home."
 
@@ -136,6 +138,7 @@
 "Delete this backup?" = "Eliminare questo backup?"
 "Of the backup of {time} nothing is left then. All others stay complete, and the files on the computer are not touched." = "Del backup del {time} non resterà nulla. Tutti gli altri restano completi, e i file sul computer non vengono toccati."
 "The backup was deleted. That gives {size} of room." = "Il backup è stato eliminato. Si sono liberati {size}."
+"The backup was deleted. It gives no room as long as the one of {time} is there: its list is damaged, and does not say what it needs." = "Il backup è stato eliminato. Non si libera spazio finché c'è quello del {time}: il suo elenco è danneggiato e non dice che cosa gli serve."
 "The backup could not be deleted" = "Il backup non si è potuto eliminare"
 
 # --- Looking into a backup, and restoring ----------------------------------------------------
@@ -171,6 +174,9 @@
 "Restored" = "Ripristino completato"
 "Restored, but not everything" = "Ripristinato, ma non tutto"
 "Restored: {files}." = "Ripristinati: {files}."
+"Backed up, but files can be missing" = "Backup fatto, ma possono mancare dei file"
+"The disk {disk} is damaged. What can no longer be found there is not in this backup either, but older ones may have it: none of them was deleted." = "Il disco {disk} è danneggiato. Quello che non vi si trova più non è nemmeno in questo backup, ma può essere in quelli più vecchi: non ne è stato eliminato nessuno."
+"What was put back counts as changed just now, not when the backup says." = "Ciò che è stato ripristinato risulta modificato adesso, non alla data del backup."
 "As they were in the backup already: {files}." = "Erano già come nel backup: {files}."
 "Left as they are: {files}." = "Lasciati come sono: {files}."
 "Settings put back: {count}." = "Impostazioni rimesse: {count}."

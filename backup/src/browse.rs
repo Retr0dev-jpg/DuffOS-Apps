@@ -25,11 +25,15 @@ pub struct Line {
     pub modified: Option<Timestamp>,
     /// What there is to say against it.
     pub remark: Option<&'static str>,
+    /// The backup has no more of it than its name.
+    pub is_empty: bool,
 }
 
 /// A backup that is looked at.
 pub struct Browse {
     pub snapshot: Arc<Snapshot>,
+    /// The folder it was read from. Its disk may be gone by the time something is restored.
+    pub store: String,
     pub folder: String,
     pub lines: Vec<Line>,
 }
@@ -48,12 +52,13 @@ fn line(thing: &Thing, title: &str) -> Line {
         bytes: thing.bytes,
         modified: thing.modified,
         remark,
+        is_empty: thing.kind == Kind::Unread,
     }
 }
 
 impl Browse {
-    pub fn new(snapshot: Snapshot) -> Self {
-        let mut browse = Self { snapshot: Arc::new(snapshot), folder: String::new(), lines: Vec::new() };
+    pub fn new(snapshot: Snapshot, store: String) -> Self {
+        let mut browse = Self { snapshot: Arc::new(snapshot), store, folder: String::new(), lines: Vec::new() };
         browse.enter(path::ROOT);
         browse
     }
@@ -77,6 +82,7 @@ impl Browse {
                     bytes: 0,
                     modified: None,
                     remark: None,
+                    is_empty: false,
                 });
             } else {
                 let line = line(thing, name);

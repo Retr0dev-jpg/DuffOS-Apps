@@ -47,11 +47,13 @@ impl Tree {
         self
     }
 
-    /// Something is not there. If that is because its disk was taken out, that is another
-    /// matter: a backup without the files of a whole disk would look like a good one.
+    /// Something is not there. If that is because its disk was taken out, or its volume closed,
+    /// that is another matter: a backup without the files of a whole disk would look like a
+    /// good one.
     fn why<T>(&self, path: &str, done: Result<T, FsError>) -> Result<T, FsError> {
         let is_gone = |path: &str| match volumes::of(path) {
-            Ok(volume) => self.is_on_it(path) && Some(volume.id) != self.id,
+            // With no other volume open, the system takes the path for one on its own.
+            Ok(volume) => volume.is_root || path::on_one_volume(path, &self.top) && Some(volume.id) != self.id,
             Err(_) => true,
         };
         match done {
@@ -60,11 +62,6 @@ impl Tree {
             }
             done => done,
         }
-    }
-
-    /// Whether a path is on the volume that was there when the work began.
-    fn is_on_it(&self, path: &str) -> bool {
-        path.strip_prefix(self.top.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with(path::SEPARATOR))
     }
 
     fn change(&mut self, path: &str, mut what: impl FnMut() -> Result<(), FsError>) -> Result<(), FsError> {

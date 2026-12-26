@@ -4,14 +4,13 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use duffos_backup::{BackupError, Checked, Done, Name, Restored, Trouble, extras};
+use duffos_backup::{BackupError, Checked, Name, Restored, Trouble, extras};
 use duffos_explorer::words;
 use duffos_sdk::files::{self, FsError, Timestamp};
 use duffos_sdk::gui::widgets::explain;
 use duffos_sdk::lang::{Say, locale, shown, tf, tr};
 
-use crate::lock::NotNow;
-use crate::work::{self, Settings};
+use crate::work::{self, BackedUp, Settings};
 
 /// So many files are named; the others are counted.
 const MOST_NAMED: usize = 100;
@@ -103,14 +102,12 @@ pub fn not_backed_up(why: &BackupError) -> String {
 }
 
 /// Why nothing was begun.
-pub fn not_begun(why: &NotNow) -> String {
-    match why {
-        NotNow::Busy => tr("Another program is at work with the backups at the moment.").into(),
-        NotNow::Failed(error) => explain(*error).into(),
-    }
+pub fn not_begun() -> &'static str {
+    tr("Another program is at work with the backups at the moment.")
 }
 
-pub fn backed_up(done: &Done) -> Told {
+pub fn backed_up(backed_up: &BackedUp) -> Told {
+    let BackedUp { done, damaged } = backed_up;
     let mut told = Told::new(tr("Backed up"));
     told.lines.push(tf!(
         "In the backup: {files}. New on the disk: {size}.",
@@ -127,6 +124,19 @@ pub fn backed_up(done: &Done) -> Told {
             told.title = tf!("Backed up, but {count} files could not be read", count = count);
             told.trouble(tf!("{count} files could not be read and are not in the backup.", count = count), done.unread.iter().map(explained));
         }
+    }
+    for disk in damaged {
+        if done.unread.is_empty() {
+            told.title = tr("Backed up, but files can be missing").into();
+        }
+        told.trouble(
+            tf!(
+                "The disk {disk} is damaged. What can no longer be found there is not in this backup either, but older ones may have it: \
+                 none of them was deleted.",
+                disk = disk
+            ),
+            None,
+        );
     }
     if !done.torn.is_empty() {
         told.trouble(
@@ -146,7 +156,7 @@ pub fn backed_up(done: &Done) -> Told {
 /// What has come of putting something back. `end` is why it did not come to its end.
 pub fn restored(restored: &Restored, end: &Result<(), BackupError>, settings: Option<&Result<Settings, Trouble>>) -> Told {
     let mut told = Told::new(tr("Restored"));
-    let Restored { files: count, same, skipped, damaged, failed, torn, .. } = restored;
+    let Restored { files: count, same, skipped, damaged, failed, torn, without_times, .. } = restored;
     let has_files = *count + *same + *skipped > 0 || settings.is_none();
     if has_files {
         told.lines.push(tf!("Restored: {files}.", files = files(*count)));
@@ -166,6 +176,9 @@ pub fn restored(restored: &Restored, end: &Result<(), BackupError>, settings: Op
         }
         Some(Err(why)) => told.trouble(tf!("The settings cannot be put back: {why}.", why = shown(why)), None),
         None => {}
+    }
+    if *without_times && *count > 0 {
+        told.lines.push(tr("What was put back counts as changed just now, not when the backup says.").into());
     }
     if !damaged.is_empty() {
         let named = damaged.iter().map(|(path, why)| with_reason(path, why));
