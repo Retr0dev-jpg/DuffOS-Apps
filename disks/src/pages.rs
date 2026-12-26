@@ -17,6 +17,7 @@ use duffos_sdk::gui::widgets::{self, Look, Touch};
 use duffos_sdk::lang::{Said, locale, shown, tf, tr};
 use duffos_setup::{Division, Owner, Stripe};
 
+use crate::acts::UnderWay;
 use crate::form::{self, Form, Place};
 use crate::look::Found;
 use crate::{App, Page, Stop};
@@ -213,7 +214,7 @@ impl App {
                 Vec::from([(label, can), (tr("Cancel"), true)])
             }
             (Page::Working, _) => {
-                let can = self.running.as_ref().is_some_and(|(running, _)| running.may_stop());
+                let can = self.running.as_ref().is_some_and(|work| work.running.may_stop());
                 Vec::from([(tr("Cancel"), can)])
             }
             _ => self.actions().into_iter().map(|(action, can)| (action.label(), can)).collect(),
@@ -326,8 +327,8 @@ impl App {
         painter.fill(bounds, theme::SURFACE);
         match (self.page, &self.form, &self.running) {
             (Page::Form, Some(form), _) => self.paint_form(&mut painter, bounds, form),
-            (Page::Working, _, Some((running, doing))) => {
-                self.paint_heading(&mut painter, bounds, tr(doing.heading), self.about_chosen());
+            (Page::Working, _, Some(UnderWay { running, doing, disk })) => {
+                picture::heading(&mut painter, bounds, icon_of(disk), tr(doing.heading), &name_of(disk));
                 let content = Rect::new(INSET, TOP, bounds.w - 2 * INSET, Self::buttons_top(bounds) - 12 - TOP);
                 running.paint(&mut painter, content, self.was_warned);
             }

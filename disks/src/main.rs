@@ -50,10 +50,9 @@ use duffos_sdk::thread::{self, JoinHandle};
 use duffos_sdk::volumes::Volume;
 use duffos_sdk::{boot, files, println, test_line, users};
 
-use acts::{Action, Errand};
+use acts::{Action, Errand, UnderWay};
 use form::Form;
 use look::Found;
-use work::Running;
 
 duffos_sdk::program! {
     main: main,
@@ -125,7 +124,7 @@ struct App {
     disk: usize,
     piece: usize,
     form: Option<Form>,
-    running: Option<(Running, acts::Doing)>,
+    running: Option<UnderWay>,
     /// What a volume is doing meanwhile.
     errand: Option<Errand>,
     /// The volume that is looked at for damage while the person does something else.
@@ -181,7 +180,8 @@ impl App {
     /// known of it.
     fn look(&mut self, again: Option<u32>) {
         if self.looking.is_some() {
-            self.again = Some(again);
+            // One that is to be read whatever is known of it stays one.
+            self.again = Some(again.or(self.again.flatten()));
             return;
         }
         let (poster, before, may_read) = (self.window.poster(), self.disks.clone(), self.may_read());
@@ -290,6 +290,8 @@ impl App {
         if place != self.disk && place < self.disks.len() {
             self.disk = place;
             (self.piece, self.pieces_above) = (0, 0);
+            // What was wanted was wanted of the other one.
+            self.wanted = None;
             self.said.clear();
             self.keep_in_view();
             self.tell_pieces();
@@ -299,6 +301,7 @@ impl App {
     fn mark(&mut self, place: usize) {
         if place != self.piece && place < self.pieces().len() {
             self.piece = place;
+            self.wanted = None;
             self.said.clear();
             self.keep_in_view();
             self.tell_marked();
@@ -508,7 +511,7 @@ impl App {
             WindowEvent::Close => {
                 // The system ends the program. What is half done on a disk is brought to a
                 // place where it can stay, if there is time for that.
-                if let Some((running, _)) = self.running.take() {
+                if let Some(UnderWay { running, .. }) = self.running.take() {
                     running.stop();
                     let _ = running.end();
                 }

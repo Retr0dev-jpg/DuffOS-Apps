@@ -9,7 +9,7 @@ use drives::disks::{is_carried, model_of, name_of};
 use duffos_disks::{Failed, Left, Obstacle, Plan, Wish, Why, Writing, can, is_not_ours, is_the_word, word};
 use duffos_fs::VolumeKind;
 use duffos_fs::probe::Content;
-use duffos_sdk::disk::{NotTaken, OpenDisk};
+use duffos_sdk::disk::{Disk, NotTaken};
 use duffos_sdk::files::{self, FsError, path};
 use duffos_sdk::gui::icons::Icon;
 use duffos_sdk::gui::keyboard::Key;
@@ -23,7 +23,7 @@ use duffos_setup::{Room, Run};
 
 use crate::form::{self, Form, Place};
 use crate::image::{ImageFile, NewImage};
-use crate::work::{self, Job};
+use crate::work::{self, Job, NotDone, Running};
 use crate::{App, Menu, Page, Stop};
 
 /// What can be done with a disk, or with a piece of one.
@@ -124,6 +124,13 @@ const DOING: [Doing; 6] = [
     },
 ];
 
+/// Something that is done to a disk, and which one that is.
+pub struct UnderWay {
+    pub running: Running,
+    pub doing: Doing,
+    pub disk: Disk,
+}
+
 /// What a volume does on a thread of its own, because its disk can take its time.
 pub struct Errand {
     volume: Volume,
@@ -172,16 +179,17 @@ impl App {
 
     /// Why nothing is changed on the chosen disk, or on the marked piece of it.
     fn obstacle(&self) -> Option<Obstacle> {
-        let found = self.found()?;
-        let is_free = self.marked().is_some_and(|piece| piece.number.is_none());
-        match found.view() {
-            None => found.refused().map(Obstacle::Refused).or_else(|| is_not_ours(self.marked()?)),
-            Some(view) => {
-                // What is in the way of a new partition is in the way of all of them.
-                let wish = if is_free { Action::New } else { Action::Format };
-                can(view, found.refused(), self.wish(wish)?).err()
-            }
-        }
+        let (found, piece) = (self.found()?, self.marked()?);
+        let Some(view) = found.view() else {
+            return found.refused().map(Obstacle::Refused).or_else(|| is_not_ours(piece));
+        };
+        let wish = match piece.number {
+            Some(number) => Wish::Format(number),
+            // What is in the way of a new partition is in the way of all of them. Nobody has to
+            // be told that there is none in room that is too small for any.
+            None => Wish::New(self.free_run().unwrap_or(piece.run)),
+        };
+        can(view, found.refused(), wish).err().filter(|why| *why != Obstacle::NotFree)
     }
 
     /// Whether a volume of the chosen disk is being looked at for damage. Nothing is done to
@@ -228,13 +236,13 @@ impl App {
         let (Some(found), Some(piece)) = (self.found(), self.marked()) else {
             return Vec::new();
         };
-        let is_closed = found.view().is_some_and(|view| view.closed.is_some()) && found.refused().is_none();
+        let closed = found.view().filter(|view| view.closed.is_some() && found.refused().is_none());
         let mut actions = Vec::new();
-        match piece.number {
+        match (closed, piece.number) {
             // Nothing else can be done with it than to begin anew.
-            _ if is_closed => actions.push(Action::Table),
-            None => actions.push(Action::New),
-            Some(_) => actions.extend([Action::Format, Action::Delete]),
+            (Some(_), _) => actions.push(Action::Table),
+            (None, None) => actions.push(Action::New),
+            (None, Some(_)) => actions.extend([Action::Format, Action::Delete]),
         }
         if piece.number.is_some() {
             actions.push(Action::Check);
@@ -257,6 +265,9 @@ impl App {
         if let Some(errand) = &self.errand {
             let disk = errand.volume.title();
             return if errand.ejects { tf!("Closing {disk}...", disk = disk) } else { tf!("Opening {disk}...", disk = disk) };
+        }
+        if self.wanted.is_some() {
+            return tr("Looking at the disks...").into();
         }
         if self.is_checked() {
             return tr("The disk can be changed when the check is over.").into();
@@ -385,6 +396,7 @@ impl App {
     /// Does something with the chosen disk or the marked piece, or begins to ask about it.
     pub fn act(&mut self, action: Action) {
         self.said.clear();
+        self.wanted = None;
         match action {
             Action::Check => return self.check(),
             Action::Eject => return self.eject(),
@@ -407,6 +419,13 @@ impl App {
                     self.ask(Dialog::message(tr("The disk cannot be changed now"), why).warning());
                 }
             }
+            return;
+        }
+        if self.found().is_some_and(|found| found.view.is_none()) {
+            // It is only being read now, or the look that is under way began before anybody
+            // was allowed to read it.
+            self.wanted = Some(action);
+            self.look(None);
             return;
         }
         if !self.is_possible(action) {
@@ -686,7 +705,7 @@ impl App {
         }
     }
 
-    /// Asks the system for these parts of the disk, and does what was agreed to.
+    /// Does what was agreed to, which takes these parts of the disk.
     fn begin(&mut self, action: Action, job: Job, takes: &[Run]) {
         let Some(disk) = self.found().map(|found| found.disk.clone()) else {
             return;
@@ -694,38 +713,42 @@ impl App {
         let Some(&doing) = DOING.iter().find(|doing| doing.action == action) else {
             return;
         };
-        let takes: Vec<(u64, u64)> = takes.iter().map(|run| (run.first, run.sectors)).collect();
-        let begun = OpenDisk::take(&disk, &takes).and_then(|open| {
-            work::start(job, disk.clone(), open, self.window.poster()).map_err(|error| NotTaken { error, by: None })
-        });
-        match begun {
+        let takes = takes.iter().map(|run| (run.first, run.sectors)).collect();
+        match work::start(job, disk.clone(), takes, self.window.poster()) {
             Ok(running) => {
-                (self.form, self.page) = (None, Page::Working);
-                self.running = Some((running, doing));
+                self.page = Page::Working;
+                self.running = Some(UnderWay { running, doing, disk });
                 self.was_warned = false;
                 self.focus_on(Stop::Button(0));
                 // From here on the system asks before it ends this program.
                 self.window.set_unsaved(true);
             }
-            Err(why) => {
-                test_line!("disks", "refused: {}", Said::of(&why));
-                let why = tf!("{disk}: {why}.", disk = model_of(&disk), why = shown(&why));
-                let words = format!("{why} {}", tr("Nothing on the disk was changed."));
-                self.ask(Dialog::message(tr("The disk cannot be changed now"), &words).warning());
-            }
+            Err(error) => self.tell_refusal(&disk, &NotTaken { error, by: None }),
         }
+    }
+
+    /// Says why the system did not give what a change takes.
+    fn tell_refusal(&mut self, disk: &Disk, why: &NotTaken) {
+        // The questions of a form are answered already: whoever wants to can try again.
+        let (page, stop) = if self.form.is_some() { (Page::Form, Stop::Kinds) } else { (Page::Disks, Stop::Pieces) };
+        self.page = page;
+        self.focus_on(stop);
+        test_line!("disks", "refused: {}", Said::of(why));
+        let why = tf!("{disk}: {why}.", disk = model_of(disk), why = shown(why));
+        let words = format!("{why} {}", tr("Nothing on the disk was changed."));
+        self.ask(Dialog::message(tr("The disk cannot be changed now"), &words).warning());
     }
 
     /// Asks whether what is being done is to be stopped. It waits for the answer. `closes` is
     /// for somebody who wants to close the window.
     pub fn ask_to_stop(&mut self, closes: bool) {
-        let can = self.running.as_ref().is_some_and(|(running, _)| running.may_stop());
+        let can = self.running.as_ref().is_some_and(|work| work.running.may_stop());
         if can {
             if closes {
                 self.window.close_prompting();
             }
-            let writes = self.running.as_ref().is_some_and(|(running, _)| running.wait());
-            let action = self.running.as_ref().map(|(_, doing)| doing.action);
+            let writes = self.running.as_ref().is_some_and(|work| work.running.wait());
+            let action = self.running.as_ref().map(|work| work.doing.action);
             let text = match action {
                 Some(Action::MakeImage) => t!("Nothing on the disk was changed, and what there is of the file is deleted."),
                 _ if !writes => t!("Nothing on the disk was changed yet."),
@@ -733,7 +756,7 @@ impl App {
             };
             let dialog = Dialog::confirm(tr("Stop now?"), tr(text), &[tr("Stop"), tr("Continue")]);
             let stops = self.ask(dialog.warning().careful().for_closing()).0 == 0;
-            if let Some((running, _)) = &self.running {
+            if let Some(UnderWay { running, .. }) = &self.running {
                 // It can have come to its end before it heard that it was to wait.
                 if stops && running.may_stop() {
                     running.stop();
@@ -750,16 +773,20 @@ impl App {
 
     /// What was being done may be over.
     pub fn follow_work(&mut self) {
-        let Some((running, doing)) = self.running.take_if(|(running, _)| running.is_over()) else {
+        let Some(UnderWay { running, doing, disk }) = self.running.take_if(|work| work.running.is_over()) else {
             return;
         };
         let result = running.end();
         self.window.set_unsaved(false);
-        self.page = Page::Disks;
-        self.focus_on(Stop::Pieces);
         // The table of the disk is another one, whatever came of it.
-        let number = self.found().map(|found| found.disk.number);
-        self.look(number);
+        self.look(Some(disk.number));
+        let result = match result {
+            Err(NotDone::Refused(why)) => return self.tell_refusal(&disk, &why),
+            Err(NotDone::Failed(failed)) => Err(failed),
+            Ok(()) => Ok(()),
+        };
+        (self.form, self.page) = (None, Page::Disks);
+        self.focus_on(Stop::Pieces);
         let (title, words) = match &result {
             Ok(()) => (tr("Disks"), String::from(tr(doing.done))),
             Err(Failed { why: Why::Stopped, left }) => (tr("Disks"), format!("{} {}", shown(&Why::Stopped), shown(left))),

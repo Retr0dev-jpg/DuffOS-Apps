@@ -2,12 +2,13 @@
 
 use alloc::format;
 use alloc::string::String;
+use alloc::vec::Vec;
 
-use drives::disks::volumes;
+use drives::disks::{self, volumes};
 use drives::work::{self, Progress, WHOLE};
 use duffos_disks::{Change, Failed, NewVolume, Plan, Step, Tools, Why, Writing, carry_out, make_image, write_image};
 use duffos_fs::VolumeKind;
-use duffos_sdk::disk::{Disk, OpenDisk};
+use duffos_sdk::disk::{Disk, NotTaken, OpenDisk};
 use duffos_sdk::gui::window::Poster;
 use duffos_sdk::lang::ENGLISH;
 use duffos_sdk::system::{self, LogLevel};
@@ -25,8 +26,15 @@ pub enum Job {
     Read(NewImage),
 }
 
+/// Why nothing came of it, or not all.
+pub enum NotDone {
+    /// The system did not give the parts of the disk that it takes.
+    Refused(NotTaken),
+    Failed(Failed),
+}
+
 /// One that is under way.
-pub type Running = work::Running<Step, Result<(), Failed>>;
+pub type Running = work::Running<Step, Result<(), NotDone>>;
 
 /// Where a step begins on the bar and where it ends. Making a volume takes nearly all of the
 /// time of a change; an image is written, and read once more.
@@ -43,11 +51,25 @@ fn stretch(step: Step, is_image: bool) -> (u32, u32) {
     }
 }
 
-/// Begins. `open` has the claims for it, which go back when it is over. The window of `poster`
-/// hears of every step.
-pub fn start(job: Job, disk: Disk, open: OpenDisk, poster: Poster) -> Result<Running, Error> {
+/// Begins. `takes` are the parts of the disk that nobody else may use meanwhile, each by its
+/// first sector and how many it has. The window of `poster` hears of every step.
+pub fn start(job: Job, disk: Disk, takes: Vec<(u64, u64)>, poster: Poster) -> Result<Running, Error> {
     let first = if matches!(job, Job::Read(_)) { Step::Read } else { Step::Prepare };
-    Running::start("changing a disk", poster, first, true, move |progress| run(job, &disk, open, progress))
+    Running::start("changing a disk", poster, first, true, move |progress| {
+        // Here and not in the window: a volume that is closed for it is written out first, and
+        // a slow stick takes its time for that.
+        let open = take(&disk, &takes).map_err(NotDone::Refused)?;
+        run(job, &disk, open, progress).map_err(NotDone::Failed)
+    })
+}
+
+/// Asks the system for the parts of the disk.
+fn take(disk: &Disk, takes: &[(u64, u64)]) -> Result<OpenDisk, NotTaken> {
+    // While somebody was asked, another one can have got its number.
+    if !disks::all().contains(disk) {
+        return Err(NotTaken { error: Error::DiskRemoved, by: None });
+    }
+    OpenDisk::take(disk, takes)
 }
 
 fn log(level: LogLevel, text: &str) {
