@@ -22,7 +22,7 @@ use duffos_desk::standard;
 use duffos_sdk::catalogue::{self, Program};
 use duffos_sdk::gui::widgets;
 use duffos_sdk::lang::{Say, Speaker, say, tr_name};
-use duffos_sdk::packages::{self, ENDING, Here, InstallError, Keyring, Maker, Refusal};
+use duffos_sdk::packages::{self, ENDING, Here, InstallError, Keyring, Maker, Recovered, Refusal};
 use duffos_sdk::system::{self, LogLevel};
 use duffos_sdk::test_line;
 use files::Disk;
@@ -51,6 +51,16 @@ impl Order {
     pub fn bytes(&self) -> u64 {
         self.programs.iter().map(|program| program.file.bytes).sum()
     }
+
+    /// The bytes of it that are not in the folder for downloads yet.
+    fn missing(&self) -> u64 {
+        self.programs.iter().map(|program| fetch::missing(&program.file, &package_of(program))).sum()
+    }
+}
+
+/// What the package of a program is called in the folder for downloads.
+fn package_of(program: &Program) -> String {
+    format!("{}-{}.{ENDING}", program.id, program.version)
 }
 
 /// Why a program was not installed. The text reads on after a colon.
@@ -131,12 +141,19 @@ impl Work {
         let all = 2 * order.bytes();
         let mut fetched = Vec::new();
         let mut before = 0;
+        // All of them lie there before the first one is installed. If there is no room for the
+        // last one, the others need not come either.
+        if let Err(why) = fetch::has_room(order.missing()) {
+            let place = order.programs.iter().position(|program| Some(&program.id) == order.wanted.as_ref()).unwrap_or(0);
+            fetch::log_failure(&name_of(&order.programs[place]), &why);
+            outcome.wrong.push((place, NotInstalled::Fetched(why)));
+            return Vec::new();
+        }
         for (place, program) in order.programs.iter().enumerate() {
             let what = format!("{} {}", tr_name(&program.name), program.version);
             let mut progress =
                 |done, _| self.goes_on(Far { done: before + done, all, what: what.clone(), step: Some(Step::Fetches) });
-            let file = format!("{}-{}.{ENDING}", program.id, program.version);
-            match fetch::fetch(&program.file, &file, &mut progress) {
+            match fetch::fetch(&program.file, &package_of(program), &mut progress) {
                 Ok(path) => fetched.push((place, path)),
                 Err(why) => {
                     fetch::log_failure(&name_of(program), &why);
@@ -157,6 +174,10 @@ impl Work {
     }
 
     fn install_all(&mut self, order: &Order, packages: &[(usize, String)], outcome: &mut Outcome) {
+        if packages.is_empty() {
+            return;
+        }
+        put_right();
         let (keys, _) = packages::known_makers();
         let all = 2 * order.bytes();
         let mut before = order.bytes();
@@ -197,6 +218,18 @@ impl Work {
             outcome.is_on_desktop = put_on_desktop(chosen);
         }
     }
+}
+
+/// Undoes an installation that did not end, before another begins: that of a program that was
+/// ended in the middle of it, since the system has started. The Installer does the same.
+fn put_right() {
+    let what = match packages::recover() {
+        Ok(Recovered::Nothing) => return,
+        Ok(found) => format!("{found}"),
+        // The check of the next package says that nothing can be installed until that is done.
+        Err(why) => format!("what an installation left behind could not be put right: {why}"),
+    };
+    let _ = system::write_log(LogLevel::Warn, &format!("Update — {what}"));
 }
 
 /// Installs one package, and writes that down.

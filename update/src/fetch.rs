@@ -20,6 +20,10 @@ use duffos_sdk::{Error, fs, test_line};
 
 /// Bytes that are read at a time to make the sum.
 const PIECE_BYTES: usize = 64 * 1024;
+/// How a file is called that came in part, and the note beside it, behind its own name
+/// ([`web::to_file`]).
+const PART: &str = ".part";
+const NOTE: &str = ".part.txt";
 
 /// Why a file is not there. The text reads on after a colon.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,22 +93,52 @@ fn volume(what: &'static str, error: Error) -> NotFetched {
     NotFetched::Volume(Said::new(what, &[("path", &Plain(DOWNLOAD)), ("error", &fs::describe(error))]))
 }
 
+/// Where a file is that is called `name` in the folder for downloads.
+fn path_of(name: &str) -> String {
+    format!("{DOWNLOAD}/{name}")
+}
+
+/// How many bytes of a file are still to come: less than all of it if an earlier attempt has
+/// left something.
+pub fn missing(file: &Download, name: &str) -> u64 {
+    let path = path_of(name);
+    let size = |path: &str| fs::metadata(path).map_or(0, |found| found.size);
+    file.bytes.saturating_sub(size(&path).max(size(&format!("{path}{PART}"))))
+}
+
+/// Whether the volume has room for so many bytes.
+pub fn has_room(needs: u64) -> Result<(), NotFetched> {
+    let room = fs::volume().map_err(|error| volume(t!("{path} cannot be looked at: {error}"), error))?;
+    match needs > room.free_bytes {
+        true => Err(NotFetched::NoRoom { needs, free: room.free_bytes }),
+        false => Ok(()),
+    }
+}
+
 /// Fetches a file and holds it against its sum. It is called `name` in the folder for
 /// downloads. `progress` is told how many bytes are there, of how many, and says whether to
 /// go on. Returns the path.
 pub fn fetch(file: &Download, name: &str, progress: &mut dyn FnMut(u64, u64) -> bool) -> Result<String, NotFetched> {
     let address = catalogue::address(file).ok_or(NotFetched::NoSource)?;
-    let path = format!("{DOWNLOAD}/{name}");
+    let path = path_of(name);
+    // An earlier attempt may have brought it, and ended with the next one.
+    if fs::metadata(&path).is_ok() {
+        match is_right(&path, file, &mut || progress(file.bytes, file.bytes)) {
+            Some(true) => {
+                test_line!("update", "has {name} already");
+                return Ok(path);
+            }
+            Some(false) => forget(&path),
+            None => return Err(NotFetched::Fetch(FetchError::Stopped)),
+        }
+    }
     for folder in [WORK, DOWNLOAD] {
         match fs::create_dir(folder) {
             Ok(()) | Err(Error::AlreadyExists) => {}
             Err(error) => return Err(volume(t!("{path} cannot be made: {error}"), error)),
         }
     }
-    let room = fs::volume().map_err(|error| volume(t!("{path} cannot be looked at: {error}"), error))?;
-    if file.bytes > room.free_bytes {
-        return Err(NotFetched::NoRoom { needs: file.bytes, free: room.free_bytes });
-    }
+    has_room(missing(file, name))?;
     test_line!("update", "fetches {address}");
     // Before the window closes, the user is asked whether the fetching is to end.
     let options = Options { beside: true, ..Options::up_to(file.bytes) };
@@ -153,7 +187,7 @@ fn is_right(path: &str, file: &Download, goes_on: &mut dyn FnMut() -> bool) -> O
 
 /// Removes a file that was fetched, and what there is of it if it came in part.
 pub fn forget(path: &str) {
-    for ending in ["", ".part", ".part.txt"] {
+    for ending in ["", PART, NOTE] {
         // What is not there need not go.
         let _ = fs::remove(&format!("{path}{ending}"));
     }
