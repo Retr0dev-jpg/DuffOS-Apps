@@ -49,8 +49,10 @@ fn wish_of(key: &str) -> Word {
 
 /// A row of the list of pages.
 struct Row {
-    /// In English: it is translated when it is painted.
+    /// The name of the page, and the one it has here. Both are in English: they are translated when
+    /// they are painted.
     title: &'static str,
+    name: &'static str,
     icon: Icon,
 }
 
@@ -96,8 +98,8 @@ impl Frame {
     }
 
     /// Puts a page at the end of the list.
-    pub fn list(&mut self, title: &'static str, icon: Icon) {
-        self.rows.push(Row { title, icon });
+    pub fn list(&mut self, title: &'static str, name: &'static str, icon: Icon) {
+        self.rows.push(Row { title, name, icon });
         self.arrange_list();
     }
 
@@ -318,7 +320,7 @@ impl Frame {
         painter.fill(Rect::new(SIDEBAR, 0, 1, height), theme::DIVIDER);
         let (over, bar_over) = self.over();
         for index in self.rows_in_view() {
-            let Row { title, icon } = &self.rows[index];
+            let Row { name, icon, .. } = &self.rows[index];
             let row = self.row_rect(index);
             if index == self.chosen {
                 painter.round(row, theme::RADIUS_CONTROL, theme::SELECTION);
@@ -330,7 +332,7 @@ impl Frame {
             }
             let indent = if self.bar.needed() { 8 } else { 10 };
             painter.icon(*icon, icons::SMALL, row.x + indent, row.y + (row.h - icons::SMALL as i32) / 2, theme::TEXT);
-            painter.text(row.x + 2 * indent + icons::SMALL as i32, text_y(row), tr(title), theme::TEXT);
+            painter.text(row.x + 2 * indent + icons::SMALL as i32, text_y(row), tr(name), theme::TEXT);
         }
         if self.bar.needed() {
             self.bar.paint(&mut painter, bar_over);
