@@ -19,10 +19,11 @@ use duffos_sdk::lang::{Said, Word, locale, shown, t, tf, tr};
 use duffos_sdk::notify::{self, Kind, Notification};
 use duffos_sdk::volumes::{self, Asked, Volume};
 use duffos_sdk::{Error, boot, rights, system, test_line};
-use duffos_setup::{Room, Run};
+use duffos_setup::{DiskView, Room, Run};
 
 use crate::form::{self, Form, Place};
 use crate::image::{ImageFile, NewImage};
+use crate::look::Found;
 use crate::work::{self, Job, NotDone, Running};
 use crate::{App, Menu, Page, Stop};
 
@@ -37,11 +38,12 @@ pub enum Action {
     Table,
     WriteImage,
     MakeImage,
+    Mend,
 }
 
 impl Action {
     /// In the order of their numbers in a menu, which begin with 1.
-    const ALL: [Action; 8] = [
+    const ALL: [Action; 9] = [
         Action::Format,
         Action::Delete,
         Action::New,
@@ -50,6 +52,7 @@ impl Action {
         Action::Table,
         Action::WriteImage,
         Action::MakeImage,
+        Action::Mend,
     ];
 
     pub fn label(self) -> &'static str {
@@ -62,6 +65,7 @@ impl Action {
             Action::Table => tr("New partition table..."),
             Action::WriteImage => tr("Write an image to this disk..."),
             Action::MakeImage => tr("Make an image of this disk..."),
+            Action::Mend => tr("Repair the table..."),
         }
     }
 
@@ -85,7 +89,7 @@ pub struct Doing {
 }
 
 /// For each thing that is done to a disk. English, and marked for the translators.
-const DOING: [Doing; 6] = [
+const DOING: [Doing; 7] = [
     Doing {
         action: Action::Format,
         heading: t!("Formatting a partition"),
@@ -121,6 +125,12 @@ const DOING: [Doing; 6] = [
         heading: t!("Making an image"),
         done: t!("The image of the disk is made."),
         failed: t!("The image was not made"),
+    },
+    Doing {
+        action: Action::Mend,
+        heading: t!("Repairing the partition table"),
+        done: t!("The partition table is repaired."),
+        failed: t!("The partition table was not repaired"),
     },
 ];
 
@@ -161,6 +171,7 @@ impl App {
         let piece = self.marked();
         match action {
             Action::Table => Some(Wish::Table),
+            Action::Mend => Some(Wish::Mend),
             Action::Format => Some(Wish::Format(piece?.number?)),
             Action::Delete => Some(Wish::Delete(piece?.number?)),
             Action::New => Some(Wish::New(self.free_run()?)),
@@ -239,6 +250,8 @@ impl App {
         let closed = found.view().filter(|view| view.closed.is_some() && found.refused().is_none());
         let mut actions = Vec::new();
         match (closed, piece.number) {
+            // Whoever can have everything back is not to erase it.
+            (Some(view), _) if view.can_mend_table() => actions.push(Action::Mend),
             // Nothing else can be done with it than to begin anew.
             (Some(_), _) => actions.push(Action::Table),
             (None, None) => actions.push(Action::New),
@@ -292,7 +305,11 @@ impl App {
             return;
         }
         let item = |action: Action| MenuItem::new(action.number(), action.label()).enabled(self.is_possible(action));
-        let mut items = Vec::from([
+        let mut items = Vec::new();
+        if self.found().and_then(Found::view).is_some_and(DiskView::can_mend_table) {
+            items.push(item(Action::Mend));
+        }
+        items.extend([
             item(Action::Table),
             MenuItem::separator(),
             item(Action::WriteImage),
@@ -442,6 +459,7 @@ impl App {
             }
             Action::Table => self.show_form(Place::Disk, self.usual_kind(), ""),
             Action::Delete => self.delete(),
+            Action::Mend => self.mend(),
             Action::WriteImage => self.write_image(),
             Action::MakeImage => self.make_image(),
             Action::Check | Action::Eject => {}
@@ -587,6 +605,13 @@ impl App {
         }
     }
 
+    fn mend(&mut self) {
+        let plan = self.found().and_then(|found| Plan::new(found.view()?, found.refused(), duffos_disks::Change::Mend).ok());
+        if let Some(plan) = plan {
+            self.change(Action::Mend, plan);
+        }
+    }
+
     /// Asks whether a change is to be made, and begins.
     fn change(&mut self, action: Action, plan: Plan) {
         let Some(found) = self.found() else {
@@ -602,6 +627,11 @@ impl App {
             (None, _) => true,
             (Some(question), Action::Table) => {
                 self.is_sure(tr("Make a new partition table?"), &question, tr("Erase the disk"))
+            }
+            // Nothing is lost by this one.
+            (Some(question), Action::Mend) => {
+                let title = tr("Repair the partition table?");
+                self.ask(Dialog::confirm(title, &question, &[tr("Repair"), tr("Cancel")])).0 == 0
             }
             (Some(question), _) => {
                 let (title, label) = match action {

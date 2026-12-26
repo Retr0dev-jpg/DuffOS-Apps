@@ -115,6 +115,10 @@ fn words(job: &Job, disk: &Disk) -> Words {
                     format!("Disk {number} has no new partition table"),
                 )
             }
+            Change::Mend => {
+                let what = format!("the partition table of disk {number}");
+                (format!("Repairing {what}"), format!("Repaired {what}"), format!("The partition table of disk {number} was not repaired"))
+            }
         },
         Job::Write(plan, _) => {
             let what = format!("an image of {} to disk {number}", ENGLISH.size(plan.bytes()));

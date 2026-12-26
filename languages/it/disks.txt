@@ -27,6 +27,9 @@
 "Write an image to this disk..." = "Scrivi un'immagine su questo disco..."
 "Make an image of this disk..." = "Crea un'immagine di questo disco..."
 
+# Only where the table is damaged: beside "Rimozione sicura".
+"Repair the table..." = "Ripara la tabella..."
+
 # --- The questions about a new volume ---------------------------------------------
 
 "Format a partition" = "Formatta una partizione"
@@ -49,6 +52,7 @@
 "Format|button" = "Formatta"
 "Delete this partition?" = "Eliminare questa partizione?"
 "Make a new partition table?" = "Creare una nuova tabella delle partizioni?"
+"Repair the partition table?" = "Riparare la tabella delle partizioni?"
 "Write this image?" = "Scrivere questa immagine?"
 "Erase the disk" = "Cancella il disco"
 # The word is that of `duffos_disks`: "cancella".
@@ -68,6 +72,7 @@
 "Deleting a partition" = "Eliminazione di una partizione"
 "Making a partition" = "Creazione di una partizione"
 "Making a partition table" = "Creazione della tabella delle partizioni"
+"Repairing the partition table" = "Riparazione della tabella delle partizioni"
 "Writing an image" = "Scrittura di un'immagine"
 "Making an image" = "Creazione di un'immagine"
 "Stop now?" = "Interrompere adesso?"
@@ -85,6 +90,8 @@
 "The partition was not made" = "La partizione non è stata creata"
 "The disk has its new partition table." = "Il disco ha la sua nuova tabella delle partizioni."
 "The partition table was not made" = "La tabella delle partizioni non è stata creata"
+"The partition table is repaired." = "La tabella delle partizioni è riparata."
+"The partition table was not repaired" = "La tabella delle partizioni non è stata riparata"
 "The image is on the disk, and every byte of it was compared." = "L'immagine è sul disco, e ogni byte è stato confrontato."
 "The image was not written" = "L'immagine non è stata scritta"
 "The image of the disk is made." = "L'immagine del disco è pronta."
