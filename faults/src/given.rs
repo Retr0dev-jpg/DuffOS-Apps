@@ -119,7 +119,8 @@ pub fn lets_choose(what: &str, folder: &str) -> i32 {
         "folder" => Wanted::Folder,
         _ => Wanted::File,
     };
-    match pick::begin(wanted, 0, path_in(folder), "faults chosen.txt").map(chosen_in) {
+    let name = if what == "save" { "faults chosen.txt" } else { "" };
+    match pick::begin(wanted, 0, path_in(folder), name).map(chosen_in) {
         Ok(Some(path)) => {
             look_at(&path);
             0
@@ -158,7 +159,7 @@ pub fn chooses_for_the_user() -> i32 {
     let folder = PickRequest { folder: KERNEL_HIGH as u64, folder_len: 8, ..nothing };
     expect("a folder that is named by memory of the kernel", ask(&folder, whole), Error::BadAddress);
     let long = PickRequest { name: env::path().as_ptr() as u64, name_len: u32::MAX, ..nothing };
-    expect("a name that is longer than my memory", ask(&long, whole), Error::BadAddress);
+    expect("a name that is longer than any text", ask(&long, whole), Error::BadArgument);
     expect("saying myself what was chosen", pick::finish(DOCUMENT), Error::NotAllowed);
     match pick::begin(Wanted::File, 0, "", "") {
         Ok(panel) => {
@@ -172,7 +173,7 @@ pub fn chooses_for_the_user() -> i32 {
         }
     }
     // The same program, started like any other: what is chosen there is for nobody.
-    match process::spawn(CHOOSER, &["--pick", "open", "Faults", "/Home/Documents", "Welcome.txt"], true).map(chosen_in) {
+    match process::spawn(CHOOSER, &["--pick", "open", "Faults", "/Home/Documents", ""], true).map(chosen_in) {
         Ok(None) => println!("faults: a panel that I start myself says nothing"),
         Ok(Some(path)) => {
             println!("faults: I WAS TOLD OF {path}");

@@ -319,7 +319,11 @@ impl View {
         let mut names: Vec<String> = match found {
             Ok(found) => found.into_iter().filter(|entry| !entry.is_folder).map(|entry| entry.name).collect(),
             Err(error) => {
-                self.shown.about = format!("The other files of the folder: {}", shown(&fs::describe(error)));
+                // The user has given Peek the one file, and nothing beside it.
+                self.shown.about = match error {
+                    Error::NotAllowed => String::from("Peek has no permission to read the other files here."),
+                    error => format!("The other files here: {}", shown(&fs::describe(error))),
+                };
                 return;
             }
         };
