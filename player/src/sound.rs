@@ -15,12 +15,12 @@ use duffos_player::deck::{Count, Sink};
 use duffos_player::list::{List, Repeat};
 use duffos_player::player::{Files, Player, Shown};
 use duffos_player::{Bytes, MediaError, Source, Stop};
-use duffos_sdk::files::{self as fs, FsError, path};
+use duffos_sdk::files::{self as fs, FsError, Metadata, path};
 use duffos_sdk::gui::window::Poster;
 use duffos_sdk::programs::types;
 use duffos_sdk::sound::{Frame, Output, RATE};
 use duffos_sdk::sync::{Mutex, NoValue, Receiver, Sender, channel};
-use duffos_sdk::{Error, thread, time};
+use duffos_sdk::{Error, thread, time, volumes};
 
 use super::cover::{self, Cover, Wrapped};
 
@@ -262,15 +262,24 @@ impl Work {
     fn look(&mut self) {
         let Some((folder, generation)) = &mut self.folder else { return };
         let now = fs::generation();
-        if core::mem::replace(generation, now) != now {
-            let mut files = songs_of(folder);
-            // The one that is played may have a name that ends otherwise than those of songs.
-            let list = self.player.list();
-            if let Some(file) = list.current().and_then(|at| list.path(at)).filter(|file| fs::metadata(file).is_ok()) {
-                files = with(file, files);
-            }
-            self.player.set_list(files);
+        if *generation == now {
+            return;
         }
+        let mut files = match fs::list(folder) {
+            Ok(entries) => songs_among(folder, entries),
+            // The folder was deleted.
+            Err(FsError::NotFound) if volumes::of(folder).is_ok() => Vec::new(),
+            // Its disk was taken out, is being checked or does not answer. That says nothing
+            // about the files: the list stays, and they can be played when the disk is back.
+            Err(_) => return,
+        };
+        *generation = now;
+        // The one that is played may have a name that ends otherwise than those of songs.
+        let list = self.player.list();
+        if let Some(file) = list.current().and_then(|at| list.path(at)).filter(|file| fs::metadata(file).is_ok()) {
+            files = with(file, files);
+        }
+        self.player.set_list(files);
     }
 }
 
@@ -284,7 +293,10 @@ fn with(file: &str, mut files: Vec<String>) -> Vec<String> {
 
 /// The files of a folder that are played, in the order in which the File Explorer has them.
 fn songs_of(folder: &str) -> Vec<String> {
-    let entries = fs::list(folder).unwrap_or_default();
+    songs_among(folder, fs::list(folder).unwrap_or_default())
+}
+
+fn songs_among(folder: &str, entries: Vec<Metadata>) -> Vec<String> {
     let row = Row::of(entries, |name| types::claims(ENDINGS, &types::ending(name)));
     row.names().map(|name| path::join(folder, name)).collect()
 }
@@ -390,6 +402,10 @@ impl Files for Disk {
             (MediaError::Stopped, Some(trouble)) => Why::Disk(trouble),
             _ => Why::Media(error),
         }
+    }
+
+    fn may_be_over(why: &Why) -> bool {
+        matches!(why, Why::Disk(_))
     }
 }
 

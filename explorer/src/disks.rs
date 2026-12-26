@@ -841,6 +841,8 @@ impl View {
                 .busy(tr("Counting..."), &mut Asking::nobody(), |files, go_on| ops::measure_while(files, folder, go_on));
             match counted {
                 Ok(measure) => facts.push((tr("Contains"), several::contents(measure))),
+                // The homes of the others are on it as well, and how much is in there is their affair.
+                Err(Halt::Error(FsError::NotAllowed(_))) => {}
                 Err(Halt::Error(error)) => facts.push((tr("Contains"), widgets::explain(error).into())),
                 // The user does not want to wait for that.
                 Err(Halt::Stopped) => {}
