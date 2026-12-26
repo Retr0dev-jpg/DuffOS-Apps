@@ -158,9 +158,17 @@ fn no_touchpad(width: i32) -> Vec<String> {
 
 impl Pointer {
     /// Looks whether there is a touchpad. Says whether that is different.
-    fn look(&mut self) -> bool {
+    fn look(&mut self, place: &mut Place<'_>) -> bool {
         let has_touchpad = system::touchpads() > 0;
-        core::mem::replace(&mut self.has_touchpad, has_touchpad) != has_touchpad
+        if core::mem::replace(&mut self.has_touchpad, has_touchpad) == has_touchpad {
+            return false;
+        }
+        // The keyboard may have been on something that is there no more.
+        if place.focus().is_some_and(|part| !self.stops(place).contains(&part)) {
+            place.focus_on(Part::Speed(Device::Mouse));
+            self.come_to(Part::Speed(Device::Mouse));
+        }
+        true
     }
 
     fn blocks(&self) -> Vec<Block> {
@@ -284,13 +292,15 @@ impl Page for Pointer {
         }
     }
 
-    fn enter(&mut self, _: &mut Place<'_>) {
+    fn enter(&mut self, place: &mut Place<'_>) {
         self.top = 0;
-        self.look();
+        self.look(place);
     }
 
-    fn read(&mut self, _: &mut Place<'_>) {
-        self.look();
+    fn read(&mut self, place: &mut Place<'_>) {
+        if self.look(place) {
+            place.redraw();
+        }
     }
 
     fn every_ms(&self) -> Option<u64> {
@@ -298,13 +308,7 @@ impl Page for Pointer {
     }
 
     fn tick(&mut self, place: &mut Place<'_>) -> bool {
-        let is_different = self.look();
-        // The keyboard may have been on something that is there no more.
-        if is_different && place.focus().is_some_and(|part| !self.stops(place).contains(&part)) {
-            place.focus_on(Part::Speed(Device::Mouse));
-            self.come_to(Part::Speed(Device::Mouse));
-        }
-        is_different
+        self.look(place)
     }
 
     fn stops(&self, _: &Place<'_>) -> Vec<Part> {
