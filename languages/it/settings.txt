@@ -422,8 +422,3 @@
 "Change where the address comes from" = "Cambiare da dove viene l'indirizzo"
 "Use the address {address}" = "Usare l'indirizzo {address}"
 "Call this computer {name}" = "Chiamare questo computer {name}"
-
-# The rows of the list. At 640x480 they have room for 38 characters.
-# What the marked one does, below the list.
-# How this start came about, and what is missing in the list.
-# For the administrator who is asked, and what is said when it did not work.
