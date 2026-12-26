@@ -937,7 +937,8 @@ let told = notify::show(&Notification {
   program that text. If the program has ended meanwhile it is started again,
   with the `argument` as its first one. An `argument` that is a path gives the
   program no permission for that file: the program has written it, and not the
-  user. What a program without a window has told only goes away.
+  user. A program without a window is started that way as well, if it has given
+  an `argument`; without one, what it has told only goes away.
 * A program can tell five things in ten seconds; what is more is refused
   with `Error::Busy`. The user can want not to be disturbed, and finds
   everything in the list only. So what has to be known for certain belongs
