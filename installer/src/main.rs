@@ -34,6 +34,11 @@
 //! long as one of them is missing it is refused, and the window names what is. If an
 //! older version is to take the place of one that others need, the window says whose.
 //!
+//! What the program may do is said before it is there: each permission that it asks for stands in the window with
+//! a picture of its own, and whoever says "Install" agrees to them. That holds for everybody who uses the
+//! computer, and each of them can take it back for himself in Settings. A version that takes the place of another
+//! one says what it asks for beyond that, and nothing that was refused before is allowed with it.
+//!
 //! What the window says is put together whenever it is drawn, for the user may
 //! choose another language meanwhile. What the package says of its program is in
 //! the language of the user if the package brings it.
@@ -65,11 +70,12 @@ use duffos_sdk::gui::icons::{self, Icon};
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::painter::Painter;
 use duffos_sdk::gui::theme;
-use duffos_sdk::gui::widgets::{self, Dialog, Look, Touch, pick_file};
+use duffos_sdk::gui::widgets::{self, Dialog, Look, Scrollbar, Touch, pick_file};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
 use duffos_sdk::lang::{Name, Plain, Word, locale, said, shown, t, tf, tr, tr_name};
 use duffos_sdk::notify::{self, Kind, Notification};
 use duffos_sdk::packages::{self, Description, Failure, Head, Here, Key as MakerKey, Maker, Plan, Recovered, fingerprint};
+use duffos_sdk::permissions::{self, Agreement, Word as Permission};
 use duffos_sdk::system::{self, LogLevel};
 use duffos_sdk::{Error, boot, env, println, rights, test_line, users};
 use files::Disk;
@@ -112,6 +118,11 @@ const SIGNED_BY: &str = t!("Signed by");
 const TICK_ROW: i32 = widgets::TICK_LINE + 2;
 /// Blank space between the last box and the buttons, if it is above them.
 const TICKS_GAP: i32 = 6;
+/// Blank space between the facts and what the program will be able to do.
+const ASKS_GAP: i32 = 6;
+/// Blank space between that and what the window says above its buttons, and between that and the buttons.
+const MESSAGE_GAP: i32 = 8;
+const BUTTONS_GAP: i32 = 12;
 
 /// Something the window says, in the language that is in use when it is asked.
 type Words = Box<dyn Fn() -> String>;
@@ -187,6 +198,11 @@ struct View {
     /// The language that is in.
     language: Language,
     facts: Vec<Fact>,
+    /// What the user agrees to with the installation, below the facts.
+    agreement: Option<Agreement>,
+    /// The first permission that shows, where there is not room for all of them, and the bar beside them.
+    first_asked: usize,
+    asks_bar: Scrollbar,
     /// What the window says below the facts: what belongs to the question,
     /// or what came of it.
     message: Option<Words>,
@@ -272,6 +288,107 @@ impl View {
             .collect()
     }
 
+    /// Where the facts end.
+    fn below_facts(&self) -> i32 {
+        INSET + icons::HUGE as i32 + INSET + self.facts.len() as i32 * LINE
+    }
+
+    /// Where the room for the text above the buttons ends.
+    fn above_buttons(&self, bounds: Rect) -> i32 {
+        bounds.h - INSET - theme::CONTROL_HEIGHT - BUTTONS_GAP - self.ticks_height(bounds)
+    }
+
+    /// The permissions that the window names: what is new in this version, or all of them for a program that is new.
+    fn asked(&self) -> Vec<Permission> {
+        self.agreement.iter().flat_map(|agreement| agreement.agreed.new.words()).collect()
+    }
+
+    /// The sentence above them.
+    fn about_asks(&self) -> Option<&'static str> {
+        let agreement = self.agreement.as_ref()?;
+        let is_update = self.package.as_ref().is_some_and(|package| package.plan.replaces.is_some());
+        Some(match (agreement.agreed.new.is_empty(), is_update) {
+            _ if agreement.asks.is_empty() => t!("It asks for no permissions."),
+            (true, _) => t!("It asks for nothing more than the installed version."),
+            (false, true) => t!("This version asks for more than the installed one:"),
+            (false, false) if agreement.is_old => {
+                t!("Made before there were permissions, it will be able to:")
+            }
+            (false, false) => t!("This program will be able to:"),
+        })
+    }
+
+    /// The lines of the text above the buttons, in a window of this size.
+    fn message_lines(&self, bounds: Rect) -> Vec<String> {
+        let room = bounds.w - 2 * INSET - icons::SMALL as i32 - 8;
+        self.message.as_ref().map(|message| widgets::wrap(&message(), (room / CELL_W as i32).max(1) as usize)).unwrap_or_default()
+    }
+
+    /// Where the permissions are, a line for each. As many as there is room for show.
+    fn asks_rect(&self, bounds: Rect) -> Rect {
+        let top = self.below_facts() + ASKS_GAP + LINE;
+        let message = self.message_lines(bounds).len().max(1) as i32 * MESSAGE_LINE;
+        let room = (self.above_buttons(bounds) - message - MESSAGE_GAP - top) / LINE;
+        let rows = (self.asked().len() as i32).min(room.max(1));
+        Rect::new(INSET, top, bounds.w - 2 * INSET, rows * LINE)
+    }
+
+    /// Where the text begins that stands above the buttons.
+    fn message_top(&self, bounds: Rect) -> i32 {
+        let asks = if self.agreement.is_some() { self.asks_rect(bounds).bottom() } else { self.below_facts() };
+        asks + MESSAGE_GAP
+    }
+
+    /// Makes the window as high as what it has to say, as far as the screen has room for that.
+    fn fit(&self) {
+        let bounds = self.bounds();
+        let asks = if self.agreement.is_some() { ASKS_GAP + (1 + self.asked().len() as i32) * LINE } else { 0 };
+        let message = self.message_lines(bounds).len().max(1) as i32 * MESSAGE_LINE;
+        let needed = self.below_facts() + asks + MESSAGE_GAP + message + bounds.h - self.above_buttons(bounds);
+        if needed > bounds.h {
+            self.window.ask_size(bounds.w as usize, needed as usize);
+        }
+    }
+
+    /// Moves the permissions, where not all of them show. Says whether they moved.
+    fn scroll_asks(&mut self, lines: isize) -> bool {
+        let before = self.first_asked;
+        let rows = (self.asks_rect(self.bounds()).h / LINE) as usize;
+        self.first_asked = before.saturating_add_signed(lines).min(self.asked().len().saturating_sub(rows));
+        self.first_asked != before
+    }
+
+    /// Paints what the program will be able to do.
+    fn paint_asks(&self, painter: &mut Painter<'_, '_>, bounds: Rect) {
+        let (Some(about), asked) = (self.about_asks(), self.asked()) else {
+            return;
+        };
+        let rect = self.asks_rect(bounds);
+        let rows = (rect.h / LINE) as usize;
+        let mut room = rect.w;
+        if self.asks_bar.needed() {
+            // Nobody is to agree to what he has not seen without being told that there is more.
+            let which = tf!("{place} of {count}", place = self.first_asked + rows, count = asked.len());
+            let width = font::text_width(&which);
+            painter.text(rect.right() - width, rect.y - LINE, &which, theme::TEXT_MUTED);
+            room -= width + CELL_W as i32;
+        }
+        painter.text_fitted(INSET, rect.y - LINE, tr(about), room, theme::TEXT, font::Weight::Regular);
+        let is_update = self.package.as_ref().is_some_and(|package| package.plan.replaces.is_some());
+        let side = icons::SMALL as i32;
+        for (word, row) in asked.iter().skip(self.first_asked).take(rows).zip(0..) {
+            let y = rect.y + row * LINE;
+            painter.icon(word.icon(), icons::SMALL, INSET + 4, y + (CELL_H as i32 - side) / 2, theme::TEXT);
+            let words = permissions::sentence(*word);
+            let words = if is_update { tf!("New: {what}", what = words) } else { words };
+            let x = INSET + 4 + side + 8;
+            painter.text_fitted(x, y, &words, rect.right() - theme::SCROLLBAR - x, theme::TEXT, font::Weight::Regular);
+        }
+        if self.asks_bar.needed() {
+            self.asks_bar.paint(painter, false);
+        }
+    }
+
     /// What a point of the window is on, of the things that can be pressed.
     fn stop_at(&self, x: i32, y: i32) -> Option<Stop> {
         let bounds = self.bounds();
@@ -308,10 +425,12 @@ impl View {
             y += LINE;
         }
 
-        // Below the facts and above the buttons: how far the copying is,
+        self.paint_asks(&mut painter, bounds);
+
+        // Below that and above the buttons: how far the copying is,
         // or what the window has to say.
-        let top = y + 8;
-        let bottom = bounds.h - INSET - theme::CONTROL_HEIGHT - 12 - self.ticks_height(bounds);
+        let top = self.message_top(bounds);
+        let bottom = self.above_buttons(bounds);
         let status = self.status.as_ref().map(|status| status()).unwrap_or_default();
         if let Some((done, all)) = self.progress {
             let bar = Rect::new(INSET, top + 4, bounds.w - 2 * INSET, 8);
@@ -320,12 +439,12 @@ impl View {
             let filled = (bar.w as u64 * done.min(all)).checked_div(all).map_or(bar.w, |filled| filled as i32);
             painter.round(Rect::new(bar.x, bar.y, filled.clamp(8, bar.w.max(8)), bar.h), 4, theme::ACCENT_MARK);
             painter.text(INSET, bar.bottom() + 10, &fit(&status, bounds.w - 2 * INSET), theme::TEXT_MUTED);
-        } else if let Some(message) = &self.message {
+        } else if self.message.is_some() {
             let sign = if self.warning { Icon::Warning } else { Icon::Info };
             let side = icons::SMALL as i32;
             painter.icon(sign, icons::SMALL, INSET, top + (MESSAGE_LINE - side) / 2, theme::ACCENT);
             let left = INSET + side + 8;
-            let mut lines = widgets::wrap(&message(), cells(bounds.w - left - INSET));
+            let mut lines = self.message_lines(bounds);
             // What does not fit above the buttons ends in dots.
             let room = ((bottom - top) / MESSAGE_LINE).max(1) as usize;
             if lines.len() > room {
@@ -359,7 +478,12 @@ impl View {
         }
     }
 
-    fn draw(&self) {
+    fn draw(&mut self) {
+        let bounds = self.bounds();
+        self.scroll_asks(0);
+        let asks = self.asks_rect(bounds);
+        let track = Rect::new(asks.right() - theme::SCROLLBAR, asks.y, theme::SCROLLBAR, asks.h);
+        self.asks_bar.set(track, self.asked().len(), (asks.h / LINE) as usize, self.first_asked);
         if let Some(file) = &self.file {
             self.window.set_title(&format!("{file} - {}", tr(TITLE)));
         }
@@ -400,6 +524,9 @@ impl View {
                 let next = if key.modifiers.shift { at + stops.len() - 1 } else { at + 1 };
                 self.focus = stops[next % stops.len()];
             }
+            // Where not all permissions show, for whoever has no wheel.
+            (Key::PageUp, _) => drop(self.scroll_asks(-1)),
+            (Key::PageDown, _) => drop(self.scroll_asks(1)),
             (Key::Left | Key::Up, Stop::Button(index)) => self.focus = Stop::Button(index.saturating_sub(1)),
             (Key::Right | Key::Down, Stop::Button(index)) => self.focus = Stop::Button((index + 1).min(last)),
             _ => {}
@@ -444,11 +571,24 @@ impl View {
                     Some(chosen) => return chosen,
                     None => true,
                 },
+                WindowEvent::MouseMove { x, y } if self.asks_bar.dragging() => {
+                    self.asks_bar.drag(x, y).is_some_and(|first| self.scroll_asks(first as isize - self.first_asked as isize))
+                }
                 WindowEvent::MouseMove { x, y } => {
                     let over = self.stop_at(x, y);
                     core::mem::replace(&mut self.hovered, over) != over
                 }
                 WindowEvent::MouseLeave => self.hovered.take().is_some(),
+                WindowEvent::Wheel { delta, .. } => self.scroll_asks(delta as isize),
+                WindowEvent::MouseDown { x, y, button: MouseButton::Left, .. }
+                    if self.asks_bar.needed() && self.asks_bar.contains(x, y) =>
+                {
+                    self.asks_bar.press(x, y).is_some_and(|first| self.scroll_asks(first as isize - self.first_asked as isize))
+                }
+                WindowEvent::MouseUp { button: MouseButton::Left, .. } if self.asks_bar.dragging() => {
+                    self.asks_bar.release();
+                    false
+                }
                 WindowEvent::MouseDown {
                     x,
                     y,
@@ -529,6 +669,7 @@ impl View {
         self.warning = false;
         self.status = None;
         self.buttons = alloc::vec![action, t!("Cancel")];
+        self.fit();
         // The question is told as the user reads it, the answer in English.
         let boxes: String = self.ticks.iter().map(|(words, ticked)| format!(" ({}) {}", mark(*ticked), tr(words))).collect();
         test_line!(
@@ -628,6 +769,17 @@ impl View {
         ];
     }
 
+    /// Finds out what the program will be able to do, for the user to agree to.
+    fn read_asks(&mut self, package: &Package) {
+        self.agreement = Agreement::to(&package.file, &package.head, &package.plan);
+        let Some(agreement) = &self.agreement else {
+            test_line!("installer", "nobody can tell what it asks for");
+            return;
+        };
+        let old = if agreement.is_old { " (its file does not say so)" } else { "" };
+        test_line!("installer", "the program asks for: {}{old}; new are: {}", agreement.asks, agreement.agreed.new);
+    }
+
     /// Says what the package is for in the language in use, if that is another
     /// one now. The package is read again only then: another size of the window
     /// asks nothing of the disk, and the file may be gone by now.
@@ -669,6 +821,19 @@ fn tick_width(words: &'static str) -> i32 {
 /// How a box shows in the lines for the test scenarios.
 fn mark(ticked: bool) -> char {
     if ticked { 'x' } else { ' ' }
+}
+
+/// Writes down what the user has agreed to. Without that he is asked when the program needs something.
+fn keep(agreement: &Agreement, name: &str) {
+    let words = agreement.agreed.new.words().map(Permission::shown).collect::<Vec<_>>().join(", ");
+    match agreement.keep() {
+        Ok(()) if words.is_empty() => {}
+        Ok(()) => log(LogLevel::Info, &format!("Allowed {name}: {words} (when it was installed)")),
+        Err(error) => {
+            log(LogLevel::Warn, &format!("Installer — what {name} may do was not written down: {}", error.message()));
+            test_line!("installer", "could not write down what it may do: {}", error.message());
+        }
+    }
 }
 
 /// The question before an installation, which the window has as its
@@ -764,6 +929,9 @@ fn main() -> i32 {
         about: String::new(),
         language: Language::ENGLISH,
         facts: Vec::new(),
+        agreement: None,
+        first_asked: 0,
+        asks_bar: Scrollbar::new(true),
         message: None,
         warning: false,
         status: None,
@@ -872,6 +1040,7 @@ fn main() -> i32 {
         plan.folder
     );
     test_line!("installer", "signed by {}", plan.maker);
+    view.read_asks(&package);
     view.heading = {
         let package = package.clone();
         Box::new(move || question(&package))
@@ -962,6 +1131,9 @@ fn main() -> i32 {
                 _ => format!(", signed by {}", plan.maker),
             };
             log(LogLevel::Ok, &format!("{done}{signed_by}"));
+            if let Some(agreement) = &view.agreement {
+                keep(agreement, &description.name);
+            }
             test_line!("installer", "installed {} {} in {}", description.id, description.version, plan.folder);
             if let Some(installed) = view.facts.last_mut() {
                 let version = description.version.clone();

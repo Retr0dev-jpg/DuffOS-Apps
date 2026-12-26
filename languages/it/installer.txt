@@ -33,6 +33,16 @@
 "A later version is needed by {programs}." = "Una versione successiva serve a {programs}."
 "Put a shortcut on the desktop" = "Metti un collegamento sul desktop"
 
+# --- What the program will be able to do -------------------------------------------
+# A line of 60 letters, and below it what the program asks for, a line for each: "Usare la rete".
+
+"This program will be able to:" = "Questo programma potrà:"
+"It asks for no permissions." = "Non chiede nessun permesso."
+"It asks for nothing more than the installed version." = "Non chiede nulla di più della versione installata."
+"This version asks for more than the installed one:" = "Questa versione chiede di più di quella installata:"
+"Made before there were permissions, it will be able to:" = "Creato prima che ci fossero i permessi, potrà:"
+"New: {what}" = "Nuovo: {what}"
+
 # --- Trusting a maker -------------------------------------------------------------
 
 "Trust this maker from now on" = "Fidati di questo autore d'ora in poi"
