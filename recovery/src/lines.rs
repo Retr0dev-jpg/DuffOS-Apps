@@ -52,19 +52,22 @@ pub struct Known {
     has_failed: bool,
     is_settled: bool,
     has_gone_back: bool,
+    in_record: Option<String>,
 }
 
 impl Known {
     /// `is_settled`: this start has run for so long that the system has said by now whether
     /// there is a version before. `has_gone_back`: this program has had the next start take
-    /// that one, which the system does not say.
-    pub fn look(is_settled: bool, has_gone_back: bool) -> Self {
+    /// that one, which the system does not say. `in_record`: the version before that stands
+    /// in the boot record since this program has repaired it. The system reads that once.
+    pub fn look(is_settled: bool, has_gone_back: bool, in_record: Option<String>) -> Self {
         Self {
             info: boot::info().ok(),
             programs: packages::installed(),
             has_failed: fs::exists(FAILURE),
             is_settled,
             has_gone_back,
+            in_record,
         }
     }
 
@@ -74,7 +77,7 @@ impl Known {
 
     /// The version one can go back to.
     pub fn before(&self) -> Option<&str> {
-        self.info.as_ref().and_then(|info| info.before.as_deref())
+        self.info.as_ref().and_then(|info| info.before.as_deref()).or(self.in_record.as_deref())
     }
 
     /// Whether the next start was asked to check the disk.

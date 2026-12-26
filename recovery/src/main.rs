@@ -112,6 +112,8 @@ struct App {
     known: Known,
     /// The version before is the one of the next start.
     has_gone_back: bool,
+    /// The version before, as the boot record has it since it was repaired.
+    in_record: Option<String>,
     /// The line the keyboard is on, or was on last.
     line: usize,
     /// The button it is on, if it is on one.
@@ -136,7 +138,8 @@ impl App {
 
     /// Looks again. Says whether anything is different now.
     fn look(&mut self) -> bool {
-        let known = Known::look(time::uptime_ms().saturating_sub(self.opened) >= SETTLED_MS, self.has_gone_back);
+        let is_settled = time::uptime_ms().saturating_sub(self.opened) >= SETTLED_MS;
+        let known = Known::look(is_settled, self.has_gone_back, self.in_record.clone());
         mem::replace(&mut self.known, known) != self.known
     }
 
@@ -574,6 +577,12 @@ impl App {
             return;
         };
         let result = repair.join();
+        if result.is_ok() {
+            // The system could not read the record while the partition was in use, and does
+            // not read one again that was damaged.
+            let before = update::versions().ok().and_then(|versions| versions.before);
+            self.in_record = before.filter(|before| !before.eq_ignore_ascii_case(&system::version()));
+        }
         self.look();
         self.draw();
         match result {
@@ -733,8 +742,9 @@ fn main() -> i32 {
         window,
         picture: picture.unwrap_or(Icon::Warning),
         opened: time::uptime_ms(),
-        known: Known::look(false, false),
+        known: Known::look(false, false, None),
         has_gone_back: false,
+        in_record: None,
         line: 0,
         button: None,
         hovered: None,
