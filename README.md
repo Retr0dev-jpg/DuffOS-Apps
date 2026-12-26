@@ -287,9 +287,10 @@ fn main() -> i32 {
   `disk` (the disks as such: a program can read any sector, and write to the
   part it has claimed; Install DuffOS works with it), `usb` (devices on the USB
   that no driver of the system wants: a program takes an interface for itself
-  and moves bytes over it; the list is for every program; `prompt/src/usb.rs`
-  and `print/src/usb.rs` are the examples), `users` (who uses the computer,
-  making and changing them, locking the screen, signing out; whoever is needed
+  and moves bytes over it; the list is for every program, and one that is not of
+  the system takes a device with the word `printer`, `camera` or `usb`;
+  `prompt/src/usb.rs` and `print/src/usb.rs` are the examples), `users` (who uses
+  the computer, making and changing them, locking the screen, signing out; whoever is needed
   for it is asked by the system, and no password comes by the program),
   `rights` (having an administrator asked; see below), `update` (reading,
   checking and writing a new version of the system, `prepare`, which says
@@ -395,9 +396,10 @@ For anything else the line `asks` has to name one of these words:
 | `camera`, `usb` | To use a camera, or another device on the USB. |
 | `microphone` | To hear what is said in the room. The system does not record sound yet. |
 
-The user reads your `asks` line before he installs the program, as sentences,
-and again when a new version asks for more. A program that is started from its
-file asks when it first does something of the kind: the panel of the system
+The user reads your `asks` line in the Installer before he installs the program,
+as sentences, and again when a new version asks for more. A program that is
+started from its file, or that *Programs and Updates* has installed from a
+catalogue, asks when it first does something of the kind: the panel of the system
 names all its words at once, and the call waits until there is an answer. Ask
 for as little as you can: files that the user opens, drops, pastes or chooses
 need no permission at all. Whatever you ask for can be switched off in Settings
