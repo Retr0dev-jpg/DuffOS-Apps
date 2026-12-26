@@ -11,7 +11,7 @@
 "Size|column" = "Spazio"
 "Free|column" = "Liberi"
 # How a volume is doing: a column of about fifteen letters.
-"DuffOS runs from it" = "In uso da DuffOS"
+"Runs DuffOS" = "Esegue DuffOS"
 "Cannot be read" = "Non leggibile"
 "Opened" = "Aperto"
 # Below the table.

@@ -72,10 +72,11 @@ struct Columns {
 
 impl Columns {
     fn of(area: Rect) -> Self {
-        let (number, size) = (BESIDE_MARK + 26, 76);
-        // What is left is shared by what is made of words.
+        let (number, size) = (BESIDE_MARK + 26, 74);
+        // What is left is shared by what is made of words. As wide as the window is at first,
+        // "volume of Linux", "BitLocker" and "Can only be read" have room there.
         let words = (area.w - 2 * NEAR - number - 2 * size).max(0);
-        let (name, format) = (words * 38 / 100, words * 22 / 100);
+        let (name, format) = (words * 39 / 100, words * 24 / 100);
         let mut x = area.x + NEAR;
         let mut next = |width: i32| {
             let column = (x, width - 10);
@@ -88,7 +89,8 @@ impl Columns {
             format: next(format),
             size: next(size),
             free: next(size),
-            state: next(words - name - format),
+            // Nothing stands behind it that it has to keep away from.
+            state: next(words - name - format + 10),
         }
     }
 }

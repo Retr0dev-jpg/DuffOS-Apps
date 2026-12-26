@@ -65,7 +65,7 @@ impl Found {
 fn known(volume: &Volume) -> Known {
     let is_open = volume.path.is_some();
     let state = match volume.remark() {
-        _ if volume.is_root => Some(said!("DuffOS runs from it")),
+        _ if volume.is_root => Some(said!("Runs DuffOS")),
         // Nobody opens it, and nobody is to.
         _ if volume.is_system => None,
         // The column beside it has the format already.

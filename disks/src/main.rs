@@ -39,12 +39,12 @@ use alloc::rc::Rc;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use drives::disks::{self, name_of};
+use drives::disks::{self, model_of, name_of};
 use duffos_disks::Piece;
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::widgets::{Edited, Scrollbar};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
-use duffos_sdk::lang::{Said, locale, shown, tr};
+use duffos_sdk::lang::{Said, locale, shown, tf, tr};
 use duffos_sdk::notify;
 use duffos_sdk::thread::{self, JoinHandle};
 use duffos_sdk::volumes::Volume;
@@ -134,6 +134,8 @@ struct App {
     checks_at_start: bool,
     /// What came of the last thing that was done, until something else is.
     said: String,
+    /// What is said of a disk, by its number, once it is not in the list any more.
+    farewell: Option<(u32, String)>,
     /// Somebody wants to close the window while a disk is written to.
     was_warned: bool,
     focus: Stop,
@@ -216,11 +218,20 @@ impl App {
         if is_new {
             let before = self.found().cloned();
             let first = self.marked().map(|piece| piece.run.first);
-            self.disks = found;
-            let place = before.and_then(|before| self.disks.iter().position(|found| found.is(&before)));
-            if place.is_none() {
-                self.said.clear();
-                self.pieces_above = 0;
+            let count = core::mem::replace(&mut self.disks, found).len();
+            let place = before.as_ref().and_then(|before| self.disks.iter().position(|found| found.is(before)));
+            match before {
+                Some(gone) if place.is_none() => {
+                    let farewell = self.farewell.take().filter(|(disk, _)| *disk == gone.disk.number);
+                    let taken_out = || tf!("The disk {disk} was taken out.", disk = model_of(&gone.disk));
+                    self.say(farewell.map_or_else(taken_out, |(_, words)| words));
+                    self.pieces_above = 0;
+                    // It was that disk that something was to be done with, and no other one.
+                    self.wanted = None;
+                }
+                // It may be back, or it is another one that has gone.
+                _ if count != self.disks.len() => self.said.clear(),
+                _ => {}
             }
             self.disk = place.unwrap_or(0);
             // Of a partition that has gone the free room is marked that it has left.
@@ -312,7 +323,9 @@ impl App {
     /// What had the keyboard may not be there any more.
     fn keep_focus(&mut self) {
         let stops = self.stops(self.bounds());
-        if !stops.iter().any(|(stop, _)| *stop == self.focus) {
+        // As long as there are no disks to choose from, what will have it waits for them.
+        let is_waiting = self.page == Page::Disks && self.found().is_none();
+        if !is_waiting && !stops.iter().any(|(stop, _)| *stop == self.focus) {
             let first = if self.page == Page::Disks { Stop::Pieces } else { Stop::Button(0) };
             self.focus_on(first);
         }
@@ -616,6 +629,7 @@ fn main() -> i32 {
         checked: None,
         checks_at_start: boot::info().is_ok_and(|info| info.offers.contains(&boot::NextStart::Check)),
         said: String::new(),
+        farewell: None,
         was_warned: false,
         focus: Stop::Disks,
         hovered: None,

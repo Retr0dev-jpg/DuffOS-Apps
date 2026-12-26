@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 
 use check::{Findings, NotBegun};
 use drives::disks::{model_of, name_of};
-use duffos_disks::{Failed, Left, Obstacle, Plan, Wish, Why, Writing, can, is_the_word, word};
+use duffos_disks::{Failed, Left, Obstacle, Plan, Wish, Why, Writing, can, is_not_ours, is_the_word, word};
 use duffos_fs::VolumeKind;
 use duffos_fs::probe::Content;
 use duffos_sdk::disk::{NotTaken, OpenDisk};
@@ -175,7 +175,7 @@ impl App {
         let found = self.found()?;
         let is_free = self.marked().is_some_and(|piece| piece.number.is_none());
         match found.view() {
-            None => found.refused().map(Obstacle::Refused),
+            None => found.refused().map(Obstacle::Refused).or_else(|| is_not_ours(self.marked()?)),
             Some(view) => {
                 // What is in the way of a new partition is in the way of all of them.
                 let wish = if is_free { Action::New } else { Action::Format };
@@ -215,7 +215,10 @@ impl App {
                 (_, None) => false,
                 (Some(view), Some(wish)) => can(view, found.refused(), wish).is_ok(),
                 // An administrator is asked first, and then the disk is read.
-                (None, Some(_)) => found.refused().is_none(),
+                (None, Some(wish)) => {
+                    let is_ours = || self.marked().is_some_and(|piece| is_not_ours(piece).is_none());
+                    found.refused().is_none() && (!matches!(wish, Wish::Format(_)) || is_ours())
+                }
             },
         }
     }
@@ -345,9 +348,19 @@ impl App {
     }
 
     /// Says what came of something, below the table.
-    fn say(&mut self, words: String) {
+    pub fn say(&mut self, words: String) {
         test_line!("disks", "says: {words}");
         self.said = words;
+    }
+
+    /// Says what has become of a disk that goes. It is said when the list does not have it any
+    /// more, for what was said of a disk until then goes with it.
+    fn say_farewell(&mut self, disk: u32, words: String) {
+        if self.disks.iter().any(|found| found.disk.number == disk) {
+            self.farewell = Some((disk, words));
+        } else {
+            self.say(words);
+        }
     }
 
     /// Asks before a whole disk is erased. A word has to be typed, for a click is made too
@@ -854,10 +867,10 @@ impl App {
     fn has_answered(&mut self, volume: Volume, ejects: bool, result: Result<(), FsError>) {
         self.look(None);
         match result {
-            Ok(()) if ejects => self.say(tf!("The disk {disk} was closed.", disk = volume.title())),
+            Ok(()) if ejects => self.say_farewell(volume.disk, tf!("The disk {disk} was closed.", disk = volume.title())),
             Ok(()) => self.begin_check(&volume, false),
             Err(error) if error == files::error(Error::DiskRemoved) => {
-                self.say(tf!("The disk {disk} was taken out.", disk = volume.title()));
+                self.say_farewell(volume.disk, tf!("The disk {disk} was taken out.", disk = volume.title()));
             }
             Err(error) if ejects => {
                 self.ask(check::not_ejected(&volume, error));
