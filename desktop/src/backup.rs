@@ -44,8 +44,9 @@ impl Seen {
 pub struct Backups {
     /// In safe mode nothing begins by itself.
     is_off: bool,
-    /// Somebody has just signed in.
-    is_new: bool,
+    /// There is a reason that nothing was begun for yet: somebody has just signed in, or
+    /// there was one while a backup was being made.
+    is_waiting: bool,
     looked_at: u64,
     /// What there was then.
     before: Seen,
@@ -56,7 +57,7 @@ pub struct Backups {
 impl Backups {
     pub fn new() -> Self {
         let is_off = boot::info().is_ok_and(|info| info.safe);
-        Self { is_off, is_new: true, looked_at: time::uptime_ms(), before: Seen::now(), running: None }
+        Self { is_off, is_waiting: true, looked_at: time::uptime_ms(), before: Seen::now(), running: None }
     }
 
     /// Begins one if there is a reason to.
@@ -69,11 +70,13 @@ impl Backups {
         self.running.take_if(|child| !matches!(child.wait_timeout(0), Ok(None)));
         let (now, before) = (Seen::now(), &self.before);
         // Whoever has just chosen another disk begins the first backup himself.
-        let is_time = before.target == now.target && (self.is_new || now.day != before.day || now.is_there && !before.is_there);
-        if is_time && !now.target.is_empty() && self.running.is_none() {
+        let is_time = before.target == now.target && (self.is_waiting || now.day != before.day || now.is_there && !before.is_there);
+        // One that works meanwhile may be about to end: on a disk that has just come back.
+        self.is_waiting = is_time && self.running.is_some();
+        if is_time && !self.is_waiting && !now.target.is_empty() {
             self.start();
         }
-        (self.is_new, self.before) = (false, now);
+        self.before = now;
     }
 
     fn start(&mut self) {
