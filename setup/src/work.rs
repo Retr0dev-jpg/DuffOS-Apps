@@ -159,13 +159,14 @@ fn finished(step: Step, number: u32, job: Job) -> Option<String> {
     })
 }
 
-/// Names everything that a volume has lost. The window has room for a few of them only.
+/// Names everything that a volume has lost, but for the files of users ([`in_log`]). The window
+/// has room for a few of them only.
 fn tell_what_is_lost(repaired: &Repaired, number: u32) {
     let Repaired { damage, damaged, renamed, recovered_in } = repaired;
     log(LogLevel::Warn, &format!("The volume of DuffOS on disk {number} was damaged ({damage}); it is repaired"));
     for (places, what) in [(damaged, "is damaged, or something in it is gone"), (renamed, "has this name now")] {
         for path in &places.paths {
-            log(LogLevel::Warn, &format!("Repaired: {path} {what}"));
+            log(LogLevel::Warn, &format!("Repaired: {} {what}", in_log(path)));
         }
         if places.more > 0 {
             log(LogLevel::Warn, &format!("Repaired: {} more, each {what}", places.more));
@@ -211,15 +212,17 @@ fn tell_the_log(result: &Result<Done, Failed>, version: &str, number: u32, job: 
     }
 }
 
-/// The same for the log, which everybody can read: on a computer with accounts what the files of
-/// a user are called is his own affair.
+/// The same for the log.
 fn without_name(failed: &Failed) -> Failed {
     let mut failed = failed.clone();
-    if let Why::From(path, _) | Why::To(path, _) | Why::Differs(path) = &mut failed.why
-        && users::has_accounts()
-        && is_private(path)
-    {
-        *path = String::from("a file of a user");
+    if let Why::From(path, _) | Why::To(path, _) | Why::Differs(path) = &mut failed.why {
+        *path = String::from(in_log(path));
     }
     failed
+}
+
+/// What the log calls a file, which everybody can read: on a computer with accounts what the files
+/// of a user are called is his own affair.
+fn in_log(path: &str) -> &str {
+    if users::has_accounts() && is_private(path) { "a file of a user" } else { path }
 }
