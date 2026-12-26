@@ -14,7 +14,7 @@ use duffos_sdk::gui::window::Poster;
 use duffos_sdk::sync::{Mutex, Receiver, Sender, channel};
 use duffos_sdk::system::{self, LogLevel};
 use duffos_sdk::update::{self, NotEntered, NotTaken, Stage, Update, Versions};
-use duffos_sdk::{Error, files, test_line, thread, time};
+use duffos_sdk::{Error, boot, files, rights, test_line, thread, time};
 
 use super::{log_prepared, log_refusal, what_it_does};
 
@@ -47,7 +47,12 @@ pub enum Job {
 /// What came of it.
 pub enum Answer {
     Looked(Result<Versions, NotEntered>),
+    /// The same as far as everybody may know it: an administrator has not allowed more yet.
+    Glimpsed(Result<Versions, NotEntered>),
     Checked(Result<Update, NotTaken>),
+    /// The file is an update to this version, from the makers of DuffOS, and an administrator
+    /// has to allow what comes next.
+    NeedsAdministrator(String),
     Taken(Result<(), NotTaken>),
     WentBack(Result<(), NotEntered>),
 }
@@ -170,8 +175,8 @@ impl Work {
     fn run(mut self, jobs: &Receiver<Job>, answers: &Sender<Answer>) {
         for job in jobs.iter() {
             let answer = match job {
-                Job::Look => Answer::Looked(patiently(update::versions)),
-                Job::Check(file) => Answer::Checked(self.check(&file)),
+                Job::Look => look(),
+                Job::Check(file) => self.check(&file),
                 Job::Take(file, update) => Answer::Taken(self.take(&file, &update)),
                 Job::GoBack(version) => Answer::WentBack(go_back(&version)),
             };
@@ -183,14 +188,23 @@ impl Work {
         }
     }
 
-    fn check(&mut self, file: &str) -> Result<Update, NotTaken> {
+    fn check(&mut self, file: &str) -> Answer {
         // What is before the files in it is a few kilobytes.
         let all = files::metadata(file).map_or(0, |found| found.size);
-        let checked = patiently(|| update::check_file(file, |_, done| self.goes_on(Far { done, all, ..Far::default() })));
+        let mut checked = patiently(|| update::check_file(file, |_, done| self.goes_on(Far { done, all, ..Far::default() })));
+        if let Err(NotTaken::NotEntered(NotEntered::System(error))) = &checked
+            && rights::needs_administrator(*error)
+        {
+            // The one who is asked reads which version it is about.
+            match update::known(file) {
+                Ok(known) => return Answer::NeedsAdministrator(known.head.description.version),
+                Err(why) => checked = Err(why),
+            }
+        }
         if let Err(why) = &checked {
             log_refusal(file, why);
         }
-        checked
+        Answer::Checked(checked)
     }
 
     fn take(&mut self, file: &str, update: &Update) -> Result<(), NotTaken> {
@@ -226,6 +240,22 @@ impl Work {
         }
         goes_on
     }
+}
+
+/// Looks which versions there are. That stands on the partition the computer starts from,
+/// which is everybody's: on a computer with accounts an administrator has to allow it. Until
+/// one is asked for something, what the system tells everybody is enough.
+fn look() -> Answer {
+    match patiently(update::versions) {
+        Err(NotEntered::System(error)) if rights::needs_administrator(error) => Answer::Glimpsed(glimpse()),
+        looked => Answer::Looked(looked),
+    }
+}
+
+/// What the system has read itself when it started.
+fn glimpse() -> Result<Versions, NotEntered> {
+    let info = boot::info().map_err(NotEntered::System)?;
+    Ok(Versions { next: None, before: info.before, waiting: None, used: None, on_trial: None, failed: info.failed })
 }
 
 /// Does something with the partition the computer starts from, and does it again if somebody

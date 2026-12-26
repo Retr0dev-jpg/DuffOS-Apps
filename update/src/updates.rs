@@ -23,7 +23,7 @@ use duffos_sdk::notify::{self, Kind, Notification};
 use duffos_sdk::packages::{Maker, PackError};
 use duffos_sdk::programs::types;
 use duffos_sdk::update::{ENDING, NotEntered, NotTaken, Refusal, Stage, Update, Versions};
-use duffos_sdk::{env, rights, system, test_line, time};
+use duffos_sdk::{Error, env, rights, system, test_line, time};
 
 use super::work::{Answer, Job, Worker};
 
@@ -191,6 +191,11 @@ pub struct Page {
     /// The version that runs.
     runs: String,
     seen: Seen,
+    /// It is only what everybody may know. Whether an update waits is not among that, nor
+    /// whether somebody has gone back: an administrator has to allow a look at it.
+    is_glimpse: bool,
+    /// The user wants to go back, and is asked as soon as all is known.
+    wants_back: bool,
     state: State,
     /// The work was to stop, and has not yet.
     is_stopping: bool,
@@ -228,6 +233,8 @@ pub fn run(window: Rc<Window>, file: Option<String>) {
         worker: None,
         runs: system::version(),
         seen: Seen::Nothing,
+        is_glimpse: false,
+        wants_back: false,
         state: State::Rest,
         is_stopping: false,
         next_file: None,
@@ -264,6 +271,12 @@ pub fn run(window: Rc<Window>, file: Option<String>) {
             page.handle(event);
         }
         page.take_answers();
+        if !page.is_glimpse && !page.is_at_work() && core::mem::take(&mut page.wants_back) {
+            // It can be that somebody has gone back already, and then there is another button.
+            if page.acts().row == Some(Act::GoBack) {
+                page.go_back();
+            }
+        }
         if page.next_look().is_some_and(|at| at <= time::uptime_ms()) {
             page.look();
         }
@@ -407,6 +420,14 @@ impl Page {
     fn go_back(&mut self) {
         let Seen::Versions(Versions { before: Some(before), waiting, on_trial, .. }) = &self.seen else { return };
         let (before, runs) = (before.clone(), &self.runs);
+        if self.is_glimpse {
+            // What the question has to say is not known yet.
+            if self.is_allowed(&said!("Go back to DuffOS {version}", version = Plain(&before))) {
+                self.wants_back = true;
+                self.look();
+            }
+            return;
+        }
         let mut text = if on_trial.is_none() {
             tf!(
                 "From the next start on DuffOS {before} is used, with the programs that came with it. DuffOS {runs} stays on the disk, and you can go back to it the same way. Your files, your settings and the programs you have installed stay as they are.",
@@ -446,14 +467,18 @@ impl Page {
         }
     }
 
-    /// Whether the one in front of the computer may do that, and wants to.
+    /// Whether the one in front of the computer may do that, and wants to. On a computer with
+    /// accounts an administrator is asked, once: his yes holds until the window goes.
     fn is_allowed(&mut self, wish: &dyn Say) -> bool {
         let answer = rights::as_administrator(wish);
         self.stale = true;
-        if let Err(error) = &answer {
-            test_line!("update", "not as administrator: {}", error.message());
+        let Err(error) = answer else { return true };
+        test_line!("update", "not as administrator: {}", error.message());
+        // Whoever has left the question knows why nothing happens.
+        if error != Error::Cancelled {
+            self.ask(Dialog::message(tr("No administrator could be asked"), &sentence(&error)).warning());
         }
-        answer.is_ok()
+        false
     }
 
     /// Lets the user answer a question in front of the page.
@@ -546,8 +571,10 @@ impl Page {
         while let Some(answer) = self.worker.as_mut().and_then(Worker::answer) {
             self.stale = true;
             match answer {
-                Answer::Looked(found) => self.found(found),
+                Answer::Looked(found) => self.found(found, false),
+                Answer::Glimpsed(found) => self.found(found, true),
                 Answer::Checked(checked) => self.checked(checked),
+                Answer::NeedsAdministrator(version) => self.ask_for_the_check(&version),
                 Answer::Taken(taken) => self.taken(taken),
                 Answer::WentBack(went) => self.went_back(went),
             }
@@ -562,7 +589,8 @@ impl Page {
         }
     }
 
-    fn found(&mut self, found: Result<Versions, NotEntered>) {
+    fn found(&mut self, found: Result<Versions, NotEntered>, is_glimpse: bool) {
+        self.is_glimpse = is_glimpse;
         self.seen = match found {
             Ok(versions) => {
                 if versions.on_trial.is_some() {
@@ -584,6 +612,21 @@ impl Page {
         } else if !self.acts().iter().any(|act| act == self.focus) {
             self.focus = self.first_focus();
         }
+    }
+
+    /// The file is an update that DuffOS takes. Everything behind that is looked at on the
+    /// disk, so an administrator is asked now, and for all of it.
+    fn ask_for_the_check(&mut self, version: &str) {
+        let State::Reads(file) = &self.state else { return };
+        let file = file.clone();
+        if !self.is_stopping
+            && self.is_allowed(&said!("Update to DuffOS {version}", version = Plain(version)))
+            && self.begin(Job::Look)
+            && self.begin(Job::Check(file))
+        {
+            return;
+        }
+        self.change(State::Rest);
     }
 
     fn checked(&mut self, checked: Result<Update, NotTaken>) {

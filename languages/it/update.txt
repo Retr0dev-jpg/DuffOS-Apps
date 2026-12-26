@@ -17,9 +17,7 @@
 "Go back" = "Torna indietro"
 "Keep this version" = "Tieni questa"
 "From a file..." = "Da un file..."
-"Restart now" = "Riavvia ora"
 "Later" = "Più tardi"
-"Install" = "Installa"
 "Try again" = "Riprova"
 "Stop" = "Interrompi"
 "Go on" = "Continua"
@@ -72,6 +70,7 @@
 "DuffOS {version} is not tried then." = "DuffOS {version} non verrà provato."
 # What an administrator is asked for.
 "Go back to DuffOS {version}" = "Tornare a DuffOS {version}"
+"No administrator could be asked" = "Non è stato possibile chiedere a un amministratore"
 "Going back to DuffOS {version}..." = "Ritorno a DuffOS {version}..."
 "DuffOS {version} is not used again" = "Non si è potuti tornare a DuffOS {version}"
 
