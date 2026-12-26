@@ -597,17 +597,19 @@ impl View {
         let generation = fs::generation();
         if generation != self.looked {
             self.looked = generation;
-            self.window.set_unsaved(!self.opened.changed().is_empty());
+            self.window.set_unsaved(!self.opened.own(&mut Disk).is_empty());
         }
     }
 
-    /// Whether the window may close, and the copies with it. Asks if one of them was changed.
+    /// Whether the window may close, and the copies with it. Asks if one of them was changed, or
+    /// something was saved beside them.
     fn may_close(&mut self) -> bool {
-        let changed = self.opened.changed();
-        let text = match changed[..] {
-            [] => return true,
-            [name] => tf!("You have changed the copy of {name}. It is deleted with this window, and the archive has {name} as it was.", name = name),
-            _ => tf!("You have changed copies of {count} files. They are deleted with this window, and the archive has the files as they were.", count = changed.len()),
+        let own = self.opened.own(&mut Disk);
+        let text = match (&own.changed[..], &own.added[..]) {
+            ([], []) => return true,
+            ([name], []) => tf!("You have changed the copy of {name}. It is deleted with this window, and the archive has {name} as it was.", name = name),
+            ([], [name]) => tf!("You have saved {name} beside what you have opened here. It is deleted with this window, and is not in the archive.", name = name),
+            (changed, added) => tf!("You have changed or saved {count} files where the copies are. They are deleted with this window, and the archive has nothing of that.", count = changed.len() + added.len()),
         };
         self.window.close_prompting();
         let dialog = Dialog::confirm(tr("Delete what you have changed?"), &text, &[tr("Delete"), tr("Cancel")]);
@@ -767,7 +769,9 @@ impl View {
 
     /// Unpacks a file to where it is only for a while. Returns the path.
     fn copy_of(&mut self, entry: &Metadata) -> Result<String, Failure> {
-        let into = self.opened.folder_for(Kind::stem(self.name()));
+        // It is called as a file here can be called.
+        let name = duffos_archive::safe_name(&entry.name)?;
+        let into = self.opened.folder_for(&mut Disk, Kind::stem(self.name()), &name)?;
         let heading = tf!("Opening {name}...", name = entry.name);
         let folder = String::from(self.folder());
         let Some(contents) = self.contents.take() else { return Err(Failure::Disk(FsError::NotFound)) };
@@ -788,11 +792,9 @@ impl View {
         });
         self.contents = Some(contents);
         self.generation = fs::generation();
-        // It is called as a file here can be called.
-        let name = duffos_archive::safe_name(&entry.name)?;
         let copy = path::join(&into, &name);
-        // Also if it did not come to its end: what is there of it is to go as well.
-        self.opened.note(&copy);
+        // Also if it did not come to its end: its folder is to go as well.
+        self.opened.note(&mut Disk, &copy);
         result.map(|()| copy)
     }
 

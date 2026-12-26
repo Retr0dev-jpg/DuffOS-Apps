@@ -40,7 +40,8 @@
 # The question when the window is closed. The button is "Delete".
 "Delete what you have changed?" = "Eliminare le tue modifiche?"
 "You have changed the copy of {name}. It is deleted with this window, and the archive has {name} as it was." = "Hai modificato la copia di {name}. Viene eliminata con questa finestra, e nell'archivio {name} resta com'era."
-"You have changed copies of {count} files. They are deleted with this window, and the archive has the files as they were." = "Hai modificato le copie di {count} file. Vengono eliminate con questa finestra, e nell'archivio i file restano com'erano."
+"You have saved {name} beside what you have opened here. It is deleted with this window, and is not in the archive." = "Hai salvato {name} accanto a quello che hai aperto qui. Viene eliminato con questa finestra, e nell'archivio non c'è."
+"You have changed or saved {count} files where the copies are. They are deleted with this window, and the archive has nothing of that." = "Hai modificato o salvato {count} file dove sono le copie. Vengono eliminati con questa finestra, e nell'archivio non ne resta niente."
 
 # --- While it works, and what came of it ------------------------------------------
 

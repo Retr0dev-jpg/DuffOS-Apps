@@ -6,13 +6,14 @@
 //! its own for them, which goes with it. What was left by a window that was ended from outside,
 //! or by a power cut, goes when the next one opens.
 //!
-//! Somebody may have changed such a copy. It does not go without a question then.
+//! Somebody may have changed such a copy, or saved something beside it ([`Copies`]). That does not
+//! go without a question.
 
-use alloc::string::String;
-use alloc::vec::Vec;
+use core::ops::{Deref, DerefMut};
 
+use duffos_archive::volume::Copies;
 use duffos_explorer::ops;
-use duffos_sdk::files::{self as fs, Timestamp, path};
+use duffos_sdk::files::{self as fs, path};
 use duffos_sdk::gui::icons::Icon;
 use duffos_sdk::{env, system, test_line};
 use files::Disk;
@@ -20,20 +21,8 @@ use files::Disk;
 /// The folder with the folders of all windows, in the one for what is only needed for a while.
 const FOLDER: &str = "opened";
 
-/// How long a file is, and when it was changed.
-type State = (u64, Option<Timestamp>);
-
-fn state_of(file: &str) -> Option<State> {
-    fs::metadata(file).ok().map(|found| (found.size, found.modified))
-}
-
 /// What this window has opened.
-pub struct Opened {
-    /// The folder of this window. It is there as soon as something is in it.
-    folder: String,
-    /// The copies, each as it was made.
-    copies: Vec<(String, Option<State>)>,
-}
+pub struct Opened(Copies);
 
 impl Opened {
     /// Deletes what windows have left that are not there any more.
@@ -57,35 +46,28 @@ impl Opened {
                 delete(&path::join(&all, &left.name));
             }
         }
-        Self { folder: path::join(&all, &alloc::format!("{own}")), copies: Vec::new() }
+        Self(Copies::new(path::join(&all, &alloc::format!("{own}"))))
     }
+}
 
-    /// Where a copy goes of something in an archive with this name.
-    pub fn folder_for(&self, stem: &str) -> String {
-        path::join(&self.folder, stem)
+impl Deref for Opened {
+    type Target = Copies;
+
+    fn deref(&self) -> &Copies {
+        &self.0
     }
+}
 
-    /// Notes a copy that was just made.
-    pub fn note(&mut self, copy: &str) {
-        self.copies.retain(|(known, _)| known != copy);
-        self.copies.push((copy.into(), state_of(copy)));
-    }
-
-    /// The names of those that somebody has changed since.
-    pub fn changed(&self) -> Vec<&str> {
-        let is_changed = |copy: &str, before: &Option<State>| {
-            let now = state_of(copy);
-            now.is_some() && now != *before
-        };
-        let changed = self.copies.iter().filter(|(copy, before)| is_changed(copy, before));
-        changed.filter_map(|(copy, _)| path::file_name(copy)).collect()
+impl DerefMut for Opened {
+    fn deref_mut(&mut self) -> &mut Copies {
+        &mut self.0
     }
 }
 
 impl Drop for Opened {
     fn drop(&mut self) {
-        if !self.copies.is_empty() {
-            delete(&self.folder);
+        if !self.0.is_empty() {
+            delete(self.0.folder());
         }
     }
 }
