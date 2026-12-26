@@ -335,6 +335,7 @@ impl Env for Session {
                 is_removable: volume.is_removable,
                 is_read_only: volume.is_read_only,
                 is_damaged: volume.is_damaged,
+                is_write_protected: volume.is_write_protected,
                 is_system: volume.is_system,
                 progress: volume.progress,
             })

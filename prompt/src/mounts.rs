@@ -63,6 +63,7 @@ fn list() -> Result<String, String> {
             (volume.is_removable, "removable"),
             (volume.is_read_only, "only to read"),
             (volume.is_damaged, "damaged"),
+            (volume.is_write_protected, "write-protected"),
             (volume.is_locked, "locked"),
             (volume.is_system, "of a system"),
             (volume.progress.is_some(), "being checked"),
