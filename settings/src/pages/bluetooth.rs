@@ -465,6 +465,8 @@ impl BluetoothPage {
             match result {
                 // It was over just before the answer: the next look says how it has ended.
                 Ok(()) | Err(Error::NotFound) => {}
+                // The adapter is gone, and with it what was not wanted.
+                Err(Error::NoSuchDevice) if !is_yes => {}
                 Err(error) => {
                     let _ = bluetooth::refuse(address);
                     return self.refused(place, title, error);
