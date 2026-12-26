@@ -21,7 +21,7 @@ use crate::browse::Browse;
 use crate::place::{Here, NotReady, State, prepare};
 use crate::words::{self, Told};
 use crate::work::{Job, Outcome, Running, Wish};
-use crate::{App, Page, Stop};
+use crate::{App, Page, SOON_MS, Stop};
 
 /// What a button does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -656,7 +656,11 @@ impl App {
             (self.mark, self.above) = self.kept;
             self.keep_in_view();
         }
+        // A question may come next, and what is behind it stays as it is until it is answered.
+        // The first answer can be of a look that had begun before.
         self.look();
+        self.take_look(SOON_MS);
+        self.take_look(SOON_MS);
         let told = match outcome {
             Outcome::NotBegun(why) => return self.say(words::not_begun(&why)),
             Outcome::Read(Ok(snapshot)) => {

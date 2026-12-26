@@ -218,7 +218,11 @@ pub fn run(job: &Job, here: &mut Here, store: &str, ask: Ask<'_>, say: Say<'_>) 
         match lock::take() {
             Ok(at_work) => Some(at_work),
             Err(why) => {
-                log(LogLevel::Warn, "Nothing was done with the backups: another program is at work with them");
+                let reason = match &why {
+                    NotNow::Busy => "another program is at work with them".into(),
+                    NotNow::Failed(error) => format!("whether another program is at work with them cannot be told — {error}"),
+                };
+                log(LogLevel::Warn, &format!("Nothing was done with the backups: {reason}"));
                 return Outcome::NotBegun(why);
             }
         }

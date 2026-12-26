@@ -206,7 +206,7 @@ pub fn checked(checked: &Checked) -> Told {
             told.trouble(tf!("{backup}: its list is damaged, and files are missing in it.", backup = name), None);
         }
         if !snapshot.damaged.is_empty() {
-            let line = tf!("{backup}: damaged are {files}.", backup = name, files = files(snapshot.damaged.len() as u64));
+            let line = tf!("{backup}: {files} with damage.", backup = name, files = files(snapshot.damaged.len() as u64));
             told.trouble(line, snapshot.damaged.iter().map(|path| format!("{name}: {path}")));
         }
     }

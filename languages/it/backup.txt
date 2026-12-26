@@ -125,7 +125,7 @@
 "Every file of the one backup can be restored." = "Ogni file dell'unico backup si può ripristinare."
 "Every file of all {count} backups can be restored." = "Ogni file di tutti i {count} backup si può ripristinare."
 "Some of the backups are damaged" = "Alcuni backup sono danneggiati"
-"{backup}: damaged are {files}." = "{backup}: danneggiati {files}."
+"{backup}: {files} with damage." = "{backup}: danni in {files}."
 "{backup}: its list is damaged, and files are missing in it." = "{backup}: l'elenco è danneggiato e vi mancano dei file."
 "{backup}: made by a later DuffOS, and not checked." = "{backup}: fatto da un DuffOS più recente, non controllato."
 "Everything else can be restored. The next backup copies anew what is still there on the computer." = "Tutto il resto si può ripristinare. Il prossimo backup copia di nuovo quello che c'è ancora sul computer."

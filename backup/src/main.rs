@@ -73,6 +73,8 @@ const NOT_UNDERSTOOD: i32 = 2;
 const LOOK_AGAIN_MS: u64 = 1500;
 /// How often it looks how far something is.
 const FOLLOW_MS: u64 = 150;
+/// How long a question waits for what is new behind it.
+const SOON_MS: u64 = 500;
 
 /// Which page the window shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -167,6 +169,20 @@ impl App {
         self.looking = Some(Asked::send(look, move || {
             let _ = poster.post(0);
         }));
+    }
+
+    /// Shows what a look has found, once it is over or at most this long from now. Returns
+    /// whether that is something else.
+    fn take_look(&mut self, milliseconds: u64) -> bool {
+        let Some(look) = self.looking.as_mut().and_then(|looking| looking.answer(milliseconds)) else {
+            return false;
+        };
+        self.looking = None;
+        let is_new = self.show(look);
+        if core::mem::take(&mut self.again) {
+            self.look();
+        }
+        is_new
     }
 
     /// The backups, the last one first, as the list has them.
@@ -387,13 +403,7 @@ impl App {
     /// something else to show for it.
     fn follow(&mut self) -> bool {
         let mut is_new = self.running.is_some();
-        if let Some(look) = self.looking.as_mut().and_then(|looking| looking.answer(0)) {
-            self.looking = None;
-            is_new |= self.show(look);
-            if core::mem::take(&mut self.again) {
-                self.look();
-            }
-        }
+        is_new |= self.take_look(0);
         is_new |= self.follow_preparing();
         self.follow_work();
         self.keep_focus();
