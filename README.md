@@ -396,9 +396,10 @@ For anything else the line `asks` has to name one of these words:
 | `camera`, `usb` | To use a camera, or another device on the USB. |
 | `microphone` | To hear what is said in the room. The system does not record sound yet. |
 
-The user reads your `asks` line before he installs the program, as sentences,
-and again when a new version asks for more. A program that is started from its
-file asks when it first does something of the kind: the panel of the system
+The user reads your `asks` line in the Installer before he installs the program,
+as sentences, and again when a new version asks for more. A program that is
+started from its file, or that *Programs and Updates* has installed from a
+catalogue, asks when it first does something of the kind: the panel of the system
 names all its words at once, and the call waits until there is an answer. Ask
 for as little as you can: files that the user opens, drops, pastes or chooses
 need no permission at all. Whatever you ask for can be switched off in Settings
