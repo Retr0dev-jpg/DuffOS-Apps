@@ -463,7 +463,7 @@ impl Page for Permissions {
     }
 
     fn about(&self) -> &'static str {
-        t!("What the programs may do that are not of the system.")
+        t!("What programs may do that are not of the system.")
     }
 
     fn enter(&mut self, place: &mut Place<'_>) {
