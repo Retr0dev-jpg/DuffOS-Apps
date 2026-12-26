@@ -1665,6 +1665,7 @@ name = "update"
 version = "0.6.0"
 dependencies = [
  "duffos-desk",
+ "duffos-explorer",
  "duffos-sdk",
  "files",
 ]

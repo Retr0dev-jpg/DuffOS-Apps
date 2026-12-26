@@ -9,6 +9,8 @@ description = "Fetches programs and new versions of DuffOS, takes one from the f
 duffos-sdk = { workspace = true, features = ["gui", "catalogue"] }
 # The shortcut that puts a new program on the desktop.
 duffos-desk = { workspace = true }
+# The words for several things in a question.
+duffos-explorer = { workspace = true }
 # The volume, as that code reaches it.
 files = { workspace = true }
 

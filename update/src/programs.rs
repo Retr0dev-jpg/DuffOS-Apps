@@ -11,7 +11,8 @@ use alloc::vec::Vec;
 use alloc::{format, vec};
 use core::cmp::Ordering;
 
-use duffos_sdk::catalogue::{self, NoCatalogue, Program, Trouble, resolve, update_all};
+use duffos_explorer::several;
+use duffos_sdk::catalogue::{self, NoCatalogue, Program, Trouble, Update as Newer, resolve, update_all};
 use duffos_sdk::gui::icons::Icon;
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::widgets::{Dialog, Edited, Scrollbar, TextField};
@@ -30,6 +31,8 @@ use super::work::{Job, Step, Worker};
 pub const SEARCH: &str = t!("Search");
 /// Lines that the wheel turns the list by.
 const WHEEL_ROWS: i32 = 3;
+/// A question has room for so many characters about programs that stay as they are.
+const MOST_REASONS: usize = 200;
 
 /// How a program of the list stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -320,8 +323,7 @@ impl App {
                 format!("{needs} {fetched}")
             }
             others => {
-                let names: Vec<String> = others.iter().map(with_version).collect();
-                let needs = tf!("{name} needs {others}, which are installed with it.", name = name, others = names.join(", "));
+                let needs = tf!("{name} needs {others}, which are installed with it.", name = name, others = some_of(others));
                 format!("{needs} {fetched}")
             }
         };
@@ -351,16 +353,14 @@ impl App {
         let there = catalogue::installed(&self.installed);
         let (items, stay) = update_all(catalogue, &there, &self.runs);
         let programs: Vec<Program> = items.into_iter().map(|item| item.program.clone()).collect();
-        let stay: Vec<String> = stay.iter().map(|(_, why): &(_, Trouble)| format!("{}", shown(why))).collect();
-        let stay = stay.join(" ");
+        let stay = why_they_stay(&stay);
         if programs.is_empty() {
             if !stay.is_empty() {
                 self.ask(&mut Dialog::message(tr("Nothing can be brought up to date"), &stay).warning());
             }
             return;
         }
-        let names: Vec<String> = programs.iter().map(with_version).collect();
-        let mut text = format!("{}. {}", names.join(", "), self.what_is_fetched(&programs));
+        let mut text = format!("{}. {}", some_of(&programs), self.what_is_fetched(&programs));
         if !stay.is_empty() {
             text = format!("{text} {stay}");
         }
@@ -640,6 +640,32 @@ fn told(programs: &[Program]) -> String {
 /// The name with the version, in the language in use.
 fn with_version(program: &Program) -> String {
     format!("{} {}", tr_name(&program.name), program.version)
+}
+
+/// The names of several programs in a question. Of many some are counted and not named, for the
+/// buttons below the question have to stay in the window.
+fn some_of(programs: &[Program]) -> String {
+    let names: Vec<String> = programs.iter().map(with_version).collect();
+    several::listed(&names.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// Why programs with a newer version stay as they are. Of many some are counted here as well.
+fn why_they_stay(stay: &[(Newer<'_>, Trouble)]) -> String {
+    let mut text = String::new();
+    for (index, (_, why)) in stay.iter().enumerate() {
+        let why = format!("{}", shown(why));
+        if index > 0 && text.chars().count() + why.chars().count() > MOST_REASONS {
+            return match stay.len() - index {
+                1 => format!("{text} {}", tr("Another program stays as it is too.")),
+                count => format!("{text} {}", tf!("{count} other programs stay as they are too.", count = count)),
+            };
+        }
+        if index > 0 {
+            text.push(' ');
+        }
+        text += &why;
+    }
+    text
 }
 
 /// What came of an order: a heading, and what there is to say about it.

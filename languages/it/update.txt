@@ -133,6 +133,8 @@
 "Install {count} newer versions?" = "Installare {count} nuove versioni?"
 "{name} cannot be installed" = "{name} non si può installare"
 "Nothing can be brought up to date" = "Non si può aggiornare nulla"
+"Another program stays as it is too." = "Anche un altro programma resta com'è."
+"{count} other programs stay as they are too." = "Anche altri {count} programmi restano come sono."
 # What an administrator is asked for.
 "Install {name} {version}" = "Installare {name} {version}"
 "Bring the installed programs up to date" = "Aggiornare i programmi installati"
