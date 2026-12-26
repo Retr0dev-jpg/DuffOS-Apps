@@ -342,7 +342,8 @@ impl Env for Session {
     }
 
     fn open_volume(&mut self, id: u32) -> Result<(), FsError> {
-        volumes::open(id).map_err(fs::error)
+        // Whoever leaves the question about the password leaves the volume locked.
+        volumes::open(id).map_err(|error| if error == Error::Cancelled { FsError::Locked } else { fs::error(error) })
     }
 
     fn eject_volume(&mut self, id: u32) -> Result<(), FsError> {
