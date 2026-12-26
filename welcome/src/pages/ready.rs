@@ -106,7 +106,7 @@ impl Page for Ready {
     /// *Start* takes the key away for which the system opens the guide.
     fn keep(&mut self, guide: &mut Guide, way: Way) -> bool {
         // Told once it is known, and nobody is held up here for it.
-        if way != Way::Next || self.was_told {
+        if way != Way::Next || self.was_told || !guide.can_answer {
             return true;
         }
         match registry::remove(first_start::KEY) {

@@ -9,14 +9,18 @@ use duffos_sdk::registry::Value;
 use duffos_sdk::registry::first_start::{self, FirstStart};
 use duffos_sdk::registry::network::{self, Network};
 use duffos_sdk::registry::system::Settings;
-use duffos_sdk::{Error, registry, rights, test_line, users};
+use duffos_sdk::users::{self, Kind};
+use duffos_sdk::{Error, registry, rights, test_line};
 
 pub struct Guide {
     /// What the system has left to ask.
     pub asks: FirstStart,
-    /// The computer had accounts when the guide began. Whoever is in is an administrator:
-    /// the system opens the guide for nobody else.
+    /// The computer had accounts when the guide began.
     pub had_accounts: bool,
+    /// What is asked is everybody's, and is answered for all when the guide has been gone through:
+    /// by an administrator, or by whoever sits before a computer without accounts. The system
+    /// opens the guide for nobody else, but everybody can start it by hand.
+    pub can_answer: bool,
     /// The name of the user who was made here.
     pub made: Option<String>,
     /// The layout that goes with the language, if that was chosen just now: the page about
@@ -33,6 +37,7 @@ impl Guide {
             // Started by hand there is no key, and everything can be gone through.
             asks: FirstStart::read(left.as_ref()).unwrap_or(FirstStart::Everything),
             had_accounts: users::has_accounts(),
+            can_answer: users::signed_in().is_none_or(|user| user.kind == Kind::Administrator),
             made: None,
             layout: None,
             trouble: None,

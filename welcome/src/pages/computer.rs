@@ -10,6 +10,7 @@ use duffos_sdk::gui::widgets::TextField;
 use duffos_sdk::lang::{Plain, said, tf, tr};
 use duffos_sdk::net::{DEFAULT_COMPUTER_NAME, MAX_COMPUTER_NAME, computer_name_of};
 use duffos_sdk::registry::network;
+use duffos_sdk::users;
 
 use crate::guide::{Guide, stored_network};
 use crate::page::{Page, Press, Way};
@@ -49,8 +50,9 @@ impl Page for Computer {
         // What the user has typed himself stays, wherever he has been in the meantime.
         if self.field.text() == self.proposed {
             let stored = stored_network().computer_name;
-            let of_the_user = guide.made.as_deref().filter(|_| stored == DEFAULT_COMPUTER_NAME).and_then(computer_name_of);
-            self.proposed = of_the_user.unwrap_or(stored);
+            // His account may have been made before the guide was put off, or the power failed.
+            let user = users::signed_in().filter(|_| guide.can_answer && stored == DEFAULT_COMPUTER_NAME);
+            self.proposed = user.and_then(|user| computer_name_of(&user.name)).unwrap_or(stored);
             self.field.set_text(&self.proposed);
         }
         self.field.select_all();
