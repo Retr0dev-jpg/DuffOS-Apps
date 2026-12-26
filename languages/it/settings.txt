@@ -312,7 +312,7 @@
 # The names of what a program may do are the ones of the question of the system, with a capital letter.
 
 "Permissions" = "Permessi"
-"What the programs may do that are not of the system." = "Cosa possono fare i programmi non di sistema."
+"What programs may do that are not of the system." = "Cosa possono fare i programmi non di sistema."
 "Show the permissions" = "Mostra i permessi"
 "Show the programs" = "Mostra i programmi"
 "Forget" = "Dimentica"
