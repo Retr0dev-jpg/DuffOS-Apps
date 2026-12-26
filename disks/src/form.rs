@@ -57,7 +57,7 @@ impl Form {
         if place == Place::Disk {
             kinds.push(None);
         }
-        let mut field = TextField::new(NO_NAME);
+        let mut field = TextField::new(tr(NO_NAME));
         field.set_text(name);
         field.select_all();
         let room = match place {

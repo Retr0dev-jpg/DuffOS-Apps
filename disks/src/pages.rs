@@ -1,6 +1,7 @@
 //! The pages: where each thing on them is, and how they are drawn. The same places say what
 //! the mouse is on.
 
+use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
@@ -32,8 +33,10 @@ const NEAR: i32 = 6;
 const KIND_ROW: i32 = 2 * LINE + 6;
 /// Height of the line with the name and of the one with the size.
 const FIELD: i32 = theme::CONTROL_HEIGHT;
-/// How many lines there are for what is said below the table.
+/// How many lines there are for what is said below the table, and with the state of the marked
+/// piece.
 const WORDS_LINES: i32 = 3;
+const WORDS_LINES_WITH_STATE: i32 = 4;
 
 /// Where the parts of the page with the disks are.
 pub struct Places {
@@ -60,6 +63,10 @@ pub struct FormPlaces {
     words: Rect,
 }
 
+/// Width of the columns with a number: that of the partition, with its colour, and a size.
+const NUMBER: i32 = BESIDE_MARK + 26;
+const SIZE: i32 = 68;
+
 /// The columns of the table: where each begins, and how wide it is.
 struct Columns {
     number: (i32, i32),
@@ -67,16 +74,29 @@ struct Columns {
     format: (i32, i32),
     size: (i32, i32),
     free: (i32, i32),
+    /// There is one if the table [has the room](Self::have_state) for it.
     state: (i32, i32),
 }
 
 impl Columns {
-    fn of(area: Rect) -> Self {
-        let (number, size) = (BESIDE_MARK + 26, 74);
-        // What is left is shared by what is made of words. As wide as the window is at first,
-        // "volume of Linux", "BitLocker" and "Can only be read" have room there.
-        let words = (area.w - 2 * NEAR - number - 2 * size).max(0);
-        let (name, format) = (words * 39 / 100, words * 24 / 100);
+    /// What the numbers leave of a table that is so wide is shared by what is made of words.
+    fn words(width: i32) -> i32 {
+        (width - 2 * NEAR - NUMBER - 2 * SIZE).max(0)
+    }
+
+    /// Whether the state of the volumes has a column in a table that is so wide. In a small
+    /// window nobody could read any of the words then, and it is said below the table.
+    fn have_state(width: i32) -> bool {
+        Self::words(width) >= 280
+    }
+
+    fn of(area: Rect, has_state: bool) -> Self {
+        let words = Self::words(area.w);
+        // In thousandths of it. As wide as the window is at first, "volume of Windows",
+        // "BitLocker" and "Can only be read" have room, and in the smallest one "partizione
+        // EFI" and "Formato".
+        let (name, format) = if has_state { (412, 231) } else { (620, 380) };
+        let (name, format) = (words * name / 1000, words * format / 1000);
         let mut x = area.x + NEAR;
         let mut next = |width: i32| {
             let column = (x, width - 10);
@@ -84,11 +104,11 @@ impl Columns {
             column
         };
         Self {
-            number: next(number),
+            number: next(NUMBER),
             name: next(name),
             format: next(format),
-            size: next(size),
-            free: next(size),
+            size: next(SIZE),
+            free: next(SIZE),
             // Nothing stands behind it that it has to keep away from.
             state: next(words - name - format + 10),
         }
@@ -136,7 +156,8 @@ impl App {
         let title = Rect::new(x, bounds.y + 14, width - button - 12, 2 * LINE);
         let bar = Rect::new(x, title.bottom() + 12, width, BAR);
         let header = Rect::new(x, bar.bottom() + 12, width, ROW);
-        let words = Rect::new(x, bottom - WORDS_LINES * LINE, width, WORDS_LINES * LINE);
+        let lines = if Columns::have_state(width) { WORDS_LINES } else { WORDS_LINES_WITH_STATE };
+        let words = Rect::new(x, bottom - lines * LINE, width, lines * LINE);
         let rows = Rect::new(x, header.bottom(), width, (words.y - 8 - header.bottom()).max(ROW));
         Places { disks, title, menu, bar, header, rows, words }
     }
@@ -353,7 +374,15 @@ impl App {
         let bar = Bar { stripes: &stripes, least: LEAST_PIECE, room: None, chosen: Some(self.piece) };
         bar.paint(painter, places.bar);
         self.paint_table(painter, &places);
-        picture::paragraph(painter, places.words, &self.words(), theme::TEXT_MUTED);
+        let mut words = places.words;
+        if !Columns::have_state(places.rows.w)
+            && let Some(state) = self.marked().and_then(|piece| piece.state.as_ref())
+        {
+            let line = format!("{}: {}", tr("State"), shown(state));
+            painter.text_fitted(words.x, words.y, &line, words.w, theme::TEXT, Weight::Regular);
+            words = Rect::new(words.x, words.y + LINE, words.w, words.h - LINE);
+        }
+        picture::paragraph(painter, words, &self.words(), theme::TEXT_MUTED);
     }
 
     fn paint_list(&self, painter: &mut Painter<'_, '_>, area: Rect) {
@@ -389,16 +418,16 @@ impl App {
     fn paint_table(&self, painter: &mut Painter<'_, '_>, places: &Places) {
         let is_long = self.pieces_bar.needed();
         let width = places.rows.w - if is_long { theme::SCROLLBAR + 4 } else { 0 };
-        let columns = Columns::of(Rect::new(places.rows.x, places.rows.y, width, places.rows.h));
+        let has_state = Columns::have_state(places.rows.w);
+        let columns = Columns::of(Rect::new(places.rows.x, places.rows.y, width, places.rows.h), has_state);
         // Numbers are read from the right.
         let right = |painter: &mut Painter<'_, '_>, (x, room): (i32, i32), y: i32, text: &str, color| {
             painter.text(x + room - font::text_width(text), y, text, color);
         };
         let header = places.header;
         let y = text_y(header);
-        for ((x, room), words) in
-            [(columns.name, tr("Name")), (columns.format, tr("Format")), (columns.state, tr("State"))]
-        {
+        let headings = [(columns.name, tr("Name")), (columns.format, tr("Format")), (columns.state, tr("State"))];
+        for ((x, room), words) in headings.into_iter().take(if has_state { 3 } else { 2 }) {
             painter.text_fitted(x, y, words, room, theme::TEXT_MUTED, Weight::Regular);
         }
         right(painter, columns.size, y, tr("Size|column"), theme::TEXT_MUTED);
@@ -425,8 +454,10 @@ impl App {
             if let Some(bytes) = piece.free_bytes {
                 right(painter, columns.free, y, &locale().size(bytes), theme::TEXT);
             }
-            let (state, room) = columns.state;
-            painter.text_fitted(state, y, &said(&piece.state), room, theme::TEXT_MUTED, Weight::Regular);
+            if has_state {
+                let (state, room) = columns.state;
+                painter.text_fitted(state, y, &said(&piece.state), room, theme::TEXT_MUTED, Weight::Regular);
+            }
         }
         self.pieces_bar.paint(painter, false);
     }

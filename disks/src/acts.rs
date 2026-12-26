@@ -5,7 +5,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use check::{Findings, NotBegun};
-use drives::disks::{model_of, name_of};
+use drives::disks::{is_carried, model_of, name_of};
 use duffos_disks::{Failed, Left, Obstacle, Plan, Wish, Why, Writing, can, is_not_ours, is_the_word, word};
 use duffos_fs::VolumeKind;
 use duffos_fs::probe::Content;
@@ -432,7 +432,7 @@ impl App {
     /// The format that somebody most likely wants: what everybody can read for what is
     /// carried around.
     fn usual_kind(&self) -> VolumeKind {
-        let is_carried = self.found().is_some_and(|found| found.disk.removable);
+        let is_carried = self.found().is_some_and(|found| is_carried(&found.disk));
         if is_carried { VolumeKind::Fat32 } else { VolumeKind::Duff }
     }
 
@@ -573,7 +573,7 @@ impl App {
         let Some(found) = self.found() else {
             return;
         };
-        let question = plan.question(&name_of(&found.disk), self.marked()).map(|question| {
+        let question = plan.question(&name_of(&found.disk), &found.pieces).map(|question| {
             let mut words = Vec::from([shown(&question).to_string()]);
             words.extend(plan.warnings().iter().map(|warning| shown(warning).to_string()));
             words.join(" ")
@@ -642,7 +642,7 @@ impl App {
                 }
             },
         };
-        let question = plan.question(&disk, path::file_name(&file).unwrap_or(&file));
+        let question = plan.question(&disk, path::file_name(&file).unwrap_or(&file), &found.pieces);
         let mut words = Vec::from([shown(&question).to_string()]);
         words.extend(plan.warnings().iter().map(|warning| shown(warning).to_string()));
         if self.is_sure(tr("Write this image?"), &words.join(" "), tr("Erase the disk")) {

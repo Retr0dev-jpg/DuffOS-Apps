@@ -226,8 +226,10 @@ impl App {
                     let taken_out = || tf!("The disk {disk} was taken out.", disk = model_of(&gone.disk));
                     self.say(farewell.map_or_else(taken_out, |(_, words)| words));
                     self.pieces_above = 0;
-                    // It was that disk that something was to be done with, and no other one.
+                    // It was that disk that something was to be done with, and that the questions
+                    // of a form were about, and no other one.
                     self.wanted = None;
+                    self.form = None;
                 }
                 // It may be back, or it is another one that has gone.
                 _ if count != self.disks.len() => self.said.clear(),
@@ -240,8 +242,8 @@ impl App {
             self.piece = if place.is_some() { self.pieces().iter().position(holds).unwrap_or(last) } else { 0 };
             self.tell();
         }
-        // The questions are about a disk, or a part of it, that may not be there any more.
-        if self.page == Page::Form && self.form.as_ref().is_some_and(|form| self.has_lost(form)) {
+        // The questions are about a part of the disk that may not be there any more.
+        if self.page == Page::Form && self.form.as_ref().is_none_or(|form| self.has_lost(form)) {
             self.leave_form();
         }
         if let Some(action) = self.wanted.take().filter(|_| self.page == Page::Disks) {

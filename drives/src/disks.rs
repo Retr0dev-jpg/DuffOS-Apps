@@ -59,7 +59,13 @@ pub fn connection_of(disk: &Disk) -> String {
     words.join(", ")
 }
 
+/// Whether people carry it around. Many disks on a USB cable say that nothing can be taken out
+/// of them, which is so, and they are taken along as a whole.
+pub fn is_carried(disk: &Disk) -> bool {
+    disk.removable || disk.bus == Bus::Usb
+}
+
 /// The picture that stands for it in a list.
 pub fn icon_of(disk: &Disk) -> Icon {
-    if disk.removable || disk.bus == Bus::Usb { Icon::Stick } else { Icon::Disk }
+    if is_carried(disk) { Icon::Stick } else { Icon::Disk }
 }
