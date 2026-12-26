@@ -218,10 +218,14 @@ impl Front {
         }
     }
 
+    /// Whether this is the camera that is on, or would be.
+    fn is_on(&self, camera: &Known) -> bool {
+        self.seen.camera.as_ref().is_some_and(|on| on.is(camera))
+    }
+
     fn next_camera(&mut self) {
-        let is_on = |camera: &Known| Some(camera) == self.seen.camera.as_ref();
         if self.seen.cameras.len() > 1 {
-            let now = self.seen.cameras.iter().position(is_on).unwrap_or(0);
+            let now = self.seen.cameras.iter().position(|camera| self.is_on(camera)).unwrap_or(0);
             self.choose_camera((now + 1) % self.seen.cameras.len());
         }
     }
@@ -322,7 +326,7 @@ impl Front {
         let mut items = Vec::from([MenuItem::new(TAKE, tr("Take a picture")).shortcut("Space").enabled(self.can(TAKE))]);
         items.push(MenuItem::separator());
         for (camera, command) in self.seen.cameras.iter().zip(CAMERAS..SIZES) {
-            items.push(ticked(command, &camera.name, Some(camera) == self.seen.camera.as_ref()));
+            items.push(ticked(command, &camera.name, self.is_on(camera)));
         }
         if !self.seen.cameras.is_empty() {
             items.push(MenuItem::separator());
