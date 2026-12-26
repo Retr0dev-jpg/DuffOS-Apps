@@ -287,9 +287,10 @@ fn main() -> i32 {
   `disk` (the disks as such: a program can read any sector, and write to the
   part it has claimed; Install DuffOS works with it), `usb` (devices on the USB
   that no driver of the system wants: a program takes an interface for itself
-  and moves bytes over it; the list is for every program; `prompt/src/usb.rs`
-  and `print/src/usb.rs` are the examples), `users` (who uses the computer,
-  making and changing them, locking the screen, signing out; whoever is needed
+  and moves bytes over it; the list is for every program, and one that is not of
+  the system takes a device with the word `printer`, `camera` or `usb`;
+  `prompt/src/usb.rs` and `print/src/usb.rs` are the examples), `users` (who uses
+  the computer, making and changing them, locking the screen, signing out; whoever is needed
   for it is asked by the system, and no password comes by the program),
   `rights` (having an administrator asked; see below), `update` (reading,
   checking and writing a new version of the system, `prepare`, which says
