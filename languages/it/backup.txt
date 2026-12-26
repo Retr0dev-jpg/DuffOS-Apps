@@ -31,6 +31,7 @@
 "Only when an administrator starts it here" = "Solo quando un amministratore lo avvia qui"
 "All of my home folder" = "Tutta la mia cartella Home"
 "All home folders and the common settings" = "Tutte le cartelle Home e le impostazioni comuni"
+"The backups are on the disk that is not here." = "I backup sono sul disco che non c'è."
 "There is no backup yet." = "Non c'è ancora nessun backup."
 
 "Back up now" = "Esegui backup"
@@ -81,7 +82,7 @@
 "What other backups need stays" = "Quello che serve agli altri backup resta"
 "Reading the backup" = "Lettura del backup"
 "Restoring" = "Ripristino"
-"From the backup of {time}" = "Dal backup di {time}"
+"From the backup of {time}" = "Dal backup del {time}"
 "Looking for what there is to do..." = "Ricerca di che cosa c'è da fare..."
 "{done} of {all}" = "{done} di {all}"
 "Stopping..." = "Interruzione in corso..."
@@ -131,13 +132,13 @@
 "Everything else can be restored. The next backup copies anew what is still there on the computer." = "Tutto il resto si può ripristinare. Il prossimo backup copia di nuovo quello che c'è ancora sul computer."
 "The backups were not checked" = "I backup non sono stati controllati"
 "Delete this backup?" = "Eliminare questo backup?"
-"Of the backup of {time} nothing is left then. All others stay complete, and the files on the computer are not touched." = "Del backup di {time} non resterà nulla. Tutti gli altri restano completi, e i file sul computer non vengono toccati."
+"Of the backup of {time} nothing is left then. All others stay complete, and the files on the computer are not touched." = "Del backup del {time} non resterà nulla. Tutti gli altri restano completi, e i file sul computer non vengono toccati."
 "The backup was deleted. That gives {size} of room." = "Il backup è stato eliminato. Si sono liberati {size}."
 "The backup could not be deleted" = "Il backup non si è potuto eliminare"
 
 # --- Looking into a backup, and restoring ----------------------------------------------------
 
-"Backup of {time}" = "Backup di {time}"
+"Backup of {time}" = "Backup del {time}"
 "{count} files, {size}" = "{count} file, {size}"
 "What is restored never takes the place of another file without a question." = "Quello che si ripristina non prende mai il posto di un altro file senza chiedere."
 "Back" = "Indietro"
@@ -158,7 +159,7 @@
 "Where it was" = "Dov'era"
 "Into a folder..." = "In una cartella..."
 "Restore everything?" = "Ripristinare tutto?"
-"All files of the backup of {time}: {count}, {size}. What was made since stays. If a file is there already with other contents, it is asked about." = "Tutti i file del backup di {time}: {count}, {size}. Quello che è stato creato dopo resta. Se un file c'è già con un altro contenuto, viene chiesto che cosa fare."
+"All files of the backup of {time}: {count}, {size}. What was made since stays. If a file is there already with other contents, it is asked about." = "Tutti i file del backup del {time}: {count}, {size}. Quello che è stato creato dopo resta. Se un file c'è già con un altro contenuto, viene chiesto che cosa fare."
 "The settings as well" = "Anche le impostazioni"
 "Put the settings back?" = "Rimettere le impostazioni?"
 "They get the values that they had on {time}. What the backup says nothing about stays as it is. Passwords are not in it." = "Tornano ai valori che avevano il {time}. Quello di cui il backup non dice nulla resta com'è. Le password non ci sono."

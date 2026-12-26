@@ -264,7 +264,7 @@ impl App {
             _ if choice.target.is_none() => tr("Choose the disk that the backups go to.").into(),
             _ if self.here.scope == Scope::Everybody => tr("The next one is made when you start it.").into(),
             None => tr("The next one is made when you start it.").into(),
-            Some(_) if self.found.state == State::Missing => tr("The next one is made as soon as the disk is here.").into(),
+            Some(0) if self.found.state == State::Missing => tr("The next one is made as soon as the disk is here.").into(),
             Some(0) => tr("The next one is due.").into(),
             Some(1) => tr("The next one is made tomorrow.").into(),
             Some(days) => tf!("The next one is made in {days} days.", days = days),
@@ -397,6 +397,9 @@ impl App {
                 Page::Browse => tr("This folder is empty."),
                 Page::Folders => tr("Without any folder it is all of the home folder."),
                 _ if !self.has_looked => tr("Looking at the disks..."),
+                _ if self.found.state == State::Missing && self.here.choice.last.is_some() => {
+                    tr("The backups are on the disk that is not here.")
+                }
                 _ => tr("There is no backup yet."),
             };
             painter.text_fitted(area.x + NEAR, area.y + NEAR, words, area.w - 2 * NEAR, theme::TEXT_MUTED, Weight::Regular);
