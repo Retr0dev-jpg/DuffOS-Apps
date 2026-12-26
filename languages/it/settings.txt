@@ -186,7 +186,7 @@
 "Swap" = "Swap"
 "Swap..." = "Swap..."
 "on" = "attivo"
-"off" = "disattivato"
+# "off" is there above, for Secure Boot.
 "Move memory to the disk" = "Sposta memoria sul disco"
 "Keep all of it in memory" = "Tieni tutto in memoria"
 "DuffOS can move memory that is not in use for a while to the disk, encrypted, so that programs can have more than the computer has. That holds from its next start on." = "DuffOS può spostare sul disco, cifrata, la memoria che per un po' nessuno usa, così i programmi ne hanno più di quanta ne ha il computer. Vale dal prossimo avvio."
