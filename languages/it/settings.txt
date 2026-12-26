@@ -49,7 +49,7 @@
 "Date beside the clock" = "Data accanto all'ora"
 "Without it the bar shows the time alone." = "Senza, la barra mostra solo l'ora."
 "Windows" = "Finestre"
-"Windows snap to the edges of the screen" = "Finestre agganciate ai bordi dello schermo"
+"Windows snap to the edges of the screen" = "Finestre agganciate ai bordi"
 "Dragged there, they fill a half or more." = "Trascinate lì, ne occupano metà o più."
 
 # --- Keyboard ---------------------------------------------------------------------
