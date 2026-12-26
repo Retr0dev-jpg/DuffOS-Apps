@@ -432,7 +432,7 @@ impl App {
             return;
         };
         let lock = match disklock::create(bytes, key) {
-            Ok(made) => Lock::new(made.key, &made.area),
+            Ok(made) => Lock::new(made.key, bytes, &made.area),
             // Whoever leaves the question about the password is where he was before it.
             Err(Error::Cancelled) => return,
             Err(error) => return self.show_end(Outcome::NotBegun(error)),
