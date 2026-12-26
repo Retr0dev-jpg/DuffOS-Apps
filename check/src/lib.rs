@@ -103,9 +103,7 @@ pub struct Findings {
 pub fn findings(volume: &Volume) -> Option<Findings> {
     let (now, found) = (volumes::of(&path_of(volume)).ok()?, volumes::report(volume.id).ok()?);
     let (title, found) = (tf!("Check of {disk}", disk = volume.title()), found.trim_end());
-    // Only a volume of DuffOS can be put right by it, and the text of the others says what to
-    // do instead.
-    let offers_repair = now.is_damaged && volume.content == Content::Duff;
+    let offers_repair = now.is_damaged;
     let dialog = if offers_repair {
         Dialog::confirm(&title, found, &[tr("Repair..."), tr("Close")])
     } else {
