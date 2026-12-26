@@ -54,7 +54,6 @@
 
 # --- Keyboard ---------------------------------------------------------------------
 
-"Keyboard" = "Tastiera"
 "The keys, and what the menus say about them." = "I tasti, e che cosa ne dicono i menu."
 "Shortcuts beside the items of a menu" = "Scorciatoie accanto alle voci dei menu"
 "Ctrl+V beside Paste, in every program." = "Ctrl+V accanto a Incolla, ovunque."
@@ -63,7 +62,6 @@
 "Add" = "Aggiungi"
 "Remove" = "Rimuovi"
 "Up" = "Su"
-"Try it here" = "Prova qui"
 "Which layout is to be added? System+Space changes between the first two." = "Quale disposizione vuoi aggiungere? Sistema+Spazio passa dall'una all'altra delle prime due."
 
 # --- Network ----------------------------------------------------------------------
@@ -116,8 +114,6 @@
 "The address is set by hand: {address}." = "L'indirizzo è impostato a mano: {address}."
 "This computer" = "Questo computer"
 # Beside "Questo computer": 35 letters.
-"A name has {most} letters at most." = "Un nome ha al massimo {most} lettere."
-"Letters, digits and - between them." = "Solo lettere, cifre e, in mezzo, -."
 "It is called {name} already." = "Si chiama già {name}."
 "The computer is called {name} now." = "Ora si chiama {name}."
 "Not changed: {error}." = "Non modificato: {error}."
@@ -193,7 +189,6 @@
 
 "Appearance" = "Aspetto"
 "How the windows and the desktop look." = "L'aspetto delle finestre e del desktop."
-"Theme" = "Tema"
 "Accent: {name}" = "Colore in evidenza: {name}"
 "Blue" = "Blu"
 "Teal" = "Verde acqua"
@@ -205,7 +200,6 @@
 
 # --- Language ---------------------------------------------------------------------
 
-"Language" = "Lingua"
 "The language of the system and its programs." = "La lingua del sistema e dei suoi programmi."
 "Dates, times and numbers look like this:" = "Date, ore e numeri si scrivono così:"
 "{tag} is set, but there are no texts for it." = "È impostata {tag}, ma non ci sono i suoi testi."
@@ -228,10 +222,8 @@
 "There is no such date or time." = "Questa data o quest'ora non esiste."
 "The clock was set." = "L'orologio è stato regolato."
 "The clock could not be set: {error}." = "L'orologio non si è potuto regolare: {error}."
-"Time zone" = "Fuso orario"
-"{zone} all year round. For summer time choose a place." = "{zone} tutto l'anno. Per l'ora legale scegli un luogo."
+"Always {zone}. For summer time choose a place." = "Sempre {zone}. Per l'ora legale scegli un luogo."
 "The clock stays as it is: set it above." = "L'orologio non cambia: regolalo qui sopra."
-"It goes by the computer's clock, in summer too." = "Segue l'orologio del computer, anche d'estate."
 
 # --- Power ------------------------------------------------------------------------
 
@@ -435,13 +427,17 @@
 "Remove the printer {name}" = "Togliere la stampante {name}"
 "Change the standard printer" = "Cambiare la stampante predefinita"
 "Change the paper in the printers" = "Cambiare la carta delle stampanti"
-"Change a setting of the whole computer" = "Modificare un'impostazione di tutto il computer"
 "Uninstall {name} {version}" = "Disinstallare {name} {version}"
 "Set the clock" = "Regolare l'orologio"
-"Change the time zone" = "Cambiare il fuso orario"
 "Change where the time comes from" = "Cambiare da dove viene l'ora"
 "Ask for another address" = "Chiedere un altro indirizzo"
 "Change where the address comes from" = "Cambiare da dove viene l'indirizzo"
 "Use the address {address}" = "Usare l'indirizzo {address}"
 "Call this computer {name}" = "Chiamare questo computer {name}"
 "Change what {name} may do" = "Cambiare cosa può fare {name}"
+
+# The rows of the list. At 640x480 they have room for 38 characters.
+"Recovery" = "Ripristino"
+# What the marked one does, below the list.
+# How this start came about, and what is missing in the list.
+# For the administrator who is asked, and what is said when it did not work.

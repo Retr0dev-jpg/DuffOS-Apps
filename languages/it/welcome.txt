@@ -20,15 +20,12 @@
 "Which language is DuffOS to speak?" = "Quale lingua deve parlare DuffOS?"
 "Which keyboard do you have?" = "Che tastiera hai?"
 "The field below the list shows what the keys type." = "Il campo sotto l'elenco mostra che cosa scrivono i tasti."
-"Try it here" = "Prova qui"
 
 # --- The place --------------------------------------------------------------------
 
 "Where are you?" = "Dove ti trovi?"
 "The clock goes by the place, in summer too." = "L'orologio segue il luogo, anche con l'ora legale."
-"It goes by the computer's clock, in summer too." = "Segue l'orologio del computer, anche d'estate."
 "The clock can be set in Settings, if it is wrong." = "Se l'orologio è sbagliato, si regola nelle Impostazioni."
-"Change the time zone" = "Cambiare il fuso orario"
 
 # --- The user ---------------------------------------------------------------------
 
@@ -47,10 +44,7 @@
 
 "What is this computer called?" = "Come si chiama questo computer?"
 "By this name it is found on the network." = "Con questo nome lo si trova nella rete."
-"Letters, digits and - between them." = "Solo lettere, cifre e, in mezzo, -."
-"A name has {most} letters at most." = "Un nome ha al massimo {most} lettere."
 "A computer cannot be called that: only letters and digits, and - between them." = "Un computer non può chiamarsi così: solo lettere, cifre e, in mezzo, -."
-"Call this computer {name}" = "Chiamare questo computer {name}"
 
 # --- The look ---------------------------------------------------------------------
 
@@ -61,12 +55,7 @@
 
 "DuffOS is ready." = "DuffOS è pronto."
 "Everything can be changed in Settings at any time." = "Tutto si può cambiare in ogni momento nelle Impostazioni."
-"Language" = "Lingua"
-"Keyboard" = "Tastiera"
-"Time zone" = "Fuso orario"
 "User" = "Utente"
-"Theme" = "Tema"
 "without accounts" = "senza account"
 "The Menu at the lower left has all programs." = "Il Menu in basso a sinistra ha tutti i programmi."
 "It could not be written down, so the next start asks again: {error}." = "Non è stato possibile annotarlo, quindi il prossimo avvio lo chiede di nuovo: {error}."
-"Change a setting of the whole computer" = "Modificare un'impostazione di tutto il computer"

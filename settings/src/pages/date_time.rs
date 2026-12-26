@@ -271,17 +271,18 @@ impl DateAndTime {
     fn remarks(&self) -> Vec<String> {
         let mut remarks = Vec::new();
         match self.stored.zone {
-            TimeZone::Place(place) => remarks.push(time::about_summer_time(place)),
-            TimeZone::Fixed(zone) => {
-                remarks.push(tf!("{zone} all year round. For summer time choose a place.", zone = zone));
+            TimeZone::Place(place) => {
+                remarks.push(time::about_summer_time(place));
+                if self.by_hand() {
+                    remarks.push(String::from(tr("The clock stays as it is: set it above.")));
+                }
             }
-            TimeZone::Automatic if !self.by_hand() => {
+            TimeZone::Fixed(zone) => {
+                remarks.push(tf!("Always {zone}. For summer time choose a place.", zone = zone));
+            }
+            TimeZone::Automatic => {
                 remarks.push(String::from(tr("It goes by the computer's clock, in summer too.")));
             }
-            TimeZone::Automatic => {}
-        }
-        if self.by_hand() {
-            remarks.push(String::from(tr("The clock stays as it is: set it above.")));
         }
         remarks
     }
