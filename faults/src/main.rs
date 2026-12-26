@@ -36,6 +36,8 @@
 //!                            whether they are all still there
 //! faults.app given <file>... says what it may do with these files, and with what
 //!                            lies beside them
+//! faults.app makes <folder>  makes this folder and a file in it, and says what it may
+//!                            do with both
 //! faults.app with <program> <words>...
 //!                            starts the program with these words, and says what
 //!                            that says
@@ -102,7 +104,7 @@ const KERNEL_LOW: usize = 0x10_0000;
 /// and returns the code to end with if it was a call that is refused.
 type Mode = fn() -> i32;
 
-const MODES: [(&str, &str, Mode); 54] = [
+const MODES: [(&str, &str, Mode); 55] = [
     ("read-kernel", "reads memory of the kernel", read_kernel),
     ("write-kernel", "writes to memory of the kernel", write_kernel),
     ("jump-kernel", "jumps to an address of the kernel", jump_kernel),
@@ -151,6 +153,7 @@ const MODES: [(&str, &str, Mode); 54] = [
     ("take", "reads files on the clipboard that nobody has pasted yet", windows::takes_before_it_is_pasted),
     ("permissions", "does something with each permission it asks for, and more", permissions::uses_each),
     ("choosers", "asks for panels that cannot be, and says itself what the user chooses", given::chooses_for_the_user),
+    ("choose-busy", "lets you choose a name in front of a window where something happens all the time", given::chooses_while_it_is_busy),
     ("registry", "changes keys of the registry that are not its own", registry_keys),
     ("replace", "puts files in the place of others, its own and the system's", replace),
     ("sound", "asks for sounds that cannot be", sound::asks_for_the_impossible),
@@ -934,6 +937,7 @@ fn main() -> i32 {
         ["hold", kilobytes] => kilobytes.parse().map_or(2, hold::holds),
         ["reach", path] => reach::everything(given::path_in(path)),
         ["given", files @ ..] => given::look_at_all(files),
+        ["makes", folder] => given::makes_a_folder(folder),
         ["with", program, words @ ..] => given::starts_with(program, words),
         ["choose", what] => given::lets_choose(what, ""),
         ["choose", what, folder] => given::lets_choose(what, folder),
@@ -978,6 +982,7 @@ fn main() -> i32 {
             println!("  reads-again <file>             reads it until it is ended, and says when it may not");
             println!("  {:<13} fills memory with numbers, and looks n times whether they stay", "pattern <MiB> <n>");
             println!("  given <file>...                says what it may do with these files");
+            println!("  makes <folder>                 makes the folder and a file in it, and says what it may do with both");
             println!("  with <program> <words>...      starts the program so, and says what that says");
             println!("  choose open|save|folder        lets you choose something, and says what it may do with it");
             if arguments.is_empty() { 0 } else { 2 }

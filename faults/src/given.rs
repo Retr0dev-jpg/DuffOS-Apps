@@ -12,7 +12,12 @@ use alloc::vec::Vec;
 use duffos_sdk::abi::{Error, PickRequest, call, pick as flags};
 use duffos_sdk::pick::{self, Wanted};
 use duffos_sdk::process::{self, Exit};
-use duffos_sdk::{env, fs, println, sys};
+use duffos_sdk::gui::canvas::Canvas;
+use duffos_sdk::gui::painter::Painter;
+use duffos_sdk::gui::theme;
+use duffos_sdk::gui::widgets;
+use duffos_sdk::gui::window::{Spec, Window};
+use duffos_sdk::{env, fs, println, sys, thread, time};
 
 use crate::KERNEL_HIGH;
 
@@ -71,6 +76,16 @@ pub fn look_at_all(words: &[&str]) -> i32 {
     for word in words {
         look_at(path_in(word));
     }
+    0
+}
+
+/// Makes a folder at a name that nothing has yet, and a file in it, and says what it may do with both.
+pub fn makes_a_folder(word: &str) -> i32 {
+    let path = path_in(word);
+    let folder = fs::create_dir(path);
+    let file = fs::write(&within(path, NEIGHBOUR), b"made");
+    println!("faults: I make the folder {path}: {}, and a file in it: {}", said(folder), said(file));
+    look_at(path);
     0
 }
 
@@ -134,6 +149,33 @@ pub fn lets_choose(what: &str, folder: &str) -> i32 {
             1
         }
     }
+}
+
+/// Lets the user choose a name in front of a window to which another thread posts something all the time. The name
+/// that it offers has a folder before it, which the panel is to leave out.
+pub fn chooses_while_it_is_busy() -> i32 {
+    /// More often than the window looks for the answer when nothing else happens.
+    const PAUSE_MS: u64 = 5;
+
+    let Ok(window) = Window::open_new(&Spec::new("Faults", (420, 260))) else {
+        println!("faults: A WINDOW THAT CAN BE WAS REFUSED.");
+        return 3;
+    };
+    let poster = window.poster();
+    let posts = move || while poster.post(1) != Err(Error::NoWindow) && time::sleep_ms(PAUSE_MS).is_ok() {};
+    if thread::spawn("posts", posts).is_err() {
+        println!("faults: THERE IS NO SECOND THREAD.");
+        return 3;
+    }
+    let mut paint = |canvas: &mut Canvas<'_>| {
+        let bounds = canvas.bounds();
+        Painter::new(canvas).fill(bounds, theme::SURFACE);
+    };
+    match widgets::pick_file(&window, &mut paint, true, "/Home/Work", "sub/busy.txt") {
+        Some(path) => look_at(&path),
+        None => println!("faults: nothing was chosen"),
+    }
+    0
 }
 
 /// Asks for panels that cannot be, for a second one beside the first, and says that the user has chosen
