@@ -21,6 +21,7 @@ taskmgr /System/Apps/taskmgr.app
 regedit /System/Apps/regedit.app
 setup   /System/Apps/setup.app
 disks   /System/Apps/disks.app
+backup  /System/Apps/backup.app
 recovery /System/Apps/recovery.app
 welcome /System/Apps/welcome.app
 installer /System/Apps/installer.app
