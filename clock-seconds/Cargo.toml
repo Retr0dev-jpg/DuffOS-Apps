@@ -12,6 +12,7 @@ seconds = []
 
 [dependencies]
 duffos-sdk = { workspace = true, features = ["gui"] }
+clock-alarms = { workspace = true }
 
 # There is no source in this folder: the program is the one in `../clock`.
 [[bin]]

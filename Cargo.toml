@@ -10,13 +10,13 @@
 resolver = "3"
 members = [
     "hello", "faults", "threads", "peek", "notepad", "prompt", "explorer", "settings", "taskmgr", "installer",
-    "desktop", "message", "regedit", "files", "choices", "clock", "clock-seconds", "knock", "beep", "curves",
+    "desktop", "message", "regedit", "files", "choices", "clock", "clock/alarms", "clock-seconds", "knock", "beep", "curves",
     "curl", "pdf", "calc", "archive", "pictures", "pdf-viewer", "player", "print", "setup", "disks", "drives",
     "check", "update", "tls", "recovery", "camera", "welcome", "backup", "xtask"]
 # A program is built for DuffOS only, so a plain `cargo build` or
 # `cargo test` leaves the programs alone and covers what runs here: the tool,
-# and the part of the PDF Viewer that draws the pages.
-default-members = ["pdf", "pdf/font", "pdf/interpret", "pdf/lite", "xtask"]
+# the part of the PDF Viewer that draws the pages, and when an alarm of Clock rings.
+default-members = ["clock/alarms", "pdf", "pdf/font", "pdf/interpret", "pdf/lite", "xtask"]
 
 [workspace.package]
 version = "0.6.0"
@@ -54,6 +54,8 @@ check = { path = "check" }
 # What Settings and Welcome have in common: the languages, places and looks there
 # are to choose from, and how a choice is kept.
 choices = { path = "choices" }
+# When an alarm of Clock rings: a library, part of Clock in both of its versions.
+clock-alarms = { path = "clock/alarms" }
 # Decimal numbers, terms, and what the keys of a calculator do.
 duffos-calc = { path = "../DuffOS/crates/calc" }
 # Archives: ZIP, tar and gzip, and what is done with one on a volume.

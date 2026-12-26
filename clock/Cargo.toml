@@ -16,6 +16,8 @@ seconds = []
 
 [dependencies]
 duffos-sdk = { workspace = true, features = ["gui"] }
+# When an alarm rings, whatever happens to the clock of the computer.
+clock-alarms = { workspace = true }
 
 # A program runs inside DuffOS only: there is nothing in it that the test
 # runner of the build machine could start.

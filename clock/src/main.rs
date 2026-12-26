@@ -1,5 +1,5 @@
 //! Clock: a DuffOS program that is not part of the system. It comes as a
-//! package (`clock-2.0.0.duff`), and the Installer puts it into
+//! package (`clock-2.2.0.duff`), and the Installer puts it into
 //! `/Apps/Clock` and into the Menu.
 //!
 //! Four pages, listed at the left as in Settings:
@@ -14,11 +14,22 @@
 //!   a hand for the seconds and a small one for 30 minutes, and keeps laps:
 //!   the time of each lap and the total, the fastest and the slowest marked.
 //!
-//! DuffOS has no sound. An alarm, or a timer that is over, rings by bringing
-//! the window to the front with a panel that blinks, until it is answered, and
-//! by a notification: that is still in the list above the clock of the taskbar
-//! when the window was closed over it. Alarms ring while Clock runs, also while
-//! its window is put away; the line at the bottom says when the next one rings.
+//! An alarm, or a timer that is over, rings: a sound that is made here
+//! ([`bell`]) is played until somebody answers, together with whatever else is
+//! played; the window comes to the front with a panel that blinks; and a
+//! notification says it, which is still in the list above the clock of the taskbar
+//! when the window was closed over it. If nobody answers, it is quiet after ten
+//! minutes, and the panel stays. If nobody would hear it, because the user has turned
+//! the sound off or there is no device, the window says so beforehand.
+//!
+//! Alarms ring while Clock runs, also while its window is put away or the screen is
+//! locked. Whoever closes the window while an alarm is on is told that it does not ring
+//! then. A program that is not of the system is not started by itself, so what
+//! was due while Clock was closed, or the computer off, or its user signed out, is told
+//! when Clock is opened again. When an alarm is due, whatever happens to the clock of
+//! the computer, is in the crate `clock-alarms` beside this one, which is tested on the
+//! build machine. The timer and "Snooze" go by the time the system has run, and
+//! nobody can set that.
 //!
 //! Started with the name of a page (`clock.app Timer`), Clock opens on it. That
 //! is what a click on such a notification does.
@@ -28,12 +39,13 @@
 //! and so are the lines for the tests.
 //!
 //! What Clock keeps is in its own branch of the registry, `apps/clock/`:
-//! `hours` (12 or 24), `seconds` and `dial` (yes or no), and `alarms`, a
-//! list with one alarm in each item. It goes when the program is taken off
-//! the system.
+//! `hours` (12 or 24), `seconds` and `dial` (yes or no), `alarms`, a list
+//! with one alarm in each item, `seen`, what the clock showed when the alarms
+//! were last looked at, and `rings for`, after how many minutes it is quiet. It
+//! goes when the program is taken off the system.
 //!
 //! There are two versions of it, so that one can be installed over the
-//! other: 2.0.0 shows hours and minutes on the page Clock; 2.1.0, which the
+//! other: 2.2.0 shows hours and minutes on the page Clock; 2.3.0, which the
 //! package `clock-seconds` builds from this same file with the feature
 //! `seconds`, can show the seconds too.
 
@@ -42,11 +54,15 @@
 
 extern crate alloc;
 
+mod bell;
+
 use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use bell::{Bell, Silence, Tune};
+use clock_alarms::{Alarm, Due, Keeper, MAX_NAME, Minute, SNOOZES, What};
 use duffos_sdk::gui::canvas::{Canvas, Rect};
 use duffos_sdk::gui::color::Color;
 use duffos_sdk::gui::font::{self, Weight};
@@ -55,7 +71,7 @@ use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Edited, Look, TextField, Touch};
-use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
+use duffos_sdk::gui::window::{Media, MouseButton, Window, WindowEvent};
 use duffos_sdk::lang::{ENGLISH, Locale, Moment, english, locale, t, tf, tr};
 use duffos_sdk::notify::{self, Notification};
 use duffos_sdk::registry::{self, Value};
@@ -84,6 +100,8 @@ const HOURS_KEY: &str = "apps/clock/hours";
 const SECONDS_KEY: &str = "apps/clock/seconds";
 const DIAL_KEY: &str = "apps/clock/dial";
 const ALARMS_KEY: &str = "apps/clock/alarms";
+const SEEN_KEY: &str = "apps/clock/seen";
+const RINGS_KEY: &str = "apps/clock/rings for";
 
 /// How long the program waits for something to happen before it looks at
 /// the time again; and how long while the stopwatch runs in front.
@@ -91,17 +109,22 @@ const TICK_MS: u64 = 200;
 const FAST_MS: u64 = 40;
 /// The panel of something that rings changes its look this often.
 const BLINK_MS: u64 = 500;
+/// Nobody answers: it is quiet after so many minutes, if the registry does not name another
+/// number, which can be this many at most.
+const RINGS_MINUTES: i64 = 10;
+const MOST_RINGS_MINUTES: i64 = 60;
+/// What is typed so soon after the window has come to the front by itself was meant for
+/// another one, and answers nothing.
+const NOT_MEANT_MS: u64 = 1000;
+/// How often it is looked whether anything would be heard.
+const LISTEN_MS: u64 = 1000;
 const MAX_ALARMS: usize = 6;
 /// What an alarm is called that was given no name.
 const NO_NAME: &str = t!("Alarm");
 /// The most laps the stopwatch keeps.
 const MAX_LAPS: usize = 999;
-/// The longest name of an alarm, in characters.
-const MAX_NAME: usize = 32;
 /// The longest timer: 99 hours, 59 minutes and 59 seconds.
 const MAX_TIMER_MS: u64 = (99 * 3600 + 59 * 60 + 59) * 1000;
-/// How long "Snooze" can put an alarm off, in minutes.
-const SNOOZES: [u8; 3] = [5, 10, 15];
 /// The lengths the page Timer offers at a click, in minutes.
 const PRESETS: [u64; 6] = [1, 3, 5, 10, 15, 30];
 
@@ -125,6 +148,11 @@ fn moment(now: &DateTime) -> Moment {
         hour: now.hour,
         minute: now.minute,
     }
+}
+
+/// The same as the alarms count it.
+fn minute_of(now: &DateTime) -> Minute {
+    Minute::new(now.year, now.month, now.day, now.hour, now.minute)
 }
 
 /// What says a text in a language: [`tr`] for the window, [`english`] for the
@@ -194,7 +222,7 @@ fn watch_text(ms: u64) -> String {
 
 /// A length in words, for the line at the bottom: "9 h 12 min", "5 min". The
 /// signs of the hour and the minute are the same in all languages.
-fn minutes_words(minutes: i32) -> String {
+fn minutes_words(minutes: i64) -> String {
     if minutes >= 60 {
         format!("{} h {} min", minutes / 60, minutes % 60)
     } else {
@@ -399,102 +427,6 @@ fn marks(painter: &mut Painter<'_, '_>, centre: (i32, i32), radius: i32) {
 
 // --- What Clock keeps -------------------------------------------------------
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Alarm {
-    hour: u8,
-    minute: u8,
-    name: String,
-    /// The days it rings on, from Monday; none: once.
-    days: [bool; 7],
-    /// How long "Snooze" puts it off, in minutes.
-    snooze: u8,
-    on: bool,
-}
-
-impl Alarm {
-    fn time(&self) -> String {
-        format!("{:02}:{:02}", self.hour, self.minute)
-    }
-
-    /// The alarm as an item of the list in the registry:
-    /// `07:00 1111100 5 on Work`.
-    fn item(&self) -> String {
-        let days: String = self
-            .days
-            .iter()
-            .map(|day| if *day { '1' } else { '0' })
-            .collect();
-        let state = if self.on { "on" } else { "off" };
-        String::from(
-            format!(
-                "{} {days} {} {state} {}",
-                self.time(),
-                self.snooze,
-                self.name
-            )
-            .trim_end(),
-        )
-    }
-
-    /// Reads an item of the list; `None` for one that is not an alarm.
-    fn parse(item: &str) -> Option<Alarm> {
-        let mut parts = item.trim().splitn(5, ' ');
-        let (hour, minute) = parts.next()?.split_once(':')?;
-        let (hour, minute) = (hour.parse::<u8>().ok()?, minute.parse::<u8>().ok()?);
-        let days = parts.next()?;
-        if hour > 23
-            || minute > 59
-            || days.len() != 7
-            || !days.bytes().all(|byte| byte == b'0' || byte == b'1')
-        {
-            return None;
-        }
-        let mut set = [false; 7];
-        for (day, byte) in set.iter_mut().zip(days.bytes()) {
-            *day = byte == b'1';
-        }
-        let snooze = parts
-            .next()?
-            .parse::<u8>()
-            .ok()
-            .filter(|snooze| SNOOZES.contains(snooze))?;
-        let on = match parts.next()? {
-            "on" => true,
-            "off" => false,
-            _ => return None,
-        };
-        let name: String = parts
-            .next()
-            .unwrap_or("")
-            .trim()
-            .chars()
-            .take(MAX_NAME)
-            .collect();
-        Some(Alarm {
-            hour,
-            minute,
-            name,
-            days: set,
-            snooze,
-            on,
-        })
-    }
-
-    /// In how many minutes the alarm rings next, from `minute` of the day
-    /// `weekday` (from Monday); `None` while it is off.
-    fn minutes_until(&self, weekday: usize, minute: i32) -> Option<i32> {
-        if !self.on {
-            return None;
-        }
-        let at = i32::from(self.hour) * 60 + i32::from(self.minute);
-        let once = !self.days.iter().any(|day| *day);
-        (0..8).find_map(|ahead: usize| {
-            let wait = ahead as i32 * 1440 + at - minute;
-            (wait > 0 && (once || self.days[(weekday + ahead) % 7])).then_some(wait)
-        })
-    }
-}
-
 /// What an alarm is called that has this name, or none.
 fn called(name: &str, tr: Say) -> &str {
     if name.is_empty() { tr(NO_NAME) } else { name }
@@ -586,6 +518,24 @@ impl Ring {
             Ring::Timer => Page::Timer,
         }
     }
+
+    fn tune(&self) -> Tune {
+        match self {
+            Ring::Alarm { .. } => Tune::Alarm,
+            Ring::Timer => Tune::Timer,
+        }
+    }
+}
+
+/// Something that rings, until it is answered.
+struct Ringing {
+    ring: Ring,
+    /// The number of the notification about it, if there is one.
+    notice: Option<u32>,
+    /// When it is quiet if nobody has answered, in milliseconds since the start.
+    until: u64,
+    /// It is quiet.
+    is_over: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -669,6 +619,9 @@ enum Ctl {
     WatchGo,
     RingLater,
     RingStop,
+    /// The two answers when the window is to be closed and something would not ring then.
+    CloseNow,
+    KeepOpen,
 }
 
 /// The seconds in an hour, a minute and a second: the units of the timer.
@@ -736,13 +689,19 @@ struct App {
     timer: Timer,
     watch: Stopwatch,
     /// What rings, the first one shown.
-    rings: Vec<Ring>,
-    /// The number of the notification about each of them, if there is one.
-    notices: Vec<Option<u32>>,
+    rings: Vec<Ringing>,
+    bell: Bell,
+    /// Until when keys answer nothing.
+    not_meant_until: Option<u64>,
+    /// Why nobody would hear it, and when that was last looked at.
+    silence: Option<Silence>,
+    listened: Option<u64>,
+    /// The window is to be closed, and the user is asked whether he means it.
+    is_closing: bool,
     /// What "Snooze" put off, and when it rings again.
     snoozed: Vec<(u64, Ring)>,
-    /// The minute the alarms were last held against.
-    last_minute: Option<(u16, u8, u8, u8, u8)>,
+    /// Says which alarms are due; nothing until the clock was read for the first time.
+    keeper: Option<Keeper>,
     /// What changes by itself on the screen, as last drawn.
     moment: String,
     /// The time and the date as the tests were last told.
@@ -783,9 +742,13 @@ impl App {
                 laps: Vec::new(),
             },
             rings: Vec::new(),
-            notices: Vec::new(),
+            bell: Bell::default(),
+            not_meant_until: None,
+            silence: None,
+            listened: None,
+            is_closing: false,
             snoozed: Vec::new(),
-            last_minute: None,
+            keeper: None,
             moment: String::new(),
             shown: String::new(),
             told: String::new(),
@@ -800,12 +763,9 @@ impl App {
     fn tick(&mut self) {
         let uptime = time::uptime_ms();
         let now = time::now();
+        self.listen(uptime);
         if let Some(now) = &now {
-            let minute = (now.year, now.month, now.day, now.hour, now.minute);
-            if self.last_minute.is_some_and(|last| last != minute) {
-                self.ring_alarms(now);
-            }
-            self.last_minute = Some(minute);
+            self.ring_alarms(minute_of(now));
             // What the tests are told about the time, as the clock always
             // told them: hours and minutes, and the date.
             let shown = format!(
@@ -837,6 +797,7 @@ impl App {
                 self.start_ringing(ring);
             }
         }
+        self.keep_ringing(uptime);
         let moment = self.moment(now.as_ref(), uptime);
         if moment != self.moment {
             self.moment = moment;
@@ -854,41 +815,74 @@ impl App {
         } else {
             0
         };
-        let blink = if self.rings.is_empty() {
-            0
-        } else {
-            uptime / BLINK_MS % 2
-        };
+        let blink = if self.is_loud() { uptime / BLINK_MS % 2 } else { 0 };
         format!("{time} {} {watch} {blink}", self.timer.left.div_ceil(1000))
     }
 
-    fn ring_alarms(&mut self, now: &DateTime) {
-        let day = moment(now).weekday();
-        let mut changed = false;
-        let mut rung = Vec::new();
-        for alarm in &mut self.alarms {
-            let once = !alarm.days.iter().any(|on| *on);
-            if alarm.on
-                && alarm.hour == now.hour
-                && alarm.minute == now.minute
-                && (once || alarm.days[day])
-            {
-                rung.push(Ring::Alarm {
-                    time: alarm.time(),
-                    name: alarm.name.clone(),
-                    snooze: alarm.snooze,
-                });
-                if once {
-                    alarm.on = false;
-                    changed = true;
-                }
+    /// Rings the alarms that are due at this minute, and tells of those that were due when
+    /// nobody could ring them.
+    fn ring_alarms(&mut self, now: Minute) {
+        let was_closed = self.keeper.is_none();
+        let due = match &mut self.keeper {
+            Some(keeper) => keeper.look(now, &mut self.alarms),
+            None => {
+                let seen = registry::read_text(SEEN_KEY).and_then(|seen| Minute::parse(&seen));
+                let (keeper, due) = Keeper::open(now, seen, &mut self.alarms);
+                self.keeper = Some(keeper);
+                due
             }
+        };
+        if due.is_empty() {
+            return;
         }
-        if changed {
-            self.keep_alarms();
+        // One that rings once is off now.
+        self.keep_alarms();
+        for due in due.iter().filter(|due| due.what == What::Rings) {
+            let alarm = &self.alarms[due.index];
+            self.start_ringing(Ring::Alarm {
+                time: alarm.time(),
+                name: alarm.name.clone(),
+                snooze: alarm.snooze,
+            });
         }
-        for ring in rung {
-            self.start_ringing(ring);
+        self.tell_of_missed(&due, was_closed);
+    }
+
+    /// Tells the user of the alarms that did not ring, and why.
+    fn tell_of_missed(&self, due: &[Due], was_closed: bool) {
+        let missed: Vec<(&Due, &Alarm)> = due
+            .iter()
+            .filter(|due| due.what == What::Missed)
+            .map(|due| (due, &self.alarms[due.index]))
+            .collect();
+        if missed.is_empty() {
+            return;
+        }
+        for (due, alarm) in &missed {
+            test_line!("clock", "did not ring: {} {}", due.at, called(&alarm.name, english));
+        }
+        let list: Vec<String> = missed
+            .iter()
+            .map(|(due, alarm)| {
+                let day = locale().short_day_name(due.at.weekday());
+                String::from(format!("{day} {} {}", alarm.time(), alarm.name).trim_end())
+            })
+            .collect();
+        let list = list.join(", ");
+        let title = if missed.len() == 1 { tr("An alarm did not ring") } else { tr("Some alarms did not ring") };
+        let text = if was_closed {
+            tf!("{alarms}. Clock was not open then.", alarms = list)
+        } else {
+            tf!("{alarms}. The clock of the computer went past that time.", alarms = list)
+        };
+        let told = notify::show(&Notification {
+            title,
+            text: &text,
+            kind: notify::Kind::Warning,
+            argument: Some(Page::Alarms.title()),
+        });
+        if let Err(error) = told {
+            test_line!("clock", "no notification: {}", error.message());
         }
     }
 
@@ -898,11 +892,61 @@ impl App {
             "rings: {}; the window comes to the front",
             ring.words()
         );
-        self.notices.push(self.tell(&ring));
-        self.rings.push(ring);
+        let now = time::uptime_ms();
+        // Somebody may be typing in another window, and what he types answers this one
+        // before he has seen it.
+        if !self.focused {
+            self.not_meant_until = Some(now + NOT_MEANT_MS);
+        }
+        let minutes = registry::read_number(RINGS_KEY).unwrap_or(RINGS_MINUTES).clamp(1, MOST_RINGS_MINUTES);
+        self.rings.push(Ringing {
+            notice: self.tell(&ring),
+            ring,
+            until: now + minutes as u64 * 60_000,
+            is_over: false,
+        });
         self.window.raise();
         self.focus = Focus::On(Ctl::RingStop);
         self.stale = true;
+    }
+
+    /// Whether anything still wants to be heard.
+    fn is_loud(&self) -> bool {
+        self.rings.iter().any(|ringing| !ringing.is_over)
+    }
+
+    /// Has the bell play what belongs to the panel, for as long as it is to be heard.
+    fn keep_ringing(&mut self, uptime: u64) {
+        if self.not_meant_until.is_some_and(|until| until <= uptime) {
+            self.not_meant_until = None;
+            test_line!("clock", "takes keys for an answer now");
+        }
+        for ringing in self.rings.iter_mut().filter(|ringing| !ringing.is_over && ringing.until <= uptime) {
+            ringing.is_over = true;
+            self.stale = true;
+            test_line!("clock", "nobody has answered {}", ringing.ring.words());
+        }
+        // Whatever is in the panel, somebody has to come for what is behind it as well.
+        let tune = if self.is_loud() { self.rings.first().map(|ringing| ringing.ring.tune()) } else { None };
+        self.bell.play(tune);
+    }
+
+    /// Looks whether anybody would hear it.
+    fn listen(&mut self, uptime: u64) {
+        if self.listened.is_some_and(|last| uptime < last + LISTEN_MS) {
+            return;
+        }
+        self.listened = Some(uptime);
+        let silence = bell::silence();
+        if silence != self.silence {
+            self.silence = silence;
+            self.stale = true;
+            match silence {
+                None => test_line!("clock", "what rings is heard"),
+                Some(Silence::NoDevice) => test_line!("clock", "what rings is not heard: no device"),
+                Some(Silence::TurnedOff) => test_line!("clock", "what rings is not heard: turned off"),
+            }
+        }
     }
 
     /// Tells the user in the corner of the screen that something rings. If the
@@ -934,6 +978,15 @@ impl App {
             ALARMS_KEY,
             Value::List(self.alarms.iter().map(Alarm::item).collect()),
         );
+        self.keep_seen();
+    }
+
+    /// Keeps until when the alarms were looked after: what is due from then on until Clock is
+    /// opened again has not rung. Without an alarm there is nothing to look after.
+    fn keep_seen(&self) {
+        if let Some(keeper) = self.keeper.filter(|_| !self.alarms.is_empty()) {
+            Self::keep(SEEN_KEY, Value::from(format!("{}", keeper.seen()).as_str()));
+        }
     }
 
     // --- Doing things -------------------------------------------------------
@@ -1015,14 +1068,7 @@ impl App {
             self.stale = true;
             return;
         }
-        let alarm = Alarm {
-            hour: draft.hour,
-            minute: draft.minute,
-            name,
-            days: draft.days,
-            snooze: draft.snooze,
-            on: true,
-        };
+        let alarm = Alarm::new(draft.hour, draft.minute, name, draft.days, draft.snooze);
         match draft.index {
             Some(index) if index < self.alarms.len() => self.alarms[index] = alarm,
             _ => self.alarms.push(alarm),
@@ -1065,10 +1111,10 @@ impl App {
         if self.rings.is_empty() {
             return;
         }
-        let ring = self.rings.remove(0);
+        let Ringing { ring, notice, .. } = self.rings.remove(0);
         // Answered here: the notification has nothing to say any more. The user
         // may have thrown it away before.
-        if let Some(number) = self.notices.remove(0) {
+        if let Some(number) = notice {
             let _ = notify::withdraw(number);
         }
         match (&ring, later) {
@@ -1090,15 +1136,59 @@ impl App {
             }
             (Ring::Alarm { .. }, false) => test_line!("clock", "dismissed {}", ring.words()),
         }
-        self.focus = if self.rings.is_empty() {
-            Focus::Pages
-        } else {
+        self.focus = if !self.rings.is_empty() {
             Focus::On(Ctl::RingStop)
+        } else if self.is_closing {
+            Focus::On(Ctl::KeepOpen)
+        } else {
+            Focus::Pages
         };
+        // Not only when the time is looked at the next time.
+        self.keep_ringing(time::uptime_ms());
         self.stale = true;
     }
 
-    fn activate(&mut self, ctl: Ctl) {
+    /// What does not ring if the window is closed now, as the question says it.
+    fn waits_for(&self) -> Option<String> {
+        if let Some((_, ring)) = self.snoozed.iter().min_by_key(|(when, _)| *when) {
+            let time = match ring {
+                Ring::Alarm { time, .. } => time.as_str(),
+                Ring::Timer => "",
+            };
+            return Some(tf!("The alarm of {time} was put off, and rings again only while Clock is open.", time = time));
+        }
+        if let Some((_, alarm)) = self.next_alarm() {
+            return Some(tf!("The alarm of {time} rings only while Clock is open.", time = alarm.time()));
+        }
+        let runs = self.timer.end.is_some();
+        runs.then(|| String::from(tr("The timer runs only while Clock is open.")))
+    }
+
+    /// The user wants the window closed. He is asked first if that keeps something from
+    /// ringing. What rings already is over with it, and stays in the list of the
+    /// notifications.
+    fn close(&mut self) -> Flow {
+        if self.rings.drain(..).any(|ringing| ringing.ring == Ring::Timer) {
+            self.timer.left = self.timer.set;
+        }
+        self.bell.play(None);
+        if self.is_closing || self.waits_for().is_none() {
+            return Flow::End;
+        }
+        self.is_closing = true;
+        self.focus = Focus::On(Ctl::KeepOpen);
+        self.stale = true;
+        Flow::Go
+    }
+
+    fn keep_open(&mut self) {
+        self.is_closing = false;
+        self.focus = Focus::Pages;
+        self.stale = true;
+        self.window.close_declined();
+    }
+
+    fn activate(&mut self, ctl: Ctl) -> Flow {
         let now = time::uptime_ms();
         match ctl {
             Ctl::Hours24 => self.change_hours(),
@@ -1118,7 +1208,7 @@ impl App {
             Ctl::Alarm(index) => self.edit(Some(index)),
             Ctl::AlarmOn(index) => {
                 if let Some(alarm) = self.alarms.get_mut(index) {
-                    alarm.on = !alarm.on;
+                    alarm.turn(!alarm.on);
                     self.keep_alarms();
                 }
             }
@@ -1180,8 +1270,11 @@ impl App {
             },
             Ctl::RingLater => self.answer_ring(true),
             Ctl::RingStop => self.answer_ring(false),
+            Ctl::CloseNow => return Flow::End,
+            Ctl::KeepOpen => self.keep_open(),
         }
         self.stale = true;
+        Flow::Go
     }
 
     /// Changes the hour or the minute of the alarm that is changed, up or
@@ -1268,9 +1361,15 @@ impl App {
         )
     }
 
-    /// The panel of what rings, in the middle of the window.
-    fn ring_rect(&self) -> Rect {
-        let (width, height) = (320.min(self.size.0 - 40), 200.min(self.size.1 - 40));
+    /// Whether something in front of the page is to be answered first.
+    fn has_panel(&self) -> bool {
+        !self.rings.is_empty() || self.is_closing
+    }
+
+    /// The panel of what rings, or of the question before the window is closed, in the middle
+    /// of the window.
+    fn panel_rect(&self) -> Rect {
+        let (width, height) = (340.min(self.size.0 - 40), 230.min(self.size.1 - 40));
         Rect::new(
             (self.size.0 - width) / 2,
             (self.size.1 - height) / 2,
@@ -1279,12 +1378,14 @@ impl App {
         )
     }
 
-    fn ring_labels(&self) -> (String, &'static str) {
-        match self.rings.first() {
+    /// What the two buttons of the panel say.
+    fn panel_labels(&self) -> (String, &'static str) {
+        match self.rings.first().map(|ringing| &ringing.ring) {
             Some(Ring::Alarm { snooze, .. }) => {
                 (tf!("Snooze {minutes} min", minutes = snooze), tr("Dismiss"))
             }
-            _ => (String::from(tr("Again")), tr("OK")),
+            Some(Ring::Timer) => (String::from(tr("Again")), tr("OK")),
+            None => (String::from(tr("Close")), tr("Keep open")),
         }
     }
 
@@ -1326,22 +1427,16 @@ impl App {
     /// Everything that can be clicked on the page, in the order Tab goes;
     /// a later one lies on top of an earlier one.
     fn controls(&self) -> Vec<(Ctl, Rect)> {
-        if !self.rings.is_empty() {
-            let panel = self.ring_rect();
-            let (later, stop) = self.ring_labels();
-            let stop_w = widgets::button_width(stop);
-            let later_w = widgets::button_width(&later);
+        if self.has_panel() {
+            let panel = self.panel_rect();
+            let (first, second) = self.panel_labels();
+            let ctls = if self.rings.is_empty() { [Ctl::CloseNow, Ctl::KeepOpen] } else { [Ctl::RingLater, Ctl::RingStop] };
+            let (first_w, second_w) = (widgets::button_width(&first), widgets::button_width(second));
             let y = panel.bottom() - 16 - theme::CONTROL_HEIGHT;
-            let x = panel.x + (panel.w - stop_w - later_w - 8) / 2;
+            let x = panel.x + (panel.w - first_w - second_w - 8) / 2;
             return Vec::from([
-                (
-                    Ctl::RingLater,
-                    Rect::new(x, y, later_w, theme::CONTROL_HEIGHT),
-                ),
-                (
-                    Ctl::RingStop,
-                    Rect::new(x + later_w + 8, y, stop_w, theme::CONTROL_HEIGHT),
-                ),
+                (ctls[0], Rect::new(x, y, first_w, theme::CONTROL_HEIGHT)),
+                (ctls[1], Rect::new(x + first_w + 8, y, second_w, theme::CONTROL_HEIGHT)),
             ]);
         }
         let content = self.content();
@@ -1490,7 +1585,7 @@ impl App {
     }
 
     fn part_at(&self, x: i32, y: i32) -> Part {
-        if self.rings.is_empty() {
+        if !self.has_panel() {
             for page in PAGES {
                 if self.page_rect(page).contains(x, y) {
                     return Part::Page(page);
@@ -1612,8 +1707,8 @@ impl App {
                         Ctl::TimerGo => (String::from(self.timer_go_label()), Look::Primary),
                         Ctl::Lap => (String::from(self.lap_label()), Look::Plain),
                         Ctl::WatchGo => (String::from(self.watch_go_label()), Look::Primary),
-                        Ctl::RingLater => (self.ring_labels().0, Look::Plain),
-                        _ => (String::from(self.ring_labels().1), Look::Primary),
+                        Ctl::RingLater | Ctl::CloseNow => (self.panel_labels().0, Look::Plain),
+                        _ => (String::from(self.panel_labels().1), Look::Primary),
                     };
                     widgets::button(painter, rect, &label, look, self.touch(ctl));
                 }
@@ -1906,7 +2001,7 @@ impl App {
         } else {
             let room = ((content.right() - x) / font::CELL_W as i32).max(8) as usize;
             let words = tr(
-                "A timer goes on while you work in other windows. When it is over, the window comes to the front and says so.",
+                "A timer goes on while you work in other windows. When it is over it rings, and the window comes to the front.",
             );
             for (line, text) in widgets::wrap(words, room).iter().enumerate() {
                 painter.text(x, content.y + 8 + line as i32 * 18, text, theme::TEXT_MUTED);
@@ -1963,15 +2058,13 @@ impl App {
                 "Lap splits the time: each lap keeps its own and the total.",
             )),
         };
-        painter.text_fitted(
-            x,
-            content.y + height + 14,
-            &line,
-            room,
-            theme::TEXT_MUTED,
-            Weight::Regular,
-        );
-        let table_y = content.y + height + 40;
+        // The sentence takes two lines. The table stays where it is when the first lap takes its
+        // place.
+        let columns = (room / font::CELL_W as i32).max(8) as usize;
+        for (row, text) in widgets::wrap(&line, columns).iter().take(2).enumerate() {
+            painter.text(x, content.y + height + 12 + row as i32 * 18, text, theme::TEXT_MUTED);
+        }
+        let table_y = content.y + height + 54;
         painter.fill(Rect::new(x, table_y, room, 1), theme::DIVIDER);
         let total_right = x + room;
         // The number of a lap has three digits at most (MAX_LAPS).
@@ -2015,20 +2108,26 @@ impl App {
         }
     }
 
-    fn paint_ring(&self, painter: &mut Painter<'_, '_>) {
-        let Some(ring) = self.rings.first() else {
-            return;
-        };
+    /// The panel in front of the page, without its buttons.
+    fn paint_panel(&self, painter: &mut Painter<'_, '_>) {
+        let panel = self.panel_rect();
         painter.tint(Rect::new(0, 0, self.size.0, self.size.1), theme::SHADE, 90);
-        let panel = self.ring_rect();
         painter.shadow(panel, theme::RADIUS_PANEL, theme::SHADOW_FOCUSED);
         painter.panel(panel, theme::RADIUS_PANEL, theme::SURFACE, theme::BORDER);
-        // No sound: the panel blinks until it is answered.
-        if (time::uptime_ms() / BLINK_MS).is_multiple_of(2) {
+        match self.rings.first() {
+            Some(ringing) => self.paint_ring(painter, panel, ringing),
+            None => self.paint_question(painter, panel),
+        }
+    }
+
+    fn paint_ring(&self, painter: &mut Painter<'_, '_>, panel: Rect, ringing: &Ringing) {
+        // Whoever hears nothing is to see it.
+        if self.is_loud() && (time::uptime_ms() / BLINK_MS).is_multiple_of(2) {
             painter.stroke(panel, theme::RADIUS_PANEL, theme::ACCENT_MARK);
             painter.stroke(panel.inset(1), theme::RADIUS_PANEL - 1, theme::ACCENT_MARK);
             painter.stroke(panel.inset(2), theme::RADIUS_PANEL - 2, theme::ACCENT_MARK);
         }
+        let ring = &ringing.ring;
         let picture = self.pictures[if *ring == Ring::Timer { 2 } else { 1 }];
         let side = icons::LARGE as i32;
         painter.icon(
@@ -2050,33 +2149,71 @@ impl App {
             44,
             theme::TEXT,
         );
-        let words: String = words.chars().take(36).collect();
-        painter.text(
-            panel.x + (panel.w - font::text_width(&words)) / 2,
-            panel.y + 104,
-            &words,
-            theme::TEXT,
-        );
+        let line = |painter: &mut Painter<'_, '_>, y: i32, words: &str, color: Color| {
+            painter.text(panel.x + (panel.w - font::text_width(words)) / 2, panel.y + y, words, color);
+        };
+        line(painter, 104, words, theme::TEXT);
+        // Why it is quiet, and how many are to be answered after this one.
+        if ringing.is_over {
+            line(painter, 126, tr("Nobody has answered, so it is quiet now."), theme::TEXT_MUTED);
+        } else if let Some(silence) = self.silence {
+            let words = match silence {
+                Silence::NoDevice => tr("There is no device to hear it with."),
+                Silence::TurnedOff => tr("The sound is turned off."),
+            };
+            line(painter, 126, words, theme::DANGER);
+        }
+        let more = self.rings.len() - 1;
+        if more > 0 {
+            line(painter, 146, &tf!("After this one: {count} more", count = more), theme::TEXT_MUTED);
+        }
+    }
+
+    /// Asks whether the window is to be closed though something would not ring then.
+    fn paint_question(&self, painter: &mut Painter<'_, '_>, panel: Rect) {
+        let left = panel.x + 20;
+        painter.bold(left, panel.y + 20, tr("Close Clock?"), theme::TEXT);
+        // Nothing waits any more if the timer has ended meanwhile.
+        let what = self.waits_for().unwrap_or_default();
+        let hint = tr("The window can be put away instead, with the button for that on its title bar.");
+        let columns = ((panel.w - 40) / font::CELL_W as i32).max(8) as usize;
+        let mut y = panel.y + 48;
+        for (text, color) in [(what.as_str(), theme::TEXT), (hint, theme::TEXT_MUTED)] {
+            for line in widgets::wrap(text, columns) {
+                painter.text(left, y, &line, color);
+                y += 18;
+            }
+            y += 6;
+        }
+    }
+
+    /// The line below the title of a page: what the page is for, or, where something is to ring,
+    /// that nobody would hear it.
+    fn about(&self) -> (&'static str, Color) {
+        let rings = matches!(self.page, Page::Alarms | Page::Timer);
+        match self.silence.filter(|_| rings) {
+            Some(Silence::NoDevice) => (tr("No sound device: alarms and the timer only blink."), theme::DANGER),
+            Some(Silence::TurnedOff) => (tr("The sound is off: alarms and the timer only blink."), theme::DANGER),
+            None => (self.page.about(), theme::TEXT_MUTED),
+        }
+    }
+
+    /// The alarm that rings next, and in how many minutes.
+    fn next_alarm(&self) -> Option<(i64, &Alarm)> {
+        let now = minute_of(&time::now()?);
+        let waits = self.alarms.iter().filter_map(|alarm| alarm.minutes_until(now).map(|wait| (wait, alarm)));
+        waits.min_by_key(|(wait, _)| *wait)
     }
 
     /// The line at the bottom: when the next alarm rings, and what counts.
     fn status_words(&self) -> String {
-        let next = time::now().and_then(|now| {
-            let minute = i32::from(now.hour) * 60 + i32::from(now.minute);
-            let day = moment(&now).weekday();
-            self.alarms
-                .iter()
-                .filter_map(|alarm| alarm.minutes_until(day, minute).map(|wait| (wait, alarm)))
-                .min_by_key(|(wait, _)| *wait)
-                .map(|(wait, alarm)| {
-                    let on = (day + ((minute + wait) / 1440) as usize) % 7;
-                    tf!(
-                        "Next alarm: {day} {time}, in {wait}",
-                        day = locale().short_day_name(on),
-                        time = alarm.time(),
-                        wait = minutes_words(wait)
-                    )
-                })
+        let next = self.next_alarm().zip(time::now()).map(|((wait, alarm), now)| {
+            tf!(
+                "Next alarm: {day} {time}, in {wait}",
+                day = locale().short_day_name(minute_of(&now).after(wait).weekday()),
+                time = alarm.time(),
+                wait = minutes_words(wait)
+            )
         });
         let mut words = next.unwrap_or_else(|| String::from(tr("No alarm is on")));
         if self.timer.end.is_some() {
@@ -2143,21 +2280,15 @@ impl App {
             _ => tr(self.page.title()),
         };
         painter.bold(left, 22, title, theme::TEXT);
-        painter.text_fitted(
-            left,
-            46,
-            self.page.about(),
-            width - left - MARGIN,
-            theme::TEXT_MUTED,
-            Weight::Regular,
-        );
+        let (about, color) = self.about();
+        painter.text_fitted(left, 46, about, width - left - MARGIN, color, Weight::Regular);
         match self.page {
             Page::Clock => self.paint_clock(&mut painter),
             Page::Alarms => self.paint_alarms(&mut painter),
             Page::Timer => self.paint_timer(&mut painter),
             Page::Stopwatch => self.paint_stopwatch(&mut painter),
         }
-        if self.rings.is_empty() {
+        if !self.has_panel() {
             self.paint_controls(&mut painter);
         }
 
@@ -2173,8 +2304,8 @@ impl App {
             Weight::Regular,
         );
 
-        if !self.rings.is_empty() {
-            self.paint_ring(&mut painter);
+        if self.has_panel() {
+            self.paint_panel(&mut painter);
             self.paint_controls(&mut painter);
         }
     }
@@ -2182,8 +2313,16 @@ impl App {
     /// What the page holds, in words, for the tests: what stays the same
     /// from one look to the next.
     fn page_words(&self) -> String {
-        if let Some(ring) = self.rings.first() {
-            return format!("ringing: {}", ring.words());
+        if let Some(Ringing { ring, is_over, .. }) = self.rings.first() {
+            let quiet = if *is_over { ", quiet" } else { "" };
+            let more = match self.rings.len() {
+                1 => String::new(),
+                count => format!(", {} more", count - 1),
+            };
+            return format!("ringing: {}{quiet}{more}", ring.words());
+        }
+        if self.is_closing {
+            return String::from("asks whether to close");
         }
         match self.page {
             Page::Clock => format!(
@@ -2283,7 +2422,7 @@ impl App {
 
     fn stops(&self) -> Vec<Focus> {
         let mut stops = Vec::new();
-        if self.rings.is_empty() {
+        if !self.has_panel() {
             stops.push(Focus::Pages);
         }
         stops.extend(
@@ -2315,11 +2454,14 @@ impl App {
 
     fn key(&mut self, key: KeyEvent) -> Flow {
         self.stale = true;
+        if !self.rings.is_empty() && self.not_meant_until.is_some_and(|until| time::uptime_ms() < until) {
+            return Flow::Go;
+        }
         if key.key == Key::Tab {
             self.step_focus(!key.modifiers.shift);
             return Flow::Go;
         }
-        if self.rings.is_empty() {
+        if !self.has_panel() {
             for (index, page) in PAGES.into_iter().enumerate() {
                 if key.is_ctrl(char::from(b'1' + index as u8)) {
                     self.go_to_page(page);
@@ -2331,10 +2473,12 @@ impl App {
         if key.key == Key::Escape {
             if !self.rings.is_empty() {
                 self.answer_ring(false);
+            } else if self.is_closing {
+                self.keep_open();
             } else if self.draft.is_some() {
                 self.close_draft();
             } else {
-                return Flow::End;
+                return self.close();
             }
             return Flow::Go;
         }
@@ -2382,10 +2526,10 @@ impl App {
                 {
                     self.focus = Focus::On(Ctl::Alarm(index + 1));
                 }
-                (_, Key::Character('h') | Key::Character('H')) if self.draft.is_none() => {
+                (_, Key::Character('h') | Key::Character('H')) if self.draft.is_none() && !self.has_panel() => {
                     self.change_hours()
                 }
-                _ if activate && self.usable(ctl) => self.activate(ctl),
+                _ if activate && self.usable(ctl) => return self.activate(ctl),
                 _ => {}
             },
         }
@@ -2411,7 +2555,7 @@ impl App {
         }
     }
 
-    fn mouse_up(&mut self, x: i32, y: i32) {
+    fn mouse_up(&mut self, x: i32, y: i32) -> Flow {
         let pressed = core::mem::replace(&mut self.pressed, Part::Nothing);
         self.name.release();
         self.stale = true;
@@ -2420,7 +2564,16 @@ impl App {
             && ctl != Ctl::Name
             && self.usable(ctl)
         {
-            self.activate(ctl);
+            return self.activate(ctl);
+        }
+        Flow::Go
+    }
+
+    /// A key for music comes here while the bell is what was played last: the one for silence is
+    /// the first that somebody finds in the dark.
+    fn media(&mut self, media: Media) {
+        if matches!(media, Media::PlayPause | Media::Stop) && self.is_loud() {
+            self.answer_ring(false);
         }
     }
 
@@ -2439,7 +2592,10 @@ impl App {
 
     fn handle(&mut self, event: WindowEvent) -> Flow {
         match event {
-            WindowEvent::Close | WindowEvent::CloseRequest => return Flow::End,
+            // The system shuts down, or the user signs out: nobody is asked.
+            WindowEvent::Close => return Flow::End,
+            WindowEvent::CloseRequest => return self.close(),
+            WindowEvent::Media(media) => self.media(media),
             WindowEvent::Resized => {
                 let (width, height) = self.window.size();
                 self.size = (width as i32, height as i32);
@@ -2472,7 +2628,7 @@ impl App {
                 x,
                 y,
                 button: MouseButton::Left,
-            } => self.mouse_up(x, y),
+            } => return self.mouse_up(x, y),
             WindowEvent::MouseLeave if self.hover != Part::Nothing => {
                 self.hover = Part::Nothing;
                 self.stale = true;
@@ -2485,7 +2641,7 @@ impl App {
     /// How long to wait for something to happen before the time is looked
     /// at again.
     fn wait_ms(&self) -> u64 {
-        if self.watch.since.is_some() && self.page == Page::Stopwatch && self.rings.is_empty() {
+        if self.watch.since.is_some() && self.page == Page::Stopwatch && !self.has_panel() {
             FAST_MS
         } else {
             TICK_MS
@@ -2528,6 +2684,7 @@ fn main() -> i32 {
         // Everything that has piled up, before the window is drawn again.
         loop {
             if app.handle(event) == Flow::End {
+                app.keep_seen();
                 return 0;
             }
             match app.window.poll_event() {

@@ -246,13 +246,19 @@ dependencies = [
 name = "clock"
 version = "2.2.0"
 dependencies = [
+ "clock-alarms",
  "duffos-sdk",
 ]
+
+[[package]]
+name = "clock-alarms"
+version = "0.6.0"
 
 [[package]]
 name = "clock-seconds"
 version = "2.3.0"
 dependencies = [
+ "clock-alarms",
  "duffos-sdk",
 ]
 
