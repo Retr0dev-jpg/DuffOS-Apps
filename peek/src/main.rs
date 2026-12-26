@@ -7,6 +7,12 @@
 //! peek.app <file>     shows this file
 //! ```
 //!
+//! Ctrl+O lets the user choose another file, and one that he lets go over the
+//! window or pastes there is shown as well. For none of these the program needs a
+//! permission: he has pointed at the file himself. The arrows to the left and to
+//! the right go to the file before it and behind it in the same folder. At those
+//! nobody has pointed, so that is what the note asks a permission for (`asks`).
+//!
 //! It is not part of the system: it is here to show what a program of
 //! one's own needs. Its note carries a picture that it draws itself
 //! (`icon`), and says that it opens every kind of file (`opens`), so that
@@ -33,10 +39,11 @@ use duffos_sdk::gui::font::{CELL_H, CELL_W};
 use duffos_sdk::gui::keyboard::Key;
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
-use duffos_sdk::gui::widgets::Scrollbar;
+use duffos_sdk::gui::widgets::{self, Scrollbar};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
 use duffos_sdk::lang::shown;
-use duffos_sdk::{env, fs, println, test_line};
+use duffos_sdk::drag::{Carried, Effect};
+use duffos_sdk::{clipboard, env, fs, println, test_line};
 
 duffos_sdk::program! {
     main: main,
@@ -120,6 +127,11 @@ fn byte_lines(bytes: &[u8]) -> Vec<String> {
 /// long one, and the list does not break lines.
 fn unreadable(name: &str, error: Error) -> Vec<String> {
     alloc::vec![format!("{name} cannot be read:"), format!("{}.", shown(&fs::describe(error)))]
+}
+
+/// The first file that is meant with several paths.
+fn first_of(paths: Vec<String>) -> Option<String> {
+    paths.into_iter().next()
 }
 
 /// Reads the file and decides how to show it.
@@ -206,6 +218,8 @@ fn nothing() -> Shown {
 
 struct View {
     window: Rc<Window>,
+    /// The file that is shown, if there is one.
+    file: Option<String>,
     shown: Shown,
     size: (i32, i32),
     /// The first line that is in view.
@@ -275,16 +289,79 @@ impl View {
         });
     }
 
+    /// Shows another file.
+    fn open(&mut self, path: &str) {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        self.window.set_title(&format!("{name} - {TITLE}"));
+        self.shown = look_at(path);
+        self.file = Some(String::from(path));
+        self.top = 0;
+    }
+
+    /// Lets the user choose a file, beginning where the last one is.
+    fn choose(&mut self) {
+        let window = self.window.clone();
+        let folder = self.file.as_deref().and_then(|file| file.rsplit_once('/')).map_or("/Home", |(folder, _)| folder);
+        let folder = String::from(if folder.is_empty() { "/" } else { folder });
+        let chosen = widgets::pick_file(&window, &mut |canvas| self.paint(canvas), false, &folder, "");
+        self.arrange();
+        if let Some(path) = chosen {
+            self.open(&path);
+        }
+    }
+
+    /// Shows another file of the same folder: the next one, or the one before.
+    fn go_on(&mut self, forward: bool) {
+        let Some((folder, name)) = self.file.as_deref().and_then(|file| file.rsplit_once('/')) else {
+            return;
+        };
+        let found = fs::list(if folder.is_empty() { "/" } else { folder });
+        let mut names: Vec<String> = match found {
+            Ok(found) => found.into_iter().filter(|entry| !entry.is_folder).map(|entry| entry.name).collect(),
+            Err(error) => {
+                self.shown.about = format!("The other files of the folder: {}", shown(&fs::describe(error)));
+                return;
+            }
+        };
+        names.sort();
+        let is_next = |other: &&String| if forward { other.as_str() > name } else { other.as_str() < name };
+        let next = if forward { names.iter().find(is_next) } else { names.iter().rfind(is_next) };
+        if let Some(next) = next {
+            let path = format!("{folder}/{next}");
+            self.open(&path);
+        }
+    }
+
     /// Returns whether the window is to stay.
     fn handle(&mut self, event: WindowEvent) -> bool {
         let page = self.rows().saturating_sub(1).max(1) as isize;
         match event {
             WindowEvent::Close | WindowEvent::CloseRequest => return false,
+            WindowEvent::Key(key) if key.is_ctrl('o') => self.choose(),
+            WindowEvent::Key(key) if key.is_ctrl('v') => {
+                if let Some(path) = clipboard::files().and_then(|(paths, _)| first_of(paths)) {
+                    self.open(&path);
+                }
+            }
+            // What is carried over the window the program may not have yet. Any file can be shown.
+            WindowEvent::DragOver { .. } => {
+                let is_file = matches!(self.window.carried(), Some(Carried::Files(_)));
+                self.window.answer_drop(if is_file { Effect::Use } else { Effect::Nothing });
+            }
+            WindowEvent::Drop { .. } => {
+                if let Some(Carried::Files(paths)) = self.window.carried()
+                    && let Some(path) = first_of(paths)
+                {
+                    self.open(&path);
+                }
+            }
             WindowEvent::Key(key) if key.pressed => match key.key {
                 Key::Up => self.scroll_by(-1),
                 Key::Down => self.scroll_by(1),
                 Key::PageUp => self.scroll_by(-page),
                 Key::PageDown => self.scroll_by(page),
+                Key::Left => self.go_on(false),
+                Key::Right => self.go_on(true),
                 Key::Home => self.scroll_to(0),
                 Key::End => self.scroll_to(usize::MAX),
                 Key::Escape => return false,
@@ -328,22 +405,18 @@ fn main() -> i32 {
         return 1;
     };
     let file = env::arguments().next().filter(|file| !file.is_empty());
-    let shown = match file {
-        Some(file) => {
-            let name = file.rsplit('/').next().unwrap_or(file);
-            window.set_title(&format!("{name} - {TITLE}"));
-            look_at(file)
-        }
-        None => nothing(),
-    };
     let mut view = View {
         window,
-        shown,
+        file: None,
+        shown: if file.is_some() { Shown { lines: Vec::new(), about: String::new() } } else { nothing() },
         size: (0, 0),
         top: 0,
         scrollbar: Scrollbar::new(true),
         scrolling: false,
     };
+    if let Some(file) = file {
+        view.open(file);
+    }
     loop {
         view.draw();
         let mut event = view.window.next_event();
