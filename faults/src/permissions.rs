@@ -83,6 +83,16 @@ fn say(what: &str, ways: &[Tried], should_be: Option<bool>) -> bool {
     is_right && ways.iter().filter(is_open).all(|(_, result)| result.is_ok())
 }
 
+/// Reads the file by the short name that FAT32 gives its folder, or, on DuffFS, which gives none, by the long
+/// one, in other letters both times and with more in between.
+fn reads_by_another_name() -> Result<(), Error> {
+    let read = |path| fs::read_at(path, 0, &mut [0; 4]).map(drop);
+    match read("/HOME//docume~1/./WELCOME.TXT") {
+        Err(Error::NotFound) => read("/HOME//documents/./WELCOME.TXT"),
+        result => result,
+    }
+}
+
 /// Reads what the user has in his home folder.
 fn reads() -> bool {
     // This is where he is asked, if he has not been.
@@ -92,7 +102,7 @@ fn reads() -> bool {
     }
     let ways = [
         ("reading a file", first),
-        ("reading it by another name", fs::read_at("/HOME//docume~1/./WELCOME.TXT", 0, &mut [0; 4]).map(drop)),
+        ("reading it by another name", reads_by_another_name()),
         ("asking how large it is", fs::metadata(DOCUMENT).map(drop)),
         ("listing the folder", fs::list("/Home").map(drop)),
         ("going into it", env::set_folder("/Home").and_then(|()| env::set_folder("/tmp"))),
