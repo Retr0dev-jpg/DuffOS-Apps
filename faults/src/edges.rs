@@ -5,7 +5,7 @@
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use duffos_sdk::abi::contract::CALLS;
-use duffos_sdk::abi::{FOREVER, ThreadSpec, WindowSpec, call};
+use duffos_sdk::abi::{FOREVER, ThreadSpec, WindowSpec, call, handle};
 use duffos_sdk::process::{self, Exit};
 use duffos_sdk::thread::{self, JoinHandle, MAX_THREADS};
 use duffos_sdk::{Error, env, mem, println, sys, time};
@@ -37,6 +37,20 @@ const APART: [u64; 8] = [
     call::FS_SET_TIME,
     call::FILE_OPEN,
     call::THREAD_START,
+];
+/// Calls about something that is open. What this program says goes out by the handles 1 and 2, and
+/// nothing is to be done to those: neither to say more, nor to close them, nor to put something
+/// else in their place.
+const ABOUT_HANDLES: [u64; 9] = [
+    call::HANDLE_READ,
+    call::HANDLE_WRITE,
+    call::HANDLE_SEEK,
+    call::HANDLE_STATE,
+    call::HANDLE_SIZE,
+    call::HANDLE_SYNC,
+    call::HANDLE_LOCK,
+    call::HANDLE_COPY,
+    call::HANDLE_CLOSE,
 ];
 /// Calls that mostly do not come back with numbers like these. They are made less often than
 /// the others, or soon there would be no thread left to make any.
@@ -135,6 +149,10 @@ fn calls(mut chance: Chance, known: Known) {
         // A call with fewer arguments mostly wants the rest to be zero.
         let used = chance.below(7);
         let arguments = core::array::from_fn(|index| if index < used { arguments[index] } else { 0 });
+        let is_said_by = |number: u64| number == u64::from(handle::OUTPUT) || number == u64::from(handle::ERRORS);
+        if ABOUT_HANDLES.contains(&call) && (is_said_by(arguments[0]) || call == call::HANDLE_COPY && is_said_by(arguments[1])) {
+            continue;
+        }
         // The upper half of the register can say which window a call is about.
         let upper = match chance.below(8) {
             0 => known.window,
