@@ -44,4 +44,5 @@ pages! {
     start::Start,
     permissions::Permissions,
     users::Users,
+    bluetooth::BluetoothPage,
 }

@@ -42,6 +42,7 @@ fn wish_of(key: &str) -> Word {
         stored::POWER_BUTTON => t!("Change what the power button does"),
         stored::LID => t!("Change what closing the lid does"),
         stored::OPEN_REMOVABLE_DISKS => t!("Change whether disks are opened when they are plugged in"),
+        stored::BLUETOOTH_ON => t!("Switch Bluetooth on or off"),
         _ => t!("Change a setting of the whole computer"),
     })
 }
