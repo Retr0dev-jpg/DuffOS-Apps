@@ -1,4 +1,4 @@
-//! The page "Disk encryption" of Settings: whether the disk of the system is encrypted, what that
+//! The page "Encryption" of Settings: whether the disk of the system is encrypted, what that
 //! means, and what opens it.
 //!
 //! It is a page of its own and no part of "System" or "Users": whoever asks himself whether
@@ -208,7 +208,7 @@ impl Encryption {
             self.new_key = Some(key);
             place.focus_on(Part::Written);
         }
-        self.settle(place, changed, title, tr("The new recovery key opens the disk from now on."));
+        self.settle(place, changed, title, tr("The disk has a new recovery key."));
     }
 }
 
@@ -220,7 +220,7 @@ impl page::Page for Encryption {
     }
 
     fn title(&self) -> &'static str {
-        t!("Disk encryption")
+        t!("Encryption")
     }
 
     fn icon(&self) -> Icon {
@@ -273,9 +273,9 @@ impl page::Page for Encryption {
     fn told(&self, place: &Place<'_>) -> String {
         let keyboard = place.keyboard_told();
         match self.lock {
-            None => format!("Disk encryption: none, keyboard on {keyboard}"),
+            None => format!("Encryption: none, keyboard on {keyboard}"),
             Some(Lock { passwords, has_recovery_key }) => format!(
-                "Disk encryption: on, passwords {passwords}, recovery key {}{}, keyboard on {keyboard}",
+                "Encryption: on, passwords {passwords}, recovery key {}{}, keyboard on {keyboard}",
                 if has_recovery_key { "yes" } else { "no" },
                 if self.new_key.is_some() { ", a new one shows" } else { "" },
             ),

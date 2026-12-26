@@ -538,7 +538,9 @@
 
 # --- Disk encryption ---------------------------------------------------------------
 
-"Disk encryption" = "Cifratura del disco"
+# --- Encryption --------------------------------------------------------------------
+
+"Encryption" = "Cifratura"
 "Who can read the disk of this computer." = "Chi può leggere il disco di questo computer."
 "The disk of this system is not encrypted. Whoever has the computer or its disk in his hands can read the files on it, whatever passwords the users have." = "Il disco di questo sistema non è cifrato. Chi ha in mano il computer o il suo disco può leggere i file che contiene, qualunque password abbiano gli utenti."
 "A disk can be encrypted when DuffOS is installed on it, and not later." = "Un disco si può cifrare quando ci si installa DuffOS, e non dopo."
@@ -556,4 +558,4 @@
 "The key there was until now opens the disk no more as soon as this one does." = "La vecchia chiave non apre più il disco da quando lo apre questa."
 "Type the key as you have written it down." = "Scrivi la chiave come l'hai annotata."
 "Continue" = "Continua"
-"The new recovery key opens the disk from now on." = "Da ora la nuova chiave di recupero apre il disco."
+"The disk has a new recovery key." = "Il disco ha una nuova chiave di recupero."
