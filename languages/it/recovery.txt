@@ -40,7 +40,7 @@
 "DuffOS runs from a medium. Install DuffOS repairs one on a disk." = "Quello su un disco lo ripara Installa DuffOS."
 "That is for a DuffOS that was installed on a disk." = "Vale per un DuffOS installato su un disco."
 "Whether there is one is known a few seconds after the start." = "Se ce n'è una si sa qualche secondo dopo l'avvio."
-"There is no version before this one." = "Non c'è una versione prima di questa."
+"The boot record names no version before this one." = "Il registro di avvio non nomina una versione prima di questa."
 "The disk the computer was started from is not there." = "Il disco da cui si è avviato il computer non c'è."
 "DuffOS runs from memory. No disk is in use that could be checked." = "DuffOS gira dalla memoria: non c'è un disco da controllare."
 "Nobody here can tell the next start to do that." = "Qui nessuno può chiederlo al prossimo avvio."

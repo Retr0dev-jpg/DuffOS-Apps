@@ -94,7 +94,7 @@ impl Known {
             Line::Start if self.is_live() => Some(t!("DuffOS runs from a medium. Install DuffOS repairs one on a disk.")),
             Line::GoBack | Line::Start if !has_manager => Some(t!("That is for a DuffOS that was installed on a disk.")),
             Line::GoBack if !self.is_settled => Some(t!("Whether there is one is known a few seconds after the start.")),
-            Line::GoBack => Some(t!("There is no version before this one.")),
+            Line::GoBack => Some(t!("The boot record names no version before this one.")),
             Line::Start => {
                 let is_there = self.info.as_ref().is_some_and(|info| info.partition.is_some() && info.root.is_some());
                 (!is_there).then_some(t!("The disk the computer was started from is not there."))
