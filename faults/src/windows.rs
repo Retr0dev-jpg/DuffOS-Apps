@@ -7,7 +7,8 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use duffos_sdk::abi::{Error, FOREVER, WindowSpec, call, clipboard, event, window as limits};
-use duffos_sdk::{env, println, process, sys, thread, time};
+use duffos_sdk::clipboard::files as files_on_the_clipboard;
+use duffos_sdk::{env, fs, println, process, sys, thread, time};
 
 use crate::{KERNEL_HIGH, endless, refused};
 
@@ -125,6 +126,36 @@ pub fn hands_files_on() -> i32 {
         println!("faults: handing on {what}: {}", answer.map_or_else(Error::message, |_| "done"));
     }
     0
+}
+
+/// Opens a window, and reads the first of the files that lie on the clipboard: as soon as it has the keyboard, and
+/// after each key. Until the user has pasted them they are none of its business. Says how it was each time.
+pub fn takes_before_it_is_pasted() -> i32 {
+    /// What an event of a key begins with.
+    const KEY: u32 = 1;
+
+    let Ok(window) = open(&SMALL) else {
+        println!("faults: A WINDOW THAT CAN BE WAS REFUSED.");
+        return 3;
+    };
+    while let Ok([what, about_it, ..]) = next_event(window) {
+        let when = match (what, about_it) {
+            (FOCUS, 1) => "nobody has pasted",
+            (KEY, _) => "a key",
+            _ => continue,
+        };
+        let file = files_on_the_clipboard().and_then(|(paths, _)| paths.into_iter().next());
+        let Some(file) = file else {
+            println!("faults: there is no file on the clipboard");
+            return 3;
+        };
+        let answer = fs::read(&file).map(drop);
+        println!("faults: {when}, and {file} on the clipboard: {}", answer.map_or_else(Error::message, |()| "I could read it"));
+        if answer.is_ok() {
+            return 0;
+        }
+    }
+    3
 }
 
 /// Opens a window, and as soon as something else has the keyboard, asks for a menu and to be brought
