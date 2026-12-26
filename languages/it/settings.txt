@@ -559,3 +559,4 @@
 "Type the key as you have written it down." = "Scrivi la chiave come l'hai annotata."
 "Continue" = "Continua"
 "The disk has a new recovery key." = "Il disco ha una nuova chiave di recupero."
+"The change is not complete: {error}. It may be the old one or the new one that opens the disk now. Keep both, and try again." = "La modifica non è completa: {error}. Ora il disco si può aprire con quella di prima o con quella nuova. Conservale entrambe e riprova."

@@ -61,6 +61,12 @@ fn look() -> Option<Lock> {
     disklock::of_this_system().ok().flatten()
 }
 
+/// Whether the disk has failed. What opens it is written to two places, one after the other, so
+/// nobody knows then whether it is what it was.
+fn is_of_the_disk(error: Error) -> bool {
+    matches!(error, Error::DiskOutOfRange | Error::DiskDeviceError | Error::DiskTimeout | Error::DiskRemoved)
+}
+
 impl Encryption {
     /// What the page says, a paragraph each.
     fn words(&self) -> Vec<(&'static str, Color)> {
@@ -147,8 +153,12 @@ impl Encryption {
         match why {
             None => self.said = done.into(),
             Some((Error::Cancelled | Error::Interrupted, _)) => {}
-            Some((_, why)) => {
-                let text = tf!("Nothing was changed: {error}.", error = why);
+            Some((error, why)) => {
+                let text = if is_of_the_disk(error) {
+                    tf!("The change is not complete: {error}. It may be the old one or the new one that opens the disk now. Keep both, and try again.", error = why)
+                } else {
+                    tf!("Nothing was changed: {error}.", error = why)
+                };
                 place.tell(self, Dialog::message(title, &text).warning());
             }
         }
@@ -203,8 +213,9 @@ impl Encryption {
         place.focus_on(Part::RecoveryKey);
         self.show_page(place);
         let changed = disklock::set_recovery_key(&key);
-        if matches!(changed, Err(Error::Cancelled)) {
-            // Whoever leaves the question about the password may still want this key.
+        if changed.is_err() {
+            // Whoever leaves the question about the password may still want this key, and if the
+            // disk has failed it may be the one that opens it.
             self.new_key = Some(key);
             place.focus_on(Part::Written);
         }
