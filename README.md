@@ -42,8 +42,10 @@ here are single programs, each with a version of its own
 | `print/` | The sixteenth: brings what a program has printed to a printer on the network or on a USB cable, in a window that says how far it is and what the printer lacks. The panel to print starts it (`sdk::print`), the user does not. How a printer is talked to is in `crates/print` of the system; this folder has the USB cable (`src/usb.rs`). With `--plugged` it asks those that are plugged in who they are, and prints nothing. |
 | `setup/` | The seventeenth, Install DuffOS, which the Menu lists too: puts the system that runs on a disk, for itself or beside the systems that are there, or repairs one. What it does to a disk, and in which order, is in `crates/setup` of the system. |
 | `update/` | The eighteenth, Programs and Updates, which the Menu lists too: says which versions of DuffOS there are, takes a new one from the network or from the file it comes in, checks who has made it, writes it beside the one that runs, has the next start try it, and goes back to the one before. It installs programs from the network with what they need, and brings them up to date. At the Command Prompt, with a file, it writes lines and has no window; with `--check`, as the desktop starts it once a day if the user wants that, it only tells of what is new. What such a file is, is in `crates/pack` of the system, what a list of what there is on the network, in `crates/catalogue`. |
+| `disks/` | The nineteenth, Disks, which the Menu lists too: shows the disks of the computer and how they are divided, formats, makes and deletes partitions, makes a new partition table and repairs one, writes an image to a disk and makes an image of one, and looks for damage on a volume. What can be done with a disk, and what is lost by it, is in `crates/disks` of the system. |
 | `tls/` | A library of the system, not a program: encrypted connections, for all programs that fetch something. What it does is in `crates/tls` of the system; this folder is only its beginning. |
 | `files/` | A library, not a program: what the File Explorer and the Desktop have in common. The kinds of files and their pictures, what opening a file means, copying, moving and deleting (to the Recycle Bin or for good), also between disks and with one that is gone, a shortcut to a thing put on the desktop, the questions that are asked about it, asking which program a file is opened with (Pictures does that too), and having Archive unpack or make an archive. |
+| `drives/`, `check/` | Two libraries, not programs. In the first is what Disks and Install DuffOS have in common: the disks there are, how one is drawn, and the thread that writes to one. In the second is what Disks and the File Explorer have in common: the look for damage on a volume, its questions, and what it says of the findings. |
 | `pdf/` | A library, all of the PDF Viewer that needs no window: draws the pages of PDF documents, and reads their text, their outline and their links. Two folders in it are crates of others that were taken over, because they need a standard library as they are (`pdf/TAKEN-OVER.md` says which, from where and what was changed). |
 | `hello/` | The first program: says where it runs, prints the files named after it, ends with a code. With `--look` it says how the user wants things to look. Its note asks for no window; with `--windows` it opens three while it runs, a main window, another one and a tool, and says what is done to each ([Several windows](#several-windows)). |
 | `threads/` | A program that does several things at the same time ([Threads](#threads)). Without a word it goes through what threads can do and says of each whether it came out right; `threads.app load <seconds>` does all of it at once; `eight` ends in a moment, every other time while its eight threads are still at work, `busy` has eight that never end, `alone` has threads that end without the program, and `full-stack`, `fault` and `panic` show what becomes of the program when one of them does what it may not. It has no window. |
@@ -76,6 +78,7 @@ here are single programs, each with a version of its own
 | Pictures | 0.6.0 | `pictures/` | Part of the system: `/System/Apps/pictures.app`. The File Explorer starts it for BMP, PNG, JPEG and GIF files |
 | PDF Viewer | 0.6.0 | `pdf-viewer/` | Part of the system: `/System/Apps/pdf.app`. The File Explorer starts it for PDF files |
 | Player | 0.6.0 | `player/` | Part of the system: `/System/Apps/player.app`. The File Explorer starts it for WAV, FLAC, MP3 and Ogg Vorbis files |
+| Disks | 0.6.0 | `disks/` | Part of the system: `/System/Apps/disks.app` |
 | Install DuffOS | 0.6.0 | `setup/` | Part of the system: `/System/Apps/setup.app` |
 | Print | 0.6.0 | `print/` | Part of the system: `/System/Apps/print.app`. The panel to print starts it |
 | Programs and Updates | 0.6.0 | `update/` | Part of the system: `/System/Apps/update.app`. Installs programs from the network and brings them up to date, takes a new version of DuffOS from there or from a file, and goes back to the one before. Started at the Command Prompt with such a file it has no window |
@@ -92,7 +95,7 @@ here are single programs, each with a version of its own
 | Beep | 0.6.0 | `beep/` | In the image of the system as `/samples/beep.app`. It has no window, so there is no package of it |
 | Encrypted connections | 0.6.0 | `tls/` | Part of the system: `/System/Libraries/tls.dlib`, the library that programs open for `https://` |
 
-The eighteen programs of the system, the library `tls`, Peek, Hello, Faults,
+The nineteen programs of the system, the library `tls`, Peek, Hello, Faults,
 Threads, Knock, Curves and Beep carry the version of the system they belong to,
 which is the version of this workspace (`[workspace.package]` in `Cargo.toml`).
 Clock has a version of its own, in the `Cargo.toml` of its folder. `cargo test`
@@ -1218,7 +1221,7 @@ and the version of the program, as the program says them of itself:
 
 There is a release of every program that has a window and is not part of the
 system: Clock, in both versions, and Peek. (Curves is newer than those releases
-and has none yet.) There is none of the eighteen programs of the system: they
+and has none yet.) There is none of the nineteen programs of the system: they
 come with the system, in every image of it, and the Installer refuses a package
 whose program has the id of one of them. Hello, Faults, Threads, Knock and Beep
 ask for no window, and a program that asks for none cannot be packed. The
