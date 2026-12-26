@@ -8,9 +8,10 @@ use duffos_sdk::lang::{Plain, locale, said, shown, tf, tr};
 use duffos_sdk::update::{self, NotEntered, NotTaken, Refusal, Stage, Update};
 use duffos_sdk::{Error, println, rights, test_line};
 
-use super::{NOT_TAKEN, log_prepared, log_refusal, what_it_does};
+use super::{NOT_TAKEN, log_prepared, log_refusal, secure_boot, what_it_does};
 
-/// Takes an update also if the version before has to go for it.
+/// Takes an update also if the version before has to go for it, or if the computer will most
+/// likely not start it.
 pub const FORCE: &str = "-f";
 
 /// Takes the update in `file`, or says why not. Returns the code to end with.
@@ -76,6 +77,9 @@ fn try_to(file: &str, force: bool) -> Result<i32, NotTaken> {
             println!("{}", tr("Nothing was changed. With -f it is taken all the same."));
             return Ok(NOT_TAKEN);
         }
+    }
+    if !secure_boot::may_go_on(&checked, force) {
+        return Ok(NOT_TAKEN);
     }
 
     let mut before: Option<(Stage, String)> = None;

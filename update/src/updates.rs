@@ -23,6 +23,7 @@ use duffos_sdk::{Error, catalogue, system, test_line, time};
 
 use super::app::{Act, Acts, App, Fact, News, Panel, Stock, Tab};
 use super::fetch::{self, NotFetched};
+use super::secure_boot;
 use super::sentence;
 use super::work::{Job, Step, Worker};
 
@@ -184,7 +185,7 @@ impl App {
     pub fn first_focus_of_updates(&self) -> Act {
         let acts = self.acts_of_updates();
         let careful = match &self.state {
-            State::Asks(_, update) => update.gives_up.is_some(),
+            State::Asks(_, update) => update.gives_up.is_some() || update.doubt.is_some(),
             // A key that is pressed a moment too late is not to restart the computer.
             State::Rest => true,
             _ => false,
@@ -581,6 +582,7 @@ impl App {
                 let text = gives_up.map(|before| {
                     tf!("DuffOS {before} has to make room for it, and one cannot go back to it any more.", before = before)
                 });
+                let text = secure_boot::with_doubt(update, text);
                 Panel {
                     heading: tf!("Install DuffOS {version}?", version = version_of(update)),
                     facts: facts(update),
@@ -768,7 +770,8 @@ impl App {
             State::Reads(file) => format!("reading {file}"),
             State::Asks(_, update) => {
                 let price = update.gives_up.as_ref().map(|before| format!(", which costs {before}")).unwrap_or_default();
-                format!("the question about {}{price}", update.update.head.description.version)
+                let doubt = secure_boot::told(&update.doubt);
+                format!("the question about {}{doubt}{price}", update.update.head.description.version)
             }
             State::Writes(_, update) => format!("taking {}", update.update.head.description.version),
             State::GoesBack(version) => format!("going back to {version}"),

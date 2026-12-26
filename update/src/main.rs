@@ -38,6 +38,7 @@ mod fetch;
 mod install;
 mod paint;
 mod programs;
+mod secure_boot;
 mod updates;
 mod work;
 
