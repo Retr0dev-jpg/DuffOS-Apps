@@ -84,6 +84,9 @@ const TIME_ROW: i32 = 44;
 const HEIGHT: i32 = HEADING + FACTS * FACT_ROW + GAP + HEADING + 3 * ROW + ACTION_ROW + GAP + HEADING + ROW + TIME_ROW;
 /// How far a row of a switch reaches to both sides of the page.
 const EDGE: i32 = 8;
+/// How far the page reaches into the empty edge of the window below it: that much, and
+/// nothing has to be scrolled at the size the window opens with.
+const BELOW: i32 = 10;
 /// Width of a field for an address: fifteen characters and the room
 /// around them.
 const ADDRESS_FIELD: i32 = 138;
@@ -926,7 +929,8 @@ impl Page for NetworkPage {
     /// Tells the page which part of the window it has, and the fields
     /// where they are.
     fn arrange(&mut self, place: &mut Place<'_>) {
-        self.view = place.area();
+        let area = place.area();
+        self.view = Rect::new(area.x, area.y, area.w, area.h + BELOW);
         self.scroll_to(self.top);
         if let Some(control) = self.follow.take() {
             let rect = self.rect_of(control);
