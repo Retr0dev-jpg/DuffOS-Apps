@@ -234,6 +234,8 @@
 "When the power button is pressed" = "Quando si preme il pulsante di accensione"
 "When the lid is closed" = "Quando si chiude il coperchio"
 "Shut down" = "Spegni"
+"Saving uses less power, Fast uses more." = "Risparmio consuma meno, Veloce di più."
+"Saving now: low battery, or too hot." = "Ora risparmia: poca batteria o caldo."
 "Temperature: {degrees}" = "Temperatura: {degrees}"
 "There is nothing to set on this computer." = "Qui non c'è nulla da regolare."
 "The brightness could not be changed: {error}." = "La luminosità non si è potuta modificare: {error}."

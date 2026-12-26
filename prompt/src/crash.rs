@@ -65,6 +65,8 @@
 //!   in them,
 //! * `crash keys`: the desktop tells the tests how long it took, since the last time,
 //!   from a key, a click or a movement of the mouse to the screen,
+//! * `crash speed`: from now on it is as if the processors could be told what matters more to
+//!   them, speed or power that is saved,
 //! * `crash shares` and `crash shares work`: how the processors were shared out among the
 //!   programs for three seconds, in which this one sleeps or computes,
 //! * `crash shares most`: which program had the most of the processors in each second of the
@@ -296,6 +298,10 @@ pub fn command(line: &str, session: &mut Session) -> bool {
                 refused(session, line, error);
             }
         }
+        "crash speed" => match test::pretend_speed() {
+            Ok(()) => session.print("The processors can be told how fast to be now, as far as anybody can see.\n"),
+            Err(error) => refused(session, line, error),
+        },
         "crash shares" => shares(session, line, || {
             let _ = time::sleep_ms(SHARES_MS);
         }),

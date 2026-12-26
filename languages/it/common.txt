@@ -42,7 +42,6 @@
 # Task Manager are narrow, too.
 
 "System" = "Sistema"
-"Processor" = "Processore"
 "Memory" = "Memoria"
 "Network" = "Rete"
 "State" = "Stato"
