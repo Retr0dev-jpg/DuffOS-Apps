@@ -2,7 +2,8 @@
 //! program's to use, one after the other.
 
 use duffos_sdk::abi::Error;
-use duffos_sdk::fs::access;
+use duffos_sdk::fs::{File, Options, access};
+use duffos_sdk::time::DateTime;
 use duffos_sdk::{env, fs, println, process};
 
 /// Tries it all, and says for which ways the system has refused. Returns the code to end with.
@@ -15,12 +16,18 @@ pub fn everything(path: &str) -> i32 {
         return 1;
     }
     let below = alloc::format!("{path}/faults");
+    let long_ago = DateTime { year: 1999, month: 2, day: 28, ..DateTime::default() };
     let ways = [
         ("see it", fs::metadata(path).map(drop)),
         ("list it", fs::list(path).map(drop)),
         ("read it", fs::read_at(path, 0, &mut [0; 16]).map(drop)),
         ("write it", fs::write(path, b"faults")),
         ("write behind its end", fs::append(path, b"faults")),
+        ("open it", File::open(path).map(drop)),
+        ("open it for writing", Options::new().write().open(path).map(drop)),
+        ("open it as a new one", Options::new().write().create_new().open(path).map(drop)),
+        ("open a new one in it", Options::new().write().create().open(&below).map(drop)),
+        ("say when it was changed", fs::set_modified(path, long_ago)),
         ("make a file in it", fs::write(&below, b"faults")),
         ("make it a folder", fs::create_dir(path)),
         ("make a folder in it", fs::create_dir(&below)),

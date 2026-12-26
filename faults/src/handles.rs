@@ -17,6 +17,7 @@ use duffos_sdk::time::DateTime;
 use duffos_sdk::{Error, env, println, sys, thread, time};
 
 use crate::KERNEL_HIGH;
+use crate::given::path_in;
 
 const MIB: usize = 1024 * 1024;
 
@@ -478,7 +479,8 @@ fn ended_in_a_write(folder: &str) -> Result<bool, Error> {
 
 /// Opens a file and reads it over and over until it is ended: through what is open, by its name and
 /// by opening it once more. Says each time that something else comes of one of the three.
-pub fn keeps(path: &str) -> i32 {
+pub fn keeps(word: &str) -> i32 {
+    let path = path_in(word);
     let file = match File::open(path) {
         Ok(file) => file,
         Err(error) => {
@@ -507,7 +509,8 @@ pub fn keeps(path: &str) -> i32 {
 type Part = fn(&str) -> Result<bool, Error>;
 
 /// Does all of it in a folder of its own in this one.
-pub fn in_every_way_in(folder: &str) -> i32 {
+pub fn in_every_way_in(word: &str) -> i32 {
+    let folder = path_in(word);
     let parts: [(&str, Part); 8] = [
         ("the place in a file", places),
         ("the length of a file", lengths),
