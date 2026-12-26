@@ -61,6 +61,7 @@
 "The next start is that of DuffOS {version}." = "Il prossimo avvio è quello di DuffOS {version}."
 "The version stays as it is: {why}." = "La versione resta quella di adesso: {why}."
 "The next start cannot be asked for that: {why}." = "Non si può chiederlo al prossimo avvio: {why}."
+"Repair the start first." = "Prima ripara l'avvio."
 "The next start looks through the whole disk before anything uses it, and repairs what it can. A notification says what was found, and names the file with the report." = "Il prossimo avvio guarda tutto il disco prima che qualcosa lo usi, e ripara quello che può. Una notifica dice che cosa è stato trovato e indica il file con il rapporto."
 "How the desktop looks, the screen, the sound, the network, the printers and the programs are set as on a new computer. Your files, the programs, the language, the keyboard and the time zone stay. The old settings are kept in a folder." = "L'aspetto, lo schermo, l'audio, la rete, le stampanti e i programmi tornano impostati come su un computer nuovo. I tuoi file, i programmi, la lingua, la tastiera e il fuso orario restano. Le vecchie impostazioni si conservano in una cartella."
 "The other users keep theirs." = "Gli altri utenti tengono le loro."

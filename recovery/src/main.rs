@@ -317,6 +317,18 @@ impl App {
         self.ask(Dialog::message(&self.known.title(line), text).warning());
     }
 
+    /// The next start does not take a wish, and why.
+    fn cannot_be_asked(&self, line: Line, failure: &boot::Failure) {
+        let mut text = tf!("The next start cannot be asked for that: {why}.", why = shown(failure));
+        // Nobody can choose a line whose wish has nobody who would do it. So it is the boot
+        // record that cannot be used, and that can be put in order here.
+        if failure.error == Error::NotOffered && self.known.refusal(Line::Start).is_none() {
+            text.push(' ');
+            text.push_str(tr("Repair the start first."));
+        }
+        self.complain(line, &text);
+    }
+
     /// Something was done that begins to count with the next start. Only whoever wants that
     /// restarts now: there may be more to put in order.
     fn offer_restart(&self, line: Line, text: &str) {
@@ -408,7 +420,7 @@ impl App {
         }
         // What the next start was asked for was meant for this version.
         if let Err(failure) = boot::set_next_start(None) {
-            self.complain(line, &tf!("The next start cannot be asked for that: {why}.", why = shown(&failure)));
+            self.cannot_be_asked(line, &failure);
             return;
         }
         match update::go_back(&before) {
@@ -432,7 +444,7 @@ impl App {
                 return;
             }
             if let Err(failure) = boot::set_next_start(Some(NextStart::Check)) {
-                self.complain(line, &tf!("The next start cannot be asked for that: {why}.", why = shown(&failure)));
+                self.cannot_be_asked(line, &failure);
                 return;
             }
             self.look();
