@@ -22,7 +22,7 @@ use crate::people::Whose;
 /// partition that memory is moved to goes by it.
 fn wish(way: Way, others: &[DiskView], kind: VolumeKind) -> Wish<'_> {
     let secure_boot = boot::info().map_or(SecureBoot::NotOffered, |start| start.secure_boot);
-    Wish { way, kind, swap: Some(system::memory().total), others, in_use: &[], secure_boot }
+    Wish { way, kind, swap: Some(system::memory().total), others, in_use: &[], secure_boot, is_encrypted: false }
 }
 
 /// The choices there are for a disk. They count with a system without anybody's files,
@@ -40,6 +40,8 @@ pub struct Boxes {
     pub others: bool,
     /// The volume gets FAT32.
     pub fat32: bool,
+    /// The volume is encrypted.
+    pub encrypted: bool,
 }
 
 impl Boxes {
@@ -49,9 +51,10 @@ impl Boxes {
     }
 }
 
-/// The plan for doing something with a disk.
+/// The plan for doing something with a disk, as the boxes say it.
 pub fn planned(computer: &Computer, view: &DiskView, others: &[DiskView], way: Way, boxes: Boxes) -> Result<Plan, Reason> {
     let kind = if boxes.fat32 { VolumeKind::Fat32 } else { VolumeKind::Duff };
     let load = computer.load(boxes.along, boxes.whose());
-    duffos_setup::planned(view, &wish(way, others, kind), load.as_ref(), &volumes())
+    let wish = Wish { is_encrypted: boxes.encrypted, ..wish(way, others, kind) };
+    duffos_setup::planned(view, &wish, load.as_ref(), &volumes())
 }

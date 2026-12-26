@@ -6,7 +6,7 @@ publish.workspace = true
 description = "Install DuffOS: a program of the system that puts the running system on a disk, or puts one in order that is there."
 
 [dependencies]
-duffos-sdk = { workspace = true, features = ["gui"] }
+duffos-sdk = { workspace = true, features = ["gui", "disk-lock"] }
 # What is on a disk, what would be done to it, and doing that: all of it is
 # there and tested on the build machine. This program is the window for it.
 duffos-setup = { workspace = true }
