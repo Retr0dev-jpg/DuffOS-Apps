@@ -130,11 +130,15 @@ fn lengths(folder: &str) -> Result<bool, Error> {
         good &= holds(at(&file, place, MIB)?.iter().all(|byte| *byte == 0));
     }
     good &= holds(at(&file, long, 9)? == b"far");
+    // It was that long before, and is not any more: nobody goes by how long it was.
+    file.set_len(2)?;
+    file.write_all_at(long, b"again")?;
+    good &= holds(file.state()?.size == long + 5 && at(&file, 0, 3)? == b"01\0" && at(&file, long - 1, 9)? == b"\0again");
     good &= holds(matches!(file.set_len(1 << 50), Err(Error::NoSpace | Error::FileTooLarge)));
     good &= holds(file.set_len(u64::MAX) == Err(Error::BadArgument));
     good &= holds(matches!(file.write_at(1 << 50, b"nowhere"), Err(Error::NoSpace | Error::FileTooLarge)));
     good &= holds(file.write_at(u64::MAX - 2, b"nowhere") == Err(Error::BadArgument));
-    good &= holds(file.state()?.size == long + 3);
+    good &= holds(file.state()?.size == long + 5);
     file.set_len(0)?;
     file.sync()?;
     good &= holds(fs::metadata(&path)?.size == 0);
@@ -207,7 +211,11 @@ fn numbers(folder: &str) -> Result<bool, Error> {
         holds(ask(call::HANDLE_READ, 0, [room_at, room_len, current]) == Ok(0)),
         holds(ask(call::HANDLE_WRITE, 0, [room_at, room_len, current]) == Err(Error::BadHandle)),
         holds(ask(call::HANDLE_READ, 1, [room_at, room_len, current]) == Err(Error::BadHandle)),
-        holds(ask(call::HANDLE_SEEK, 1, [0; 3]) == Err(Error::BadHandle)),
+        // What is written to somebody has no place and no length.
+        holds(ask(call::HANDLE_SEEK, 1, [0; 3]) == Err(Error::BadArgument)),
+        holds(ask(call::HANDLE_WRITE, 1, [room_at, room_len, 0]) == Err(Error::BadArgument)),
+        holds(ask(call::HANDLE_READ, 0, [room_at, room_len, 0]) == Err(Error::BadArgument)),
+        holds(ask(call::HANDLE_SIZE, 2, [0; 3]) == Err(Error::BadArgument)),
         holds(ask(call::HANDLE_STATE, 2, [state_at, size_of::<HandleState>() as u64, 0]) == Ok(size_of::<HandleState>() as u64)),
         holds(state[0].kind == handle::WRITTEN && state[0].flags == handle::WRITE),
         holds(first.write(b"x") == Err(Error::BadHandle)),
