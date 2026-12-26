@@ -221,9 +221,19 @@ impl Permissions {
         matches!(self.shows, Shows::Program(_))
     }
 
+    /// Whose answers go when a program is forgotten. Where nobody has an account, what was agreed to at the
+    /// installation is the user's own as well, and goes first: for a moment there is less then, and never more.
+    fn forgets(&self) -> &'static [Whose] {
+        match (self.for_everybody, users::has_accounts()) {
+            (true, _) => &[Whose::Computer],
+            (false, true) => &[Whose::User],
+            (false, false) => &[Whose::Computer, Whose::User],
+        }
+    }
+
     /// Whether there is something to be forgotten.
     fn can_forget(&self) -> bool {
-        self.chosen().is_some_and(|program| program.record.said_by(self.whose()).is_some())
+        self.chosen().is_some_and(|program| self.forgets().iter().any(|whose| program.record.said_by(*whose).is_some()))
     }
 
     // --- What can be done -----------------------------------------------------
@@ -303,9 +313,11 @@ impl Permissions {
         let Some(program) = self.chosen().filter(|_| self.can_forget()).cloned() else {
             return;
         };
-        let whose = self.whose();
-        self.change(place, &program, |program| permissions::forget(whose, program));
-        test_line!("settings", "forgot what was said about {}", program.record.name);
+        let whose = self.forgets();
+        self.change(place, &program, |program| whose.iter().try_for_each(|whose| permissions::forget(*whose, program)));
+        if !self.can_forget() {
+            test_line!("settings", "forgot what was said about {}", program.record.name);
+        }
     }
 
     /// Does something about a program that is written down, and shows what holds then.
