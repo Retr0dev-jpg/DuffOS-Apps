@@ -676,7 +676,7 @@ impl App {
             Outcome::Programs(Err(why)) => Told::failed(tr("The list cannot be read"), format!("{}.", shown(&why))),
             Outcome::Read(Err(error)) => Told::failed(tr("The backup cannot be read"), words::error(&error)),
             Outcome::BackedUp(Ok(done)) => words::backed_up(&done),
-            Outcome::BackedUp(Err(error)) => Told::failed(tr("The backup was not finished"), words::error(&error)),
+            Outcome::BackedUp(Err(error)) => Told::failed(tr("The backup was not finished"), words::not_backed_up(&error)),
             Outcome::Deleted(Ok(removed)) => {
                 let size = sizes::size(removed.bytes);
                 return self.say(tf!("The backup was deleted. That gives {size} of room.", size = size));

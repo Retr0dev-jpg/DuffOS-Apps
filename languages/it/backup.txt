@@ -109,6 +109,7 @@
 "{count} files could not be read and are not in the backup." = "{count} file non si sono potuti leggere e non sono nel backup."
 "{files} changed while being read, and may be of no use in this backup." = "Modificati durante la lettura, e forse inutilizzabili in questo backup: {files}."
 "What is not needed any more could not be deleted: {why}" = "Quello che non serve più non si è potuto eliminare: {why}"
+"The disk with the backups was taken out before the work was done." = "Il disco con i backup è stato scollegato prima della fine."
 "The disk with the backups was taken out before the work was done. The next backup goes on from there." = "Il disco con i backup è stato scollegato prima della fine. Il prossimo backup riparte da lì."
 "There is not enough room on the disk. Older backups can be deleted, or another disk chosen." = "Sul disco non c'è abbastanza spazio. Si possono eliminare i backup più vecchi o scegliere un altro disco."
 "It was stopped. What was done so far is not lost: the next backup goes on from there." = "È stato interrotto. Quello che è stato fatto finora non va perso: il prossimo backup riparte da lì."
@@ -177,7 +178,6 @@
 "Damaged in the backup, and not restored: {files}." = "Danneggiati nel backup e non ripristinati: {files}."
 "Not written: {files}." = "Non scritti: {files}."
 "Perhaps of no use, because they were being changed when the backup was made: {files}." = "Forse inutilizzabili, perché li si stava modificando durante il backup: {files}."
-"It was stopped." = "È stato interrotto."
 
 # --- What an administrator is asked for ---------------------------------------------------
 

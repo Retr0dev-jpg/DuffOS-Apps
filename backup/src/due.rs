@@ -67,7 +67,7 @@ pub fn run() -> i32 {
             0
         }
         Outcome::BackedUp(Err(error)) => {
-            notice(tr("The backup was not finished"), &words::error(&error), Kind::Problem);
+            notice(tr("The backup was not finished"), &words::not_backed_up(&error), Kind::Problem);
             1
         }
         // Somebody makes one, or has just made it.

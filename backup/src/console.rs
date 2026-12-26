@@ -141,7 +141,8 @@ pub fn run(asked: &Asked<'_>) -> i32 {
         Outcome::BackedUp(Ok(done)) => tell(&words::backed_up(&done)),
         Outcome::Checked(Ok(checked)) => tell(&words::checked(&checked)),
         Outcome::Restored { restored, end, settings } => tell(&words::restored(&restored, &end, settings.as_ref())),
-        Outcome::BackedUp(Err(error)) | Outcome::Checked(Err(error)) => complain(&words::error(&error)),
+        Outcome::BackedUp(Err(error)) => complain(&words::not_backed_up(&error)),
+        Outcome::Checked(Err(error)) => complain(&words::error(&error)),
         Outcome::Read(_) | Outcome::Programs(_) | Outcome::Deleted(_) => NOT_ALL,
     };
     for path in &left {

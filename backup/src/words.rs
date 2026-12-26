@@ -80,17 +80,25 @@ fn explained((path, error): &(String, FsError)) -> String {
     format!("{path}: {}", explain(*error))
 }
 
-/// Why nothing has come of all of it.
+/// Why something with the backups came to nothing.
 pub fn error(error: &BackupError) -> String {
-    match error {
-        _ if work::is_gone(error) => {
+    if work::is_gone(error) {
+        return tr("The disk with the backups was taken out before the work was done.").into();
+    }
+    shown(error).to_string()
+}
+
+/// The same of a backup: what is there already is not lost, and there is something to be done.
+pub fn not_backed_up(why: &BackupError) -> String {
+    match why {
+        _ if work::is_gone(why) => {
             tr("The disk with the backups was taken out before the work was done. The next backup goes on from there.").into()
         }
         BackupError::NoRoom => {
             tr("There is not enough room on the disk. Older backups can be deleted, or another disk chosen.").into()
         }
         BackupError::Stopped => tr("It was stopped. What was done so far is not lost: the next backup goes on from there.").into(),
-        other => shown(other).to_string(),
+        why => error(why),
     }
 }
 
@@ -172,9 +180,7 @@ pub fn restored(restored: &Restored, end: &Result<(), BackupError>, settings: Op
     }
     if let Err(why) = end {
         told.title = tr("Not everything was restored").into();
-        // Of a backup it is said that the next one goes on.
-        let why = if *why == BackupError::Stopped { tr("It was stopped.").into() } else { error(why) };
-        told.lines.insert(0, why);
+        told.lines.insert(0, error(why));
         told.is_trouble = true;
     } else if told.is_trouble {
         told.title = tr("Restored, but not everything").into();
