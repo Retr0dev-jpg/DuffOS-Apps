@@ -35,7 +35,7 @@ pub fn asks_for_what_it_must_not_have() -> i32 {
         let taken = [device.device.into(), device.interface.into(), 0, 0, 0, 0];
         all &= refused("an interface", call::USB_OPEN, taken, Error::NotAllowed);
     }
-    all &= refused("an interface of a device that never was", call::USB_OPEN, [9999, 0, 0, 0, 0, 0], Error::NotAllowed);
+    all &= refused("an interface of a device that never was", call::USB_OPEN, [9999, 0, 0, 0, 0, 0], Error::NoSuchDevice);
     // What somebody else has taken has small numbers.
     for handle in [0, 1, 2, u64::MAX] {
         all &= refused("giving back what is not mine", call::USB_CLOSE, [handle, 0, 0, 0, 0, 0], Error::BadHandle);
