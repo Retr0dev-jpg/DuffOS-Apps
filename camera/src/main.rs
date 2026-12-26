@@ -70,9 +70,10 @@ const MIRROR_KEY: &str = "apps/camera/mirror";
 const SOON_MS: u64 = 300;
 /// So long the window says where a picture has gone.
 const SAID_MS: u64 = 10_000;
-/// A key that is held down comes again and again, the second time after half a second. Whoever holds
-/// Space wants one picture, so what comes sooner than this after the last one is the same press.
-const HELD_MS: u64 = 600;
+/// A key that is held down comes again and again, the second time after half a second, or later if the
+/// computer has much to do. Whoever holds Space wants one picture, so what comes sooner than this after the
+/// last one is the same press.
+const HELD_MS: u64 = 1000;
 
 // --- What can be done ----------------------------------------------------------------
 
