@@ -266,7 +266,7 @@ fn paint_program(painter: &mut Painter<'_, '_>, place: Rect, line: &Line) {
     let x = place.x + SIDE + LARGE + GAP;
     let right = place.right() - GAP;
     let about = match line.standing {
-        Standing::Gone => tr("It is not in the catalogue, so nobody can say whether there is a newer version."),
+        Standing::Gone => tr("It is not in the catalogue of newer versions."),
         _ => &line.about,
     };
     let lines = if about.is_empty() { 1 } else { 2 };

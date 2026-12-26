@@ -118,7 +118,7 @@
 # How a program stands, at the right of its line.
 "installed" = "installato"
 "{version} available" = "{version} disponibile"
-"It is not in the catalogue, so nobody can say whether there is a newer version." = "Non è nel catalogo, quindi non si sa se c'è una versione più recente."
+"It is not in the catalogue of newer versions." = "Non è nel catalogo delle nuove versioni."
 "DuffOS is being updated just now." = "DuffOS si sta aggiornando."
 "An update of DuffOS is being read just now." = "Si sta leggendo un aggiornamento di DuffOS."
 "Programs are being installed just now." = "Si stanno installando dei programmi."
