@@ -97,6 +97,7 @@
 "Closing {disk}..." = "Chiusura di {disk}..."
 "{disk} was not opened" = "{disk} non è stato aperto"
 "{disk} cannot be taken out yet" = "{disk} non si può ancora rimuovere"
+"{program} has a file on it open. Close that program and try again." = "{program} ha aperto un file su questo disco. Chiudi il programma e riprova."
 "A program is at work with something on it. Close that program and try again." = "Un programma sta usando qualcosa su questo disco. Chiudi il programma e riprova."
 "Manage disks..." = "Gestisci dischi..."
 # Looking for damage.
