@@ -9,7 +9,7 @@
 use alloc::format;
 
 use duffos_sdk::catalogue;
-use duffos_sdk::process::{self, Child, Exit};
+use duffos_sdk::process::{self, Child};
 use duffos_sdk::registry::{self, Watch, updates};
 use duffos_sdk::system::{LogLevel, write_log};
 use duffos_sdk::{boot, net, test_line, time};
@@ -21,7 +21,7 @@ const CHECK: &str = "--check";
 const FIRST_MS: u64 = 20 * 1000;
 /// How often it is looked whether the time has come.
 const EVERY_MS: u64 = 60 * 1000;
-/// How long it is waited after a check that came to nothing.
+/// How long it is waited after a check, at least. One that came to nothing is made again then.
 const AGAIN_MS: u64 = 60 * 60 * 1000;
 
 pub struct Daily {
@@ -43,13 +43,13 @@ impl Daily {
     pub fn look(&mut self) {
         let now = time::uptime_ms();
         if let Some(running) = &self.running {
-            match running.wait_timeout(0) {
-                Ok(None) => return,
-                Ok(Some(Exit::Exited(0))) => self.next = now + EVERY_MS,
-                // The program has written into the log what was wrong.
-                Ok(Some(_)) | Err(_) => self.next = now + AGAIN_MS,
+            if running.wait_timeout(0) == Ok(None) {
+                return;
             }
-            self.running = None;
+            // The program has written into the log what came of it. If it was good, the next one
+            // is due in a day; but should that not be in the registry, a server is not to be
+            // asked every minute.
+            (self.running, self.next) = (None, now + AGAIN_MS);
         }
         // Somebody has just wished for it, or given another address: that is worth a look at
         // once, also after one that came to nothing.
