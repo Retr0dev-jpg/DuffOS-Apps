@@ -93,9 +93,9 @@ here are single programs, each with a version of its own
 | Welcome | 0.6.0 | `welcome/` | Part of the system: `/System/Apps/welcome.app`. The system starts it, once |
 | curl | 0.6.0 | `curl/` | Part of the system: `/System/Apps/curl.app`. The command `curl` of the Command Prompt starts it; it has no window. |
 | Registry Editor | 0.6.0 | `regedit/` | Part of the system: `/System/Apps/regedit.app` |
-| Clock | 2.0.0 | `clock/` | The package [`clock-2.0.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-2.0.0); the image of the system carries it in `/samples`. The clock before alarms, timer and stopwatch is [`clock-1.0.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-1.0.0) |
-| Clock | 2.1.0 | `clock-seconds/` | The package [`clock-2.1.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-2.1.0); the image of the system carries it in `/samples`. The one before is [`clock-1.1.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-1.1.0) |
-| Peek | 0.6.0 | `peek/` | The package [`peek-0.6.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/peek-0.6.0); in the image of the system as `/samples/peek.app` |
+| Clock | 2.2.0 | `clock/` | A package; the image of the system carries it in `/samples` as `clock-2.2.0.duff`. The last one that was released is [`clock-2.0.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-2.0.0). The clock before alarms, timer and stopwatch is [`clock-1.0.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-1.0.0) |
+| Clock | 2.3.0 | `clock-seconds/` | A package; the image of the system carries it in `/samples` as `clock-2.3.0.duff`. The last one that was released is [`clock-2.1.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-2.1.0), and the one before [`clock-1.1.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-1.1.0) |
+| Peek | 0.7.0 | `peek/` | In the image of the system as `/samples/peek.app`. The last package that was released is [`peek-0.6.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/peek-0.6.0) |
 | Hello | 0.6.0 | `hello/` | In the image of the system as `/samples/hello.app`. It has no window, so there is no package of it |
 | Faults | 0.6.0 | `faults/` | In the image of the system as `/samples/faults.app`. It has no window, so there is no package of it |
 | Threads | 0.6.0 | `threads/` | In the image of the system as `/samples/threads.app`. It has no window, so there is no package of it |

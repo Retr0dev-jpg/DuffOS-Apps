@@ -41,5 +41,5 @@ tls     /System/Libraries/tls.dlib
 # A program that is not part of the system goes on the volume as a
 # package: a path that ends with .duff stands for the program's file and
 # what lies in its folder `files`, packed for the Installer.
-clock   /samples/clock-2.0.0.duff
-clock-seconds /samples/clock-2.1.0.duff
+clock   /samples/clock-2.2.0.duff
+clock-seconds /samples/clock-2.3.0.duff

@@ -244,14 +244,14 @@ dependencies = [
 
 [[package]]
 name = "clock"
-version = "2.0.0"
+version = "2.2.0"
 dependencies = [
  "duffos-sdk",
 ]
 
 [[package]]
 name = "clock-seconds"
-version = "2.1.0"
+version = "2.3.0"
 dependencies = [
  "duffos-sdk",
 ]
@@ -1221,7 +1221,7 @@ dependencies = [
 
 [[package]]
 name = "peek"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-sdk",
 ]
