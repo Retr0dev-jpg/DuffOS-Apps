@@ -86,18 +86,19 @@ enum What {
     NotBack(String),
 }
 
+/// What did not go well, with the reason.
 enum Why {
-    NotFetched(NotFetched),
-    NotTaken(NotTaken),
-    NotEntered(NotEntered),
+    Fetch(NotFetched),
+    Take(NotTaken),
+    Enter(NotEntered),
 }
 
 impl Why {
     fn words(&self) -> &dyn Say {
         match self {
-            Why::NotFetched(why) => why,
-            Why::NotTaken(why) => why,
-            Why::NotEntered(why) => why,
+            Why::Fetch(why) => why,
+            Why::Take(why) => why,
+            Why::Enter(why) => why,
         }
     }
 }
@@ -303,7 +304,7 @@ impl App {
                     let file = file.clone();
                     self.open(file);
                 }
-                State::Wrong(Wrong { why: Why::NotFetched(_), .. }) => self.bring(),
+                State::Wrong(Wrong { why: Why::Fetch(_), .. }) => self.bring(),
                 _ => {
                     self.seen = Seen::Nothing;
                     self.look();
@@ -364,7 +365,7 @@ impl App {
         let version = version.clone();
         let wrong = match brought {
             Err(why) if why.is_stopped() => return self.change(State::Rest),
-            Err(why) => Wrong { what: What::NotInstalled(version), why: Why::NotFetched(why), file: None },
+            Err(why) => Wrong { what: What::NotInstalled(version), why: Why::Fetch(why), file: None },
             Ok((file, checked)) => {
                 self.fetched = Some(file.clone());
                 match checked {
@@ -379,7 +380,7 @@ impl App {
                         }
                         return;
                     }
-                    Err(why) => Wrong { what: What::NotInstalled(version), why: Why::NotTaken(why), file: Some(file) },
+                    Err(why) => Wrong { what: What::NotInstalled(version), why: Why::Take(why), file: Some(file) },
                 }
             }
         };
@@ -396,7 +397,7 @@ impl App {
             Err(NotTaken::Stopped) => State::Rest,
             Err(why) => {
                 let name = String::from(name_of(&file));
-                let wrong = Wrong { what: What::Refused(name), why: Why::NotTaken(why), file: Some(file) };
+                let wrong = Wrong { what: What::Refused(name), why: Why::Take(why), file: Some(file) };
                 self.report(&wrong);
                 State::Wrong(wrong)
             }
@@ -428,7 +429,7 @@ impl App {
             }
             Err(NotTaken::Stopped) => State::Rest,
             Err(why) => {
-                let wrong = Wrong { what: What::NotInstalled(version), why: Why::NotTaken(why), file: Some(file) };
+                let wrong = Wrong { what: What::NotInstalled(version), why: Why::Take(why), file: Some(file) };
                 self.report(&wrong);
                 // The window was to go because the update was as good as taken.
                 self.stay();
@@ -442,7 +443,7 @@ impl App {
     pub fn went_back(&mut self, went: Result<(), NotEntered>) {
         let State::GoesBack(version) = &self.state else { return };
         if let Err(why) = went {
-            let wrong = Wrong { what: What::NotBack(version.clone()), why: Why::NotEntered(why), file: None };
+            let wrong = Wrong { what: What::NotBack(version.clone()), why: Why::Enter(why), file: None };
             self.report(&wrong);
             self.change(State::Wrong(wrong));
         }
@@ -705,7 +706,7 @@ impl App {
         let why = sentence(wrong.why.words());
         let then = match (&wrong.what, &wrong.why) {
             // It says so itself.
-            (_, Why::NotTaken(NotTaken::NotWritten(_))) => return why,
+            (_, Why::Take(NotTaken::NotWritten(_))) => return why,
             (What::Refused(_), _) => tr("Nothing was changed.").into(),
             _ => tf!("DuffOS {runs} is used as before.", runs = self.runs),
         };
@@ -770,9 +771,9 @@ impl App {
             State::Writes(_, update) => format!("taking {}", update.update.head.description.version),
             State::GoesBack(version) => format!("going back to {version}"),
             State::Wrong(wrong) => match &wrong.why {
-                Why::NotFetched(why) => format!("what went wrong: {why}"),
-                Why::NotTaken(why) => format!("what went wrong: {why}"),
-                Why::NotEntered(why) => format!("what went wrong: {why}"),
+                Why::Fetch(why) => format!("what went wrong: {why}"),
+                Why::Take(why) => format!("what went wrong: {why}"),
+                Why::Enter(why) => format!("what went wrong: {why}"),
             },
         }
     }
@@ -785,12 +786,12 @@ impl Wrong {
         let has_file = self.file.is_some();
         match &self.why {
             // What is on a server can be another one any time.
-            Why::NotFetched(_) => true,
-            Why::NotTaken(NotTaken::Refused(why)) => {
+            Why::Fetch(_) => true,
+            Why::Take(NotTaken::Refused(why)) => {
                 has_file && matches!(why, Refusal::NoRoom { .. } | Refusal::System(_) | Refusal::File(PackError::Unreadable))
             }
-            Why::NotTaken(NotTaken::NotEntered(why)) | Why::NotEntered(why) => has_file && *why != NotEntered::NotInstalled,
-            Why::NotTaken(NotTaken::NotWritten(_) | NotTaken::Stopped) => has_file,
+            Why::Take(NotTaken::NotEntered(why)) | Why::Enter(why) => has_file && *why != NotEntered::NotInstalled,
+            Why::Take(NotTaken::NotWritten(_) | NotTaken::Stopped) => has_file,
         }
     }
 
