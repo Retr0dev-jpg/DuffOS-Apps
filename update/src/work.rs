@@ -36,8 +36,10 @@ const PAUSE_MS: u64 = 500;
 /// What is handed to the window with the event. It says nothing: the window looks.
 const LOOK: u64 = 0;
 /// How long the program waits at its end for the work to stop, which it does within the
-/// writing of a file.
-const END_MS: u64 = 5000;
+/// writing of a file. And how long if only a file is being fetched, which nobody needs any
+/// more: a server that does not answer is not waited for.
+pub const END_MS: u64 = 5000;
+pub const END_OF_FETCHING_MS: u64 = 500;
 
 /// What the window wants.
 pub enum Job {
@@ -184,11 +186,10 @@ impl Worker {
         Some(answer)
     }
 
-    /// Before the program ends: what is under way is stopped, and what was begun on the
-    /// disk is put in order.
-    pub fn end(mut self) {
-        self.stop();
-        while self.is_at_work() && self.answer_within(END_MS).is_some() {}
+    /// Before the program ends, when the work was told to stop: what was begun on the disk is
+    /// put in order, for which it has so many milliseconds.
+    pub fn end(mut self, milliseconds: u64) {
+        while self.is_at_work() && self.answer_within(milliseconds).is_some() {}
     }
 }
 

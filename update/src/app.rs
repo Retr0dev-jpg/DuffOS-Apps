@@ -26,7 +26,7 @@ use duffos_sdk::{Error, env, rights, system, test_line, time};
 
 use super::programs::{Doing, Place, Programs, SEARCH};
 use super::updates::{Seen, State, name_of};
-use super::work::{Answer, Job, Worker};
+use super::work::{Answer, END_MS, END_OF_FETCHING_MS, Job, Step, Worker};
 use super::{PROGRAMS, UPDATES, fetch};
 
 /// When the window comes to the front, it looks again at the versions if the last time was
@@ -327,9 +327,15 @@ pub fn run(window: Rc<Window>, wish: Option<&str>) {
         }
     }
     app.take_news_back();
-    for worker in [app.worker.take(), app.asker.take()].into_iter().flatten() {
-        worker.end();
+    // First it is told to stop, and then it is looked what it is at: a file that is being
+    // fetched after that is not followed by an installation.
+    app.stop();
+    let patience = if app.is_fetching() { END_OF_FETCHING_MS } else { END_MS };
+    if let Some(worker) = app.worker.take() {
+        worker.end(patience);
     }
+    // Whoever asks for the catalogue has nothing to put in order, and may be waiting for a
+    // server that does not answer: that ends with the program.
     fetch::clear();
 }
 
@@ -576,8 +582,8 @@ impl App {
         };
         self.window.close_prompting();
         if self.is_stopping || self.is_too_late() {
-            // There is nothing left to be asked. The window goes as soon as it is over.
-            self.closes = true;
+            // There is nothing left to be asked.
+            self.leave();
             return;
         }
         let answer = self.ask(&mut Dialog::confirm(&title, &text, &[tr("Stop"), tr("Go on")]).for_closing());
@@ -585,10 +591,25 @@ impl App {
         // stopped. Then the window stays, and says what the user has got.
         self.take_answers();
         if answer == 0 && self.is_worth_a_question() && self.stop() {
-            self.closes = true;
+            self.leave();
         } else {
             self.window.close_declined();
         }
+    }
+
+    /// The window goes as soon as the work is over, which was told to stop or cannot be
+    /// stopped any more. What was only being fetched need not be waited for: it can take long
+    /// until a server is given up.
+    fn leave(&mut self) {
+        (self.closes, self.ended) = (true, self.is_stopping && self.is_fetching());
+    }
+
+    /// Whether the work is at a file that is being fetched, and has changed nothing yet.
+    fn is_fetching(&self) -> bool {
+        // Before the first server has answered there is no step.
+        let step = self.worker.as_ref().and_then(|worker| worker.far().step);
+        matches!(self.state, State::Fetches(_))
+            || self.installs_programs() && matches!(step, None | Some(Step::Fetches))
     }
 
     /// Whether something is under way that the window does not leave alone when it goes.
