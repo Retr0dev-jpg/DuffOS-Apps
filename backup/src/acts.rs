@@ -15,7 +15,7 @@ use duffos_sdk::gui::widgets::{Dialog, explain, pick_folder, way_to};
 use duffos_sdk::lang::{said, shown, tf, tr};
 use duffos_sdk::notify::{self, Kind, Notification};
 use duffos_sdk::volumes::{self, Asked, Volume};
-use duffos_sdk::{packages, rights, test_line, users};
+use duffos_sdk::{Error, packages, rights, test_line, users};
 
 use crate::browse::Browse;
 use crate::place::{Here, NotReady, Opening, Prepared, State, is_in, prepare};
@@ -274,7 +274,7 @@ impl App {
         }
     }
 
-    fn say_unsaved(&mut self, error: &duffos_sdk::Error) {
+    fn say_unsaved(&mut self, error: &Error) {
         self.say(tf!("That holds until the computer is started again. It could not be written down: {why}.", why = shown(error)));
     }
 

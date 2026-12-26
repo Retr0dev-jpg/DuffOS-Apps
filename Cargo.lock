@@ -56,6 +56,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "argon2"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "134c52ddac6d63c576bef8168db10c83c49c26444ecbc68060fef078925a901c"
+dependencies = [
+ "base64ct",
+ "blake2",
+ "cpufeatures",
+ "zeroize",
+]
+
+[[package]]
 name = "arrayref"
 version = "0.3.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -107,6 +119,15 @@ name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
+
+[[package]]
+name = "blake2"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5b5d4d889834ee8ecfc0f8426ad30faf7cdcb10f741a8e6d7224d95325479f6f"
+dependencies = [
+ "digest",
+]
 
 [[package]]
 name = "block-buffer"
@@ -490,6 +511,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "duffos-crypt"
+version = "0.6.0"
+dependencies = [
+ "aes",
+ "duffos-fs",
+ "zeroize",
+]
+
+[[package]]
 name = "duffos-desk"
 version = "0.6.0"
 dependencies = [
@@ -668,9 +698,22 @@ dependencies = [
  "duffos-power",
  "duffos-print",
  "duffos-registry",
+ "duffos-secrets",
  "duffos-text",
  "duffos-tls",
  "libm",
+]
+
+[[package]]
+name = "duffos-secrets"
+version = "0.6.0"
+dependencies = [
+ "argon2",
+ "base64ct",
+ "chacha20poly1305",
+ "duffos-pack",
+ "subtle",
+ "zeroize",
 ]
 
 [[package]]
@@ -678,10 +721,12 @@ name = "duffos-setup"
 version = "0.6.0"
 dependencies = [
  "duffos-boot",
+ "duffos-crypt",
  "duffos-fs",
  "duffos-lang",
  "duffos-pack",
  "duffos-registry",
+ "duffos-secrets",
 ]
 
 [[package]]

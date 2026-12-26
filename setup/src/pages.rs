@@ -587,7 +587,7 @@ impl App {
     fn paint_key(&self, painter: &mut Painter<'_, '_>, bounds: Rect) {
         let content = self.content(bounds);
         let words = tr("Write it down, and keep it away from the computer. Whoever has it can read the disk.");
-        let mut y = view::paragraph(painter, content, words, theme::TEXT) + 16;
+        let mut y = picture::paragraph(painter, content, words, theme::TEXT) + 16;
         let halves = self.key.as_ref().and_then(|key| key.split_at_checked(key.len().div_ceil(2)));
         for half in halves.map(<[&str; 2]>::from).into_iter().flatten() {
             painter.tall_text(content.x, y, half, KEY_HEIGHT, theme::TEXT);
@@ -595,7 +595,7 @@ impl App {
         }
         let rest = Rect::new(content.x, y + 8, content.w, content.bottom() - y - 8);
         let words = tr("It is shown only now. On the next page you type it, so that it is certain that you have it. If the password and this key are both lost, all files on the disk are lost with them.");
-        view::paragraph(painter, rest, words, theme::TEXT_MUTED);
+        picture::paragraph(painter, rest, words, theme::TEXT_MUTED);
     }
 
     fn paint_key_back(&self, painter: &mut Painter<'_, '_>, bounds: Rect) {
@@ -605,10 +605,10 @@ impl App {
         let y = self.field_rect(bounds).bottom() + 10;
         let rest = Rect::new(content.x, y, content.w, content.bottom() - y);
         match &self.wrong {
-            Some(why) => view::paragraph(painter, rest, why, theme::DANGER),
+            Some(why) => picture::paragraph(painter, rest, why, theme::DANGER),
             None => {
                 let words = tr("Small letters are as good as capital ones, and the lines between them can be left out.");
-                view::paragraph(painter, rest, words, theme::TEXT_MUTED)
+                picture::paragraph(painter, rest, words, theme::TEXT_MUTED)
             }
         };
     }
