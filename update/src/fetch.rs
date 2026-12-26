@@ -106,7 +106,8 @@ pub fn fetch(file: &Download, name: &str, progress: &mut dyn FnMut(u64, u64) -> 
         return Err(NotFetched::NoRoom { needs: file.bytes, free: room.free_bytes });
     }
     test_line!("update", "fetches {address}");
-    let options = Options::up_to(file.bytes);
+    // Before the window closes, the user is asked whether the fetching is to end.
+    let options = Options { beside: true, ..Options::up_to(file.bytes) };
     let mut watch = |now: &web::Progress| progress(now.done, file.bytes);
     let other = |address: &str| NotFetched::Other(catalogue::server_of(address));
     let done = match web::to_file(&address, &path, &options, &mut watch) {
