@@ -190,7 +190,9 @@ impl App {
             _ => false,
         };
         let on_the_right = if careful { acts.right.last() } else { acts.right.first() };
-        on_the_right.copied().or(acts.left).or(acts.rows.first().copied()).unwrap_or(Act::FromFile)
+        // While the versions are not known there is no button at all. The catalogue can be there
+        // before them, and then the keyboard waits where it was at first.
+        on_the_right.copied().or(acts.left).or(acts.rows.first().copied()).unwrap_or(Act::Check)
     }
 
     /// Fetches the newer system that the catalogue has. The user has seen what it is; an

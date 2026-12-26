@@ -6,7 +6,8 @@ publish.workspace = true
 description = "Settings: what the user can set about DuffOS, and what the system is."
 
 [dependencies]
-duffos-sdk = { workspace = true, features = ["gui"] }
+# What the programs may do is written down by this one and by the Installer.
+duffos-sdk = { workspace = true, features = ["gui", "permissions"] }
 # Shortcuts on the desktop, and the icons a new desktop has.
 duffos-desk = { workspace = true }
 # The words about a shortcut that was made, or could not be.

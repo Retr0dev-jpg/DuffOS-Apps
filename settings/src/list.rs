@@ -36,6 +36,8 @@ pub struct Marks {
 pub struct List {
     /// The list with the line around it.
     rect: Rect,
+    /// Height of a row.
+    row: i32,
     rows: usize,
     /// The row the keyboard is on.
     pub cursor: usize,
@@ -46,8 +48,14 @@ pub struct List {
 
 impl List {
     pub fn new() -> Self {
+        Self::with_rows_of(ROW)
+    }
+
+    /// One whose rows are as high as this: for more than one line in each.
+    pub fn with_rows_of(row: i32) -> Self {
         Self {
             rect: Rect::new(0, 0, 0, 0),
+            row,
             rows: 0,
             cursor: 0,
             top: 0,
@@ -76,13 +84,13 @@ impl List {
 
     /// How many rows fit.
     fn visible(&self) -> usize {
-        ((self.rect.h - 2) / ROW).max(1) as usize
+        ((self.rect.h - 2) / self.row).max(1) as usize
     }
 
     fn row_rect(&self, row: usize) -> Rect {
         let bar = if self.bar.needed() { theme::SCROLLBAR } else { 0 };
-        let y = self.rect.y + 1 + (row as i32 - self.top as i32) * ROW;
-        Rect::new(self.rect.x + 1, y, self.rect.w - 2 - bar, ROW)
+        let y = self.rect.y + 1 + (row as i32 - self.top as i32) * self.row;
+        Rect::new(self.rect.x + 1, y, self.rect.w - 2 - bar, self.row)
     }
 
     /// What of the list is at a point of the window.
@@ -94,7 +102,7 @@ impl List {
         if !inside.contains(x, y) {
             return None;
         }
-        let row = self.top + ((y - inside.y) / ROW) as usize;
+        let row = self.top + ((y - inside.y) / self.row) as usize;
         (row < self.rows && self.row_rect(row).contains(x, y)).then_some(Spot::Row(row))
     }
 

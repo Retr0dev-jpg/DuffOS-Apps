@@ -42,5 +42,6 @@ pages! {
     printers::PrintersPage,
     system::System,
     start::Start,
+    permissions::Permissions,
     users::Users,
 }

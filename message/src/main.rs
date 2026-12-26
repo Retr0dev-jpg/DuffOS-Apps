@@ -7,6 +7,7 @@
 //!
 //! ```text
 //! message.app [--warning] <heading> <text> [<button> ...]
+//! message.app --pick open|save|folder <program> <folder> <name>
 //! ```
 //!
 //! The heading goes into the title bar. Without a button there is "OK". What it
@@ -15,12 +16,18 @@
 //! nothing, and Escape and closing the window choose it. The program ends
 //! with the code of the button that was chosen (`files::ask::code_of`): 10
 //! for the first one, 11 for the second, 12 for the third.
+//!
+//! With `--pick` it lets the user choose a file or a folder for another program. That is for the system
+//! alone, which starts it so when a program asks for it (`pick::begin` in the SDK), and gives that
+//! program what was chosen. Started so by anybody else it shows the panel, and nobody has a use for
+//! the answer.
 
 #![no_std]
 #![no_main]
 
 extern crate alloc;
 
+use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -31,10 +38,11 @@ use duffos_sdk::gui::icons::{self, Icon};
 use duffos_sdk::gui::keyboard::Key;
 use duffos_sdk::gui::painter::Painter;
 use duffos_sdk::gui::theme;
-use duffos_sdk::gui::widgets::{self, Look, Touch};
+use duffos_sdk::gui::widgets::{self, ChooserPanel, Look, Touch};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
-use duffos_sdk::lang::{tf, tr};
-use duffos_sdk::{env, println, test_line};
+use duffos_sdk::lang::{tf, tr, tr_name};
+use duffos_sdk::pick::{self, Wanted};
+use duffos_sdk::{env, files as fs, println, test_line};
 use files::ask;
 
 duffos_sdk::program! {
@@ -61,6 +69,10 @@ const BUTTON_GAP: i32 = 8;
 const MOST_LINES: usize = 14;
 /// The code of a program that was not told what to show.
 const NOTHING_TO_SHOW: i32 = 1;
+/// The first word for a file that is to be chosen, and the code of a program that has nothing to say
+/// about one.
+const PICK: &str = "--pick";
+const NOTHING_CHOSEN: i32 = 1;
 
 struct View {
     window: Rc<Window>,
@@ -218,8 +230,38 @@ impl View {
     }
 }
 
+/// Lets the user choose a file for another program, as the words say.
+fn choose<'a>(mut words: impl Iterator<Item = &'a str>) -> i32 {
+    let wanted = match words.next() {
+        Some("open") => Wanted::File,
+        Some("save") => Wanted::Name,
+        Some("folder") => Wanted::Folder,
+        _ => return NOTHING_CHOSEN,
+    };
+    let [program, folder, name] = core::array::from_fn(|_| words.next().unwrap_or_default());
+    let Some(window) = Window::open() else {
+        return NOTHING_CHOSEN;
+    };
+    let mut panel = ChooserPanel::new(program, wanted, folder, name);
+    window.set_title(&format!("{}: {}", tr_name(program), panel.title()));
+    while let Some(path) = panel.run(&window) {
+        match pick::finish(&path) {
+            Ok(()) => return 0,
+            Err(error) => {
+                let why = fs::error(error);
+                test_line!("picker", "not that one: {}", widgets::explain_in_english(why));
+                panel.refuse(why);
+            }
+        }
+    }
+    NOTHING_CHOSEN
+}
+
 /// Where the program begins.
 fn main() -> i32 {
+    if env::arguments().next() == Some(PICK) {
+        return choose(env::arguments().skip(1));
+    }
     let mut arguments = env::arguments().peekable();
     let warning = arguments.next_if_eq(&ask::WARNING).is_some();
     let (Some(heading), Some(text)) = (arguments.next(), arguments.next()) else {

@@ -550,6 +550,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "duffos-permits"
+version = "0.6.0"
+dependencies = [
+ "duffos-fs",
+ "duffos-gfx",
+ "duffos-lang",
+]
+
+[[package]]
 name = "duffos-picture"
 version = "0.6.0"
 dependencies = [
@@ -614,6 +623,7 @@ dependencies = [
  "duffos-lang",
  "duffos-net",
  "duffos-pack",
+ "duffos-permits",
  "duffos-power",
  "duffos-print",
  "duffos-registry",
