@@ -14,7 +14,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use duffos_sdk::Error;
+use duffos_sdk::{Error, disklock};
 use duffos_sdk::gui::canvas::Rect;
 use duffos_sdk::gui::font;
 use duffos_sdk::gui::icons::{self, Icon, PEOPLE};
@@ -25,6 +25,7 @@ use duffos_sdk::gui::widgets::{self, Choice, Chooser, Dialog, Look};
 use duffos_sdk::lang::{shown, t, tf, tr};
 use duffos_sdk::registry::system::{LOCK_AFTER, Settings, lock_after};
 use duffos_sdk::registry::{self, Value};
+use duffos_sdk::sync::Once;
 use duffos_sdk::users::{self, Files, Kind, MOST, User};
 
 use crate::list::{List, Marks, ROW, Spot};
@@ -181,7 +182,13 @@ impl Users {
 
     /// What a password does and what it does not, in lines.
     fn truth(area: Rect) -> Vec<String> {
-        let words = tr("A password keeps others out of the running system, not away from the disk.");
+        // That does not change while the system runs.
+        static IS_ENCRYPTED: Once<bool> = Once::new();
+        let words = if *IS_ENCRYPTED.get_or_init(|| disklock::of_this_system().is_ok_and(|lock| lock.is_some())) {
+            tr("A password keeps others out of the running system. The disk is encrypted, and has its own.")
+        } else {
+            tr("A password keeps others out of the running system, not away from the disk.")
+        };
         widgets::wrap(words, (area.w.max(0) as usize / font::CELL_W).max(1))
     }
 

@@ -369,6 +369,7 @@
 "This computer is used without accounts. Everyone who switches it on can use everything on it." = "Questo computer si usa senza account. Chiunque lo accenda può usare tutto quello che contiene."
 "Users have files and settings of their own and sign in with a password. The first one is an administrator and gets the files that are there now." = "Ogni utente ha i propri file e le proprie impostazioni e accede con una password. Il primo è un amministratore e riceve i file che ci sono ora."
 "A password keeps others out of the running system, not away from the disk." = "Una password tiene gli altri fuori dal sistema acceso, non lontani dal disco."
+"A password keeps others out of the running system. The disk is encrypted, and has its own." = "Una password tiene gli altri fuori dal sistema acceso. Il disco è cifrato, e ha la sua."
 # The buttons: 26 letters for the two of a row together, 39 for the last three.
 "Create a user..." = "Crea un utente..."
 "Create..." = "Crea..."
@@ -534,3 +535,25 @@
 "Ignore while typing" = "Ignora mentre scrivi"
 "Brushing the pad then does nothing." = "Se lo sfiori intanto, non succede nulla."
 "This computer has no touchpad that DuffOS knows." = "Questo computer non ha un touchpad che DuffOS conosca."
+
+# --- Disk encryption ---------------------------------------------------------------
+
+"Disk encryption" = "Cifratura del disco"
+"Who can read the disk of this computer." = "Chi può leggere il disco di questo computer."
+"The disk of this system is not encrypted. Whoever has the computer or its disk in his hands can read the files on it, whatever passwords the users have." = "Il disco di questo sistema non è cifrato. Chi ha in mano il computer o il suo disco può leggere i file che contiene, qualunque password abbiano gli utenti."
+"A disk can be encrypted when DuffOS is installed on it, and not later." = "Un disco si può cifrare quando ci si installa DuffOS, e non dopo."
+"The disk of this system is encrypted. Without its password or the recovery key nobody can read the files on it." = "Il disco di questo sistema è cifrato. Senza la sua password o la chiave di recupero nessuno può leggere i file che contiene."
+"The disk of this system is encrypted, and there is no recovery key: if the password is forgotten, all files on it are lost." = "Il disco di questo sistema è cifrato, e non c'è una chiave di recupero: se si dimentica la password, si perdono tutti i file che contiene."
+"While the computer runs, the disk is open, also while the screen is locked. What starts DuffOS is not encrypted: the kernel, the language and the keyboard layout." = "Mentre il computer è acceso il disco è aperto, anche quando lo schermo è bloccato. Quello che avvia DuffOS non è cifrato: il kernel, la lingua e il layout della tastiera."
+# The buttons: 50 letters for the two of a row together.
+"Change the password..." = "Cambia la password..."
+"New recovery key..." = "Nuova chiave di recupero..."
+"I have written it down" = "L'ho scritta"
+"Password of the disk" = "Password del disco"
+"The disk has a new password." = "Il disco ha una nuova password."
+"New recovery key" = "Nuova chiave di recupero"
+"Write this key down, and keep it away from the computer. It opens the disk if the password is forgotten." = "Scrivi questa chiave su un foglio e tienila lontana dal computer. Apre il disco se si dimentica la password."
+"The key there was until now opens the disk no more as soon as this one does." = "La vecchia chiave non apre più il disco da quando lo apre questa."
+"Type the key as you have written it down." = "Scrivi la chiave come l'hai annotata."
+"Continue" = "Continua"
+"The new recovery key opens the disk from now on." = "Da ora la nuova chiave di recupero apre il disco."
