@@ -42,8 +42,10 @@
 "Show what is in it" = "Mostra il contenuto"
 
 # What stands above the buttons.
-"Every other disk will do, also a stick. Whoever has it can read the backups: they are not encrypted." = "Va bene qualsiasi altro disco, anche una chiavetta. Chi ce l'ha in mano può leggere i backup: non sono cifrati."
+"Every other disk will do, also a stick. Whoever has it can read the backups, unless the disk is encrypted." = "Va bene qualsiasi altro disco, anche una chiavetta. Chi ce l'ha in mano può leggere i backup, a meno che il disco non sia cifrato."
 "The disk {disk} is not here." = "Il disco {disk} non è collegato."
+"The disk {disk} is locked. F5 asks for its password, and so does choosing it anew." = "Il disco {disk} è bloccato. Con F5 o scegliendolo di nuovo si può scrivere la password."
+"The disk {disk} is locked." = "Il disco {disk} è bloccato."
 "The disk {disk} is closed. F5 opens it, and so does choosing it anew." = "Il disco {disk} è chiuso. Si apre con F5 o scegliendolo di nuovo."
 "Nothing can be written to {disk}: {why}." = "Su {disk} non si può scrivere: {why}."
 "The disk is being made ready..." = "Preparazione del disco..."
@@ -106,6 +108,7 @@
 "Backed up, but {count} files could not be read" = "Backup completato, ma {count} file non si sono potuti leggere"
 "The backup was not finished" = "Il backup non è stato completato"
 "The backup cannot be made" = "Il backup non si può fare"
+"The disk for the backup is locked" = "Il disco per il backup è bloccato"
 "The disk for the backup is not here" = "Il disco per il backup non è collegato"
 "In the backup: {files}. New on the disk: {size}." = "Nel backup: {files}. Aggiunti sul disco: {size}."
 "1 file could not be read and is not in the backup." = "1 file non si è potuto leggere e non è nel backup."
@@ -116,6 +119,7 @@
 "The disk with the backups was taken out before the work was done. The next backup goes on from there." = "Il disco con i backup è stato scollegato prima della fine. Il prossimo backup riparte da lì."
 "There is not enough room on the disk. Older backups can be deleted, or another disk chosen." = "Sul disco non c'è abbastanza spazio. Si possono eliminare i backup più vecchi o scegliere un altro disco."
 "It was stopped. What was done so far is not lost: the next backup goes on from there." = "È stato interrotto. Quello che è stato fatto finora non va perso: il prossimo backup riparte da lì."
+"A backup is due. It is made as soon as the disk {disk} is opened with its password." = "È ora di fare un backup. Si fa appena si apre il disco {disk} con la sua password."
 "A backup is due. It is made as soon as the disk {disk} is plugged in." = "È ora di fare un backup. Si fa appena si collega il disco {disk}."
 "The backups of this computer are not on the disk {disk}, and nothing was written to it. Backup in the Menu shows what can be done." = "I backup di questo computer non sono sul disco {disk}, e non vi è stato scritto nulla. Backup nel Menu mostra che cosa si può fare."
 

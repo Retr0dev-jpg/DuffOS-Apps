@@ -122,16 +122,33 @@ fn open_at(top: &str) -> Option<Volume> {
     volume.path.as_deref().is_some_and(|path| path::components(path).eq(path::components(top))).then_some(volume)
 }
 
-/// The same, or the one that will have its files there once it is open. `opens` says whether it is
-/// opened here, if nobody has to say a password for that.
-fn at(top: &str, opens: bool) -> Option<Volume> {
+/// What is done about a volume that is closed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Opening {
+    /// Nothing. Whoever has closed it wants it to stay so.
+    #[default]
+    Not,
+    /// It is opened, if nobody has to say a password for that: nobody has asked for just this.
+    Quietly,
+    /// It is opened, because somebody has asked for something that needs it. For one that is
+    /// encrypted the system asks for the password.
+    Asking,
+}
+
+/// The same, or the one that will have its files there once it is open.
+fn at(top: &str, opening: Opening) -> Option<Volume> {
     if let Some(volume) = open_at(top) {
         return Some(volume);
     }
     let name = path::volume_of(top)?;
     let is_it = |volume: &Volume| names_equal(&volume.name, name) && (volume.can_be_opened() || volume.needs_password());
     let closed = volumes::list().ok()?.into_iter().find(is_it)?;
-    if opens && !closed.needs_password() && volumes::open(closed.id).is_ok() {
+    let opens = match opening {
+        Opening::Not => false,
+        Opening::Quietly => !closed.needs_password(),
+        Opening::Asking => closed.can_be_opened(),
+    };
+    if opens && volumes::open(closed.id).is_ok() {
         return open_at(top).or(Some(closed));
     }
     Some(closed)
@@ -139,12 +156,12 @@ fn at(top: &str, opens: bool) -> Option<Volume> {
 
 /// Opens the volumes that files are on, as far as they are only closed: those of the disks that
 /// stay in the computer are when it starts. Whoever goes on finds out about the others.
-pub fn open_volumes_of<'p>(files: impl Iterator<Item = &'p str>) {
+pub fn open_volumes_of<'p>(files: impl Iterator<Item = &'p str>, opening: Opening) {
     let mut names: Vec<&str> = files.filter_map(path::volume_of).collect();
     names.sort_unstable();
     names.dedup();
     for name in names {
-        let _ = at(&path::join(&path::join(path::ROOT, path::VOLUMES), name), true);
+        let _ = at(&path::join(&path::join(path::ROOT, path::VOLUMES), name), opening);
     }
 }
 
@@ -179,14 +196,13 @@ impl Here {
         })
     }
 
-    /// Looks at the disk that was chosen. It can take as long as a disk takes to answer. `opens`
-    /// says whether a volume that is closed is opened for it: if somebody has asked for something
-    /// that needs it. Whoever has closed it wants it to stay so.
-    pub fn look(&self, opens: bool) -> Found {
+    /// Looks at the disk that was chosen, and does this about it if it is closed. It can take as
+    /// long as a disk takes to answer, or somebody who is asked for a password.
+    pub fn look(&self, opening: Opening) -> Found {
         let Some(target) = self.choice.target.as_deref() else {
             return Found::default();
         };
-        let chosen = at(target, opens).map(|volume| {
+        let chosen = at(target, opening).map(|volume| {
             let state = match volume.path {
                 Some(_) => self.is_ours(target).unwrap_or_else(State::Failed),
                 None => State::Missing,
@@ -232,8 +248,22 @@ impl Here {
     }
 }
 
+impl Found {
+    /// Whether the disk is there, and only its password is missing.
+    pub fn is_locked(&self) -> bool {
+        self.volume.as_ref().is_some_and(|volume| volume.can_be_opened() && volume.needs_password())
+    }
+
+    /// Whether the disk is there, and nobody has opened it.
+    pub fn is_closed(&self) -> bool {
+        self.volume.as_ref().is_some_and(Volume::can_be_opened)
+    }
+}
+
 /// Why a disk was not made ready for the backups.
 pub enum NotReady {
+    /// Whoever was asked for its password has not said it.
+    Locked,
     /// There are backups of another computer with this name, or of this one before it was
     /// installed anew: somebody has to say which.
     Strange,

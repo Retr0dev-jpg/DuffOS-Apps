@@ -23,7 +23,7 @@ use duffos_sdk::thread::{self, JoinHandle};
 use duffos_sdk::{Error, packages, time, users, volumes};
 
 use crate::lock;
-use crate::place::{Here, is_in, open_volumes_of, values};
+use crate::place::{Here, Opening, is_in, open_volumes_of, values};
 use crate::tree::Tree;
 
 /// The window hears of it no more often than this. With many small files each step has something
@@ -123,12 +123,12 @@ fn damaged_among(paths: &[String]) -> Vec<String> {
     names
 }
 
-fn back_up(here: &mut Here, store: &str, say: Say<'_>) -> Result<BackedUp, BackupError> {
+fn back_up(here: &mut Here, store: &str, opening: Opening, say: Say<'_>) -> Result<BackedUp, BackupError> {
     let begun = time::uptime_ms();
     let mut target = Tree::at(store);
     let paths = here.scope.paths(&here.choice.folders);
     let without = here.scope.without(target.top(), &paths);
-    open_volumes_of(paths.iter().map(String::as_str));
+    open_volumes_of(paths.iter().map(String::as_str), opening);
     let mut source = Tree::at(ANYWHERE);
     let plan = plan(&mut source, &What { paths: &paths, without: &without })?;
     log(LogLevel::Info, &format!("Backing up {} files, {} KB", plan.files, plan.bytes.div_ceil(1024)));
@@ -223,7 +223,8 @@ fn restore(
     let place = folder.map_or(Place::Back, Place::Folder);
     if folder.is_none() {
         let is_wanted = |path: &str| paths.is_empty() || paths.iter().any(|wanted| is_in(path, wanted));
-        open_volumes_of(snapshot.things.iter().map(|thing| thing.path.as_str()).filter(|path| is_wanted(path)));
+        let files = snapshot.things.iter().map(|thing| thing.path.as_str());
+        open_volumes_of(files.filter(|path| is_wanted(path)), Opening::Asking);
     }
     let mut target = Tree::at(folder.unwrap_or(ANYWHERE)).asking(said!("Restore files from a backup"));
     let end = Store::open(&mut Tree::at(store), store).restore(snapshot, &Wanted { paths, place }, &mut target, ask, say, restored);
@@ -252,10 +253,11 @@ pub fn run(job: &Job, here: &mut Here, store: &str, ask: Ask<'_>, say: Say<'_>) 
     }
     let result = match job {
         Job::BackUpIfDue if !Here::read(false).choice.is_due(files::clock()) => return Outcome::NotBegun,
-        Job::BackUp | Job::BackUpIfDue => Outcome::BackedUp(back_up(here, store, say)),
+        Job::BackUpIfDue => Outcome::BackedUp(back_up(here, store, Opening::Quietly, say)),
+        Job::BackUp => Outcome::BackedUp(back_up(here, store, Opening::Asking, say)),
         Job::MendAndBackUp(checked) => {
             let mended = Store::open(&mut Tree::at(store), store).set_aside(checked);
-            Outcome::BackedUp(mended.and_then(|()| back_up(here, store, say)))
+            Outcome::BackedUp(mended.and_then(|()| back_up(here, store, Opening::Asking, say)))
         }
         Job::Check => Outcome::Checked(check(store, say)),
         Job::Delete(names) => {

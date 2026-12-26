@@ -16,7 +16,6 @@ use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Look, Touch, way_to};
 use duffos_sdk::lang::{shown, tf, tr};
-use duffos_sdk::volumes::Content;
 use duffos_sdk::{files, test_line};
 
 use crate::acts::{Doing, how_often};
@@ -290,10 +289,13 @@ impl App {
             _ if self.preparing.is_some() => tr("The disk is being made ready...").into(),
             (_, State::NotChosen) if !self.has_looked => tr("Looking at the disks...").into(),
             (_, State::NotChosen) => {
-                tr("Every other disk will do, also a stick. Whoever has it can read the backups: they are not encrypted.").into()
+                tr("Every other disk will do, also a stick. Whoever has it can read the backups, unless the disk is encrypted.").into()
             }
             (_, State::Missing) => tf!("The disk {disk} is not here.", disk = disk),
-            (_, State::Unusable(_)) if self.found.volume.as_ref().is_some_and(|volume| volume.can_be_opened() && !volume.needs_password()) => {
+            (_, State::Unusable(_)) if self.found.is_locked() => {
+                tf!("The disk {disk} is locked. F5 asks for its password, and so does choosing it anew.", disk = disk)
+            }
+            (_, State::Unusable(_)) if self.found.is_closed() => {
                 tf!("The disk {disk} is closed. F5 opens it, and so does choosing it anew.", disk = disk)
             }
             (_, State::Unusable(why)) => tf!("Nothing can be written to {disk}: {why}.", disk = disk, why = shown(why)),
@@ -306,7 +308,7 @@ impl App {
                 Some(volume) if volume.is_root => {
                     tr("The backups are on the same disk as the files. When it breaks, both are gone.").into()
                 }
-                Some(volume) if volume.content == Content::Encrypted => String::new(),
+                Some(volume) if volume.is_encrypted => String::new(),
                 _ => tf!("Whoever has the disk {disk} can read the backups: they are not encrypted.", disk = disk),
             },
         }

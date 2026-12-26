@@ -18,7 +18,7 @@ use duffos_sdk::volumes::{self, Asked, Volume};
 use duffos_sdk::{packages, rights, test_line, users};
 
 use crate::browse::Browse;
-use crate::place::{Here, NotReady, Prepared, State, is_in, prepare};
+use crate::place::{Here, NotReady, Opening, Prepared, State, is_in, prepare};
 use crate::words::{self, Told};
 use crate::work::{Job, Outcome, Running, Wish};
 use crate::{App, Page, SOON_MS, Stop};
@@ -211,7 +211,7 @@ impl App {
         };
         let can = |volume: &Volume| {
             let is_open = volume.path.is_some() && !volume.is_read_only && !volume.is_damaged && volume.progress.is_none();
-            is_open || (volume.can_be_opened() && !volume.needs_password())
+            is_open || volume.can_be_opened()
         };
         let items = self.volumes.iter().enumerate();
         let items = items.map(|(place, volume)| Self::choice(place + 1, &label(volume), Some(volume.id) == chosen).enabled(can(volume)));
@@ -298,7 +298,7 @@ impl App {
         self.here = Here::read(is_everybodys);
         self.found = Default::default();
         self.has_looked = false;
-        self.opens = true;
+        self.opening = Opening::Quietly;
         self.said.clear();
         (self.mark, self.above) = (0, 0);
         self.look();
@@ -328,7 +328,10 @@ impl App {
         let (to, called) = (top.clone(), name.clone());
         let work = move || {
             if let Some(id) = closed {
-                volumes::open(id).map_err(|error| NotReady::Failed(duffos_sdk::files::error(error)))?;
+                volumes::open(id).map_err(|error| match error {
+                    Error::Cancelled => NotReady::Locked,
+                    error => NotReady::Failed(duffos_sdk::files::error(error)),
+                })?;
             }
             prepare(here.clone(), &to, &called, is_this_computer)
         };
@@ -351,7 +354,7 @@ impl App {
             Ok(Prepared { here, unsaved }) => {
                 test_line!("backup", "ready: {top}, called {name}");
                 self.here = here;
-                self.found = self.here.look(false);
+                self.found = self.here.look(Opening::Not);
                 self.look();
                 self.tell();
                 if let Some(error) = unsaved {
@@ -361,6 +364,8 @@ impl App {
                     self.back_up();
                 }
             }
+            // He knows why.
+            Err(NotReady::Locked) => {}
             Err(NotReady::Strange) => self.ask_whose_they_are(top, name, then_back_up),
             Err(NotReady::Failed(error)) => self.say(tf!("The disk cannot be used: {why}", why = explain(error))),
             Err(NotReady::NoNumber(error)) => self.say(tf!("The disk cannot be used: {why}", why = shown(&error))),
