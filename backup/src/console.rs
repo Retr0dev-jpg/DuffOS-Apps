@@ -29,13 +29,13 @@ pub enum Asked<'a> {
 
 /// How the program is used.
 const USAGE: &str = t!(
-    "backup                                  opens the window\n\
-     backup --now                            makes a backup\n\
-     backup --list                           lists the backups\n\
-     backup --check                          reads all of them, and says what is damaged\n\
-     backup --restore BACKUP PATH            puts a file or a folder back where it was\n\
-     backup --restore BACKUP PATH FOLDER     puts it into this folder\n\
-     BACKUP is a name from the list, or \"last\"."
+    "backup                         opens the window\n\
+     backup --now                   makes a backup\n\
+     backup --list                  lists the backups\n\
+     backup --check                 reads all of them, and says what is damaged\n\
+     backup --restore BACKUP PATH   puts a file or a folder back where it was\n\
+     BACKUP is a name from the list, or \"last\". What is to go into another\n\
+     folder has the path of that one behind it."
 );
 
 /// Reads the words behind the name of the program; `None` if they are none of these.

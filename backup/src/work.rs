@@ -26,8 +26,9 @@ use crate::lock::{self, NotNow};
 use crate::place::{Here, values};
 use crate::tree::Tree;
 
-/// The window hears of it no more often than this.
-const TELL_MS: u64 = 100;
+/// The window hears of it no more often than this. With many small files each step has something
+/// new to show, and drawing it would take longer than the work.
+const TELL_MS: u64 = 250;
 /// The top of the volume of the system, for work with files that can be anywhere.
 const ANYWHERE: &str = path::ROOT;
 
