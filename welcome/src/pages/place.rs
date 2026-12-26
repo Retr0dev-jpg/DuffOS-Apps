@@ -77,7 +77,7 @@ impl Place {
     /// What there is to say about the zone.
     fn remark(&self) -> String {
         if !self.is_from_network {
-            return String::from(tr("The clock can be set in Settings, if it is wrong."));
+            return String::from(tr("The clock will show this. It can be set in Settings."));
         }
         match self.wanted() {
             TimeZone::Place(place) => time::about_summer_time(place),

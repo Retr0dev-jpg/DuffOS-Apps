@@ -25,7 +25,7 @@
 
 "Where are you?" = "Dove ti trovi?"
 "The clock goes by the place, in summer too." = "L'orologio segue il luogo, anche con l'ora legale."
-"The clock can be set in Settings, if it is wrong." = "Se l'orologio è sbagliato, si regola nelle Impostazioni."
+"The clock will show this. It can be set in Settings." = "L'orologio segnerà così. Si regola nelle Impostazioni."
 
 # --- The user ---------------------------------------------------------------------
 
