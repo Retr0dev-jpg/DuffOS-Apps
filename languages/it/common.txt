@@ -204,3 +204,6 @@
 # The first row of the places the clock can go by.
 "Automatic|zone" = "Automatico"
 "that of the computer's own clock" = "dall'orologio del computer"
+
+# What a program that is all window says when it was started without one.
+"This program shows itself in a window, and the system has given it none." = "Questo programma si mostra in una finestra, e il sistema non gliene ha data nessuna."

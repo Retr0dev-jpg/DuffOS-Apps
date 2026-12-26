@@ -22,6 +22,7 @@ regedit /System/Apps/regedit.app
 setup   /System/Apps/setup.app
 disks   /System/Apps/disks.app
 recovery /System/Apps/recovery.app
+welcome /System/Apps/welcome.app
 installer /System/Apps/installer.app
 desktop /System/Apps/desktop.app
 message /System/Apps/message.app
