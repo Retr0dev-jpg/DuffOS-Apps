@@ -137,6 +137,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "camera"
+version = "0.6.0"
+dependencies = [
+ "duffos-picture",
+ "duffos-sdk",
+ "duffos-uvc",
+]
+
+[[package]]
 name = "cc"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -564,6 +573,7 @@ version = "0.6.0"
 dependencies = [
  "duffos-fs",
  "duffos-lang",
+ "miniz_oxide",
  "weezl",
  "zune-core",
  "zune-jpeg",
@@ -681,6 +691,14 @@ dependencies = [
  "sha2",
  "webpki-roots",
  "x25519-dalek",
+]
+
+[[package]]
+name = "duffos-uvc"
+version = "0.6.0"
+dependencies = [
+ "duffos-kcore",
+ "duffos-picture",
 ]
 
 [[package]]

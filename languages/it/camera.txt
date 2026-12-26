@@ -1,0 +1,47 @@
+# Italian: the program Camera. Its name is in common.txt in the repository of the system. For
+# most cameras {name} is what the maker calls them, so nothing here says "la" or "il" before it.
+
+# --- The bar ----------------------------------------------------------------------
+# Below the picture, 37 characters on a screen of 640x480.
+
+"No camera" = "Nessuna fotocamera"
+"{width} x {height}" = "{width} x {height}"
+# So many pictures, that is: "640 x 480, 30 a second".
+"{size}, {count} a second" = "{size}, {count} al secondo"
+"Many pictures arrive damaged" = "Molte immagini arrivano danneggiate"
+"Saving the picture..." = "Salvataggio della foto..."
+# Below it stands the name of the file, or why it was not saved.
+"Saved in Pictures" = "Salvata in Immagini"
+"The picture was not saved" = "La foto non è stata salvata"
+"Take a picture (Space)" = "Scatta una foto (Spazio)"
+"Camera, size, mirror (F10)" = "Fotocamera, dimensioni, specchio (F10)"
+
+# --- Buttons and the menu ---------------------------------------------------------
+
+"Take a picture" = "Scatta una foto"
+"Try again" = "Riprova"
+"Size of the picture" = "Dimensioni dell'immagine"
+"Like in a mirror" = "Come allo specchio"
+
+# --- What stands in the place of the picture --------------------------------------
+
+"Looking for a camera..." = "Ricerca di una fotocamera..."
+"{name} is being switched on..." = "Accensione di {name}..."
+"No camera is connected. The picture comes by itself when you plug one in." = "Nessuna fotocamera collegata. L'immagine compare da sola quando ne colleghi una."
+"{name} was pulled out. The picture comes back when you plug it in again." = "{name} è stata scollegata. L'immagine torna quando la ricolleghi."
+"{name} is in use by {program}. The picture comes when that program lets go of it." = "{name} è in uso da parte di {program}. L'immagine compare quando quel programma la lascia libera."
+"What {name} sends arrives damaged. Another cable or another USB port may help." = "Ciò che {name} invia arriva danneggiato. Prova con un altro cavo o un'altra porta USB."
+"{name} is on, but sends no picture. Is there a cover in front of it, or a switch?" = "{name} è accesa, ma non invia immagini. C'è un coperchio davanti all'obiettivo, o un interruttore?"
+"{name} sends its pictures only as {forms}, which DuffOS cannot read." = "{name} invia le immagini solo come {forms}, un formato che DuffOS non sa leggere."
+"{name} does not say how it sends its pictures, so DuffOS cannot show them." = "{name} non dice in che formato invia le immagini, quindi DuffOS non può mostrarle."
+"{name} does not answer as a camera does." = "{name} non risponde come una fotocamera."
+"This program is not allowed to use {name}." = "Questo programma non ha il permesso di usare {name}."
+"{name} could not be switched on: {why}." = "Impossibile accendere {name}: {why}."
+
+# --- What a camera is called that does not say it itself --------------------------
+
+"USB camera" = "Fotocamera USB"
+
+# When it is started where there is no desktop, and when there is no thread for it.
+"Camera shows itself in a window, and the system has given it none." = "Fotocamera si mostra in una finestra, e il sistema non gliene ha data nessuna."
+"The camera cannot be looked after: {why}." = "Impossibile occuparsi della fotocamera: {why}."

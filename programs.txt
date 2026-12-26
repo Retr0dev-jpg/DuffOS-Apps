@@ -28,6 +28,7 @@ message /System/Apps/message.app
 archive /System/Apps/archive.app
 pictures /System/Apps/pictures.app
 player  float /System/Apps/player.app
+camera  /System/Apps/camera.app
 curl    /System/Apps/curl.app
 update  /System/Apps/update.app
 pdf-viewer float /System/Apps/pdf.app
