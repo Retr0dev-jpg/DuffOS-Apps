@@ -46,7 +46,8 @@ pub struct Candidate {
 
 impl Candidate {
     pub fn refused(&self) -> Option<Refused> {
-        Refused::of(self.disk.holds_root, self.disk.started_from, Some(&self.view))
+        let disk = &self.disk;
+        Refused::of(disk.holds_root, disk.started_from, disk.is_write_protected, Some(&self.view))
     }
 }
 

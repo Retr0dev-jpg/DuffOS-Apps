@@ -103,7 +103,7 @@ pub struct Findings {
 pub fn findings(volume: &Volume) -> Option<Findings> {
     let (now, found) = (volumes::of(&path_of(volume)).ok()?, volumes::report(volume.id).ok()?);
     let (title, found) = (tf!("Check of {disk}", disk = volume.title()), found.trim_end());
-    let offers_repair = now.is_damaged;
+    let offers_repair = now.is_damaged && !now.is_write_protected;
     let dialog = if offers_repair {
         Dialog::confirm(&title, found, &[tr("Repair..."), tr("Close")])
     } else {

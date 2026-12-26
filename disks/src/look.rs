@@ -34,7 +34,8 @@ impl Found {
 
     /// Why nothing is written to it, whatever somebody would like.
     pub fn refused(&self) -> Option<Refused> {
-        Refused::of(self.disk.holds_root, self.disk.started_from, self.view.as_ref())
+        let disk = &self.disk;
+        Refused::of(disk.holds_root, disk.started_from, disk.is_write_protected, self.view.as_ref())
     }
 
     pub fn view(&self) -> Option<&DiskView> {
