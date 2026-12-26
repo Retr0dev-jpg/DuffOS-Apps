@@ -19,6 +19,7 @@ extern crate alloc;
 mod browse;
 mod console;
 mod job;
+mod opened;
 mod work;
 
 use alloc::vec::Vec;
