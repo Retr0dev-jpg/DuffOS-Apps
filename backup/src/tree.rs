@@ -1,16 +1,21 @@
 //! The files of the computer the way `duffos_backup` wants to see a volume: through the file
 //! system service, on every volume that is open.
 //!
-//! Two things are not there. The system keeps the time of the last change by itself, and tells
-//! no program whose a file is: a file that is put back has the time at which that is done, and
-//! belongs to whoever the folder belongs to. The library hears of both that they cannot be done
-//! ([`FsError::Unsupported`]) and says so in what has come of the work.
+//! The system keeps the time of the last change by itself: a file that is put back has the time
+//! at which that is done. The library hears that it cannot be done ([`FsError::Unsupported`]) and
+//! says so in what has come of the work.
+//!
+//! Who may do what with a file goes into a backup with its owner, on whatever volume that is, and
+//! comes back where the system keeps it. The owner does not: a number is that of a user of one
+//! computer, and on another one, or after DuffOS was installed anew, that of somebody else. What is
+//! put back belongs to whom the folder belongs to, also if an administrator does it, and so what
+//! is put into a home folder is that user's.
 
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_fs::{FileSystem, Health, VolumeKind, path};
-use duffos_sdk::files::{self, FsError, Metadata, VolumeInfo, WriteMode};
+use duffos_sdk::files::{self, Access, FsError, Metadata, VolumeInfo, WriteMode};
 use duffos_sdk::lang::Said;
 use duffos_sdk::rights;
 use duffos_sdk::volumes::{self, Content};
@@ -109,6 +114,18 @@ impl FileSystem for Tree {
 
     fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
         self.change(from, || files::replace(from, to))
+    }
+
+    fn access(&mut self, path: &str) -> Result<Access, FsError> {
+        self.why(path, files::access(path))
+    }
+
+    /// The owner stays the one the file has here (see the head of this module).
+    fn set_access(&mut self, path: &str, access: Access) -> Result<(), FsError> {
+        if self.access(path)?.mode == access.mode {
+            return Ok(());
+        }
+        self.change(path, || files::set_access(path, None, Some(access.mode)).map(drop))
     }
 
     fn sync(&mut self) -> Result<(), FsError> {
