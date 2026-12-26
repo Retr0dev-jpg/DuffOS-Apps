@@ -51,6 +51,7 @@
 "Ready to repair" = "Pronto a riparare"
 # The words beside a box to tick: 70 characters at most.
 "Take my files and settings along" = "Copia anche i miei file e le mie impostazioni"
+"And the accounts of all users, with their files" = "E gli account di tutti gli utenti, con i loro file"
 "Use FAT32, so that other systems can read the files" = "Usa FAT32, così anche altri sistemi possono leggere i file"
 "I understand that everything on this disk is erased" = "Ho capito che tutto quello che c'è su questo disco viene cancellato"
 "This disk cannot be written to now: {error}. Close what is using it, go back, and try again." = "Adesso su questo disco non si può scrivere: {error}. Chiudi quello che lo usa, torna indietro e riprova."

@@ -37,6 +37,7 @@ extern crate alloc;
 
 mod computer;
 mod pages;
+mod people;
 mod view;
 mod ways;
 mod work;
@@ -60,7 +61,7 @@ use duffos_sdk::{Error, boot, println, rights, system, test_line};
 use duffos_setup::{DiskView, Done, Entry, Failed, Left, Plan, Reason, Run, Way, Ways, Why};
 
 use computer::{Candidate, Computer};
-use pages::{AGREE, ALONG, FAT32, about_disk, title_of};
+use pages::{AGREE, ALONG, FAT32, OTHERS, about_disk, title_of};
 use ways::Boxes;
 use work::Running;
 
@@ -101,8 +102,9 @@ enum Stop {
     Place,
     /// The plan.
     Words,
-    /// The box about files and settings.
+    /// The box about files and settings, and the one about those of the other users.
     Along,
+    Others,
     /// The box about the file system.
     Fat32,
     /// The box about what is erased.
@@ -353,7 +355,7 @@ impl App {
         self.focus = Stop::Button(0);
         // From here on the system asks before it ends this program.
         self.window.set_unsaved(true);
-        match work::start(plan, disk, number, self.window.poster()) {
+        match work::start(plan, self.boxes.whose(), disk, number, self.window.poster()) {
             Ok(running) => self.running = Some(running),
             Err(error) => self.show_end(Outcome::NotBegun(error)),
         }
@@ -532,6 +534,12 @@ impl App {
                 test_line!("setup", "box ({}) {ALONG}", mark(self.boxes.along));
                 self.make_plan(way);
             }
+            (Stop::Others, Some(ready)) => {
+                let way = ready.way;
+                self.boxes.others = !self.boxes.others;
+                test_line!("setup", "box ({}) {OTHERS}", mark(self.boxes.others));
+                self.make_plan(way);
+            }
             (Stop::Fat32, Some(ready)) => {
                 let way = ready.way;
                 self.boxes.fat32 = !self.boxes.fat32;
@@ -611,7 +619,7 @@ impl App {
                 return buttons.get(index).is_some_and(|(_, can)| *can) && self.press(index);
             }
             (Key::Enter | Key::Character(' '), Stop::Place) => self.another_place(),
-            (Key::Character(' '), Stop::Along | Stop::Fat32 | Stop::Agree) => self.flip(self.focus),
+            (Key::Character(' '), Stop::Along | Stop::Others | Stop::Fat32 | Stop::Agree) => self.flip(self.focus),
             // On the page with the plan Enter does nothing until the keyboard is on the
             // button: it may still be held down from the page before.
             (Key::Enter, _) if self.page != Page::Ready => {
@@ -720,7 +728,7 @@ impl App {
             (Stop::List, Page::Where) => self.choose_disk(row),
             (Stop::List, _) => self.choose_way(row),
             (Stop::Size, _) => self.drag_size(x),
-            (Stop::Along | Stop::Fat32 | Stop::Agree, _) => self.flip(stop),
+            (Stop::Along | Stop::Others | Stop::Fat32 | Stop::Agree, _) => self.flip(stop),
             _ => {}
         }
     }
@@ -885,7 +893,7 @@ fn main() -> i32 {
         computer: None,
         disk: 0,
         ways: None,
-        boxes: Boxes { along: !is_live, fat32: false },
+        boxes: Boxes { along: !is_live, others: false, fat32: false },
         ready: None,
         running: None,
         is_repair: false,

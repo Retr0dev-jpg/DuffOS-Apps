@@ -31,6 +31,7 @@ const CHOICE_GAP: i32 = 2;
 const CHOICE_INSET: i32 = 26;
 /// What the boxes say on the page with the plan.
 pub const ALONG: &str = t!("Take my files and settings along");
+pub const OTHERS: &str = t!("And the accounts of all users, with their files");
 pub const FAT32: &str = t!("Use FAT32, so that other systems can read the files");
 pub const AGREE: &str = t!("I understand that everything on this disk is erased");
 
@@ -283,12 +284,17 @@ impl App {
         let Some(ready) = &self.ready else {
             return Vec::new();
         };
-        let about_new = [(Stop::Along, ALONG, self.boxes.along), (Stop::Fat32, FAT32, self.boxes.fat32)];
-        let boxes = match ready.way {
-            Way::Repair(_) | Way::Bring(_) => Vec::new(),
-            Way::Beside(_) => Vec::from(about_new),
-            Way::Erase => [&about_new[..], &[(Stop::Agree, AGREE, ready.agreed)]].concat(),
-        };
+        let mut boxes = Vec::new();
+        if !ready.way.is_repair() {
+            boxes.push((Stop::Along, ALONG, self.boxes.along));
+            if self.boxes.along && self.computer.as_ref().is_some_and(|computer| computer.all.is_some()) {
+                boxes.push((Stop::Others, OTHERS, self.boxes.others));
+            }
+            boxes.push((Stop::Fat32, FAT32, self.boxes.fat32));
+        }
+        if ready.way == Way::Erase {
+            boxes.push((Stop::Agree, AGREE, ready.agreed));
+        }
         let content = self.content(bounds);
         let top = content.bottom() + 4 - boxes.len() as i32 * (widgets::TICK_LINE + 4);
         let place = |(row, (stop, words, ticked)): (usize, (Stop, &'static str, bool))| {

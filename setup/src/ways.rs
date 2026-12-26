@@ -9,6 +9,7 @@ use duffos_sdk::system;
 use duffos_setup::{DiskView, Plan, Reason, Way, Ways, Wish};
 
 use crate::computer::Computer;
+use crate::people::Whose;
 
 /// The wish as the crate wants it. Nothing is named in `in_use`: the disk with the volume
 /// that the system runs from is not offered ([`Refused`](duffos_setup::Refused)), and
@@ -33,14 +34,24 @@ pub fn of(computer: &Computer, view: &DiskView, others: &[DiskView]) -> Ways {
 /// What the person has ticked beside the plan.
 #[derive(Clone, Copy)]
 pub struct Boxes {
-    /// The files and settings of this system come along.
+    /// The files and settings of the one who installs come along.
     pub along: bool,
+    /// And those of all other users, with their accounts.
+    pub others: bool,
     /// The volume gets FAT32.
     pub fat32: bool,
+}
+
+impl Boxes {
+    /// Whose files and settings come along, if any do.
+    pub fn whose(self) -> Whose {
+        if self.along && self.others { Whose::All } else { Whose::Own }
+    }
 }
 
 /// The plan for doing something with a disk.
 pub fn planned(computer: &Computer, view: &DiskView, others: &[DiskView], way: Way, boxes: Boxes) -> Result<Plan, Reason> {
     let kind = if boxes.fat32 { VolumeKind::Fat32 } else { VolumeKind::Duff };
-    duffos_setup::planned(view, &wish(way, others, kind), computer.load(boxes.along).as_ref(), &volumes())
+    let load = computer.load(boxes.along, boxes.whose());
+    duffos_setup::planned(view, &wish(way, others, kind), load.as_ref(), &volumes())
 }

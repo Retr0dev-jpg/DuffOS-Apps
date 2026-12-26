@@ -13,9 +13,9 @@ use duffos_sdk::gui::window::Poster;
 use duffos_sdk::lang::{ENGLISH, Said};
 use duffos_sdk::system::{self, LogLevel};
 use duffos_sdk::{Error, random, test_line, users};
-use duffos_setup::{Done, Entry, Failed, Plan, Repaired, Step, Tools, Way, Why, install};
+use duffos_setup::{Done, Entry, Failed, Plan, Repaired, Source, Step, Tools, Way, Why, install};
 
-use crate::computer::ThisSystem;
+use crate::people::Whose;
 
 /// An installation that is under way.
 pub type Running = work::Running<Step, Result<Done, Failed>>;
@@ -61,9 +61,10 @@ fn log(level: LogLevel, text: &str) {
     let _ = system::write_log(level, text);
 }
 
-/// Begins to do what the plan says. `disk` has the claims for it; they go back when
-/// the installation is over. The window of `poster` hears of every step.
-pub fn start(plan: Plan, mut disk: OpenDisk, number: u32, poster: Poster) -> Result<Running, Error> {
+/// Begins to do what the plan says, which was made for the files and settings of `whose`.
+/// `disk` has the claims for it; they go back when the installation is over. The window of
+/// `poster` hears of every step.
+pub fn start(plan: Plan, whose: Whose, mut disk: OpenDisk, number: u32, poster: Poster) -> Result<Running, Error> {
     let job = match plan.way() {
         Way::Repair(_) => Job::Repair,
         Way::Bring(_) => Job::Bring,
@@ -75,7 +76,7 @@ pub fn start(plan: Plan, mut disk: OpenDisk, number: u32, poster: Poster) -> Res
         Job::Bring => Step::Boot,
     };
     Running::start("installing", poster, first, job == Job::Install, move |progress| {
-        let result = carry_out(&plan, &mut disk, number, job, progress);
+        let result = whose.of_this_system(|system| carry_out(&plan, system, &mut disk, number, job, progress));
         // Whoever looks at the disk next finds it free.
         drop(disk);
         result
@@ -84,6 +85,7 @@ pub fn start(plan: Plan, mut disk: OpenDisk, number: u32, poster: Poster) -> Res
 
 fn carry_out(
     plan: &Plan,
+    system: &mut dyn Source,
     disk: &mut OpenDisk,
     number: u32,
     job: Job,
@@ -127,7 +129,7 @@ fn carry_out(
     let result = install(
         disk,
         plan,
-        &mut ThisSystem,
+        system,
         &mut Tools {
             volumes: &mut volumes(),
             random: &mut || {
