@@ -255,6 +255,9 @@ impl App {
         // What is on the disk counts, if it is there: somebody may have deleted one.
         let last = self.found.backups.last().map(|name| name.made).or(self.here.choice.last);
         let last_words = match last {
+            Some(_) if self.found.backups.is_empty() && matches!(self.found.state, State::Ready | State::Empty) => {
+                tr("There is no backup any more").into()
+            }
             Some(last) => tf!("Last backup: {time}", time = words::when(last)),
             None => tr("Nothing has been backed up yet").into(),
         };

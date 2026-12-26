@@ -32,6 +32,7 @@
 "All of my home folder" = "Tutta la mia cartella Home"
 "All home folders and the common settings" = "Tutte le cartelle Home e le impostazioni comuni"
 "The backups are on the disk that is not here." = "I backup sono sul disco che non c'è."
+"There is no backup any more" = "Non c'è più nessun backup"
 "There is no backup yet." = "Non c'è ancora nessun backup."
 
 "Back up now" = "Esegui backup"
