@@ -16,7 +16,7 @@ pub fn everything(path: &str) -> i32 {
         return 1;
     }
     let below = alloc::format!("{path}/faults");
-    let long_ago = DateTime { year: 1999, month: 2, day: 28, ..DateTime::default() };
+    let long_ago = DateTime { year: 1999, month: 2, day: 28, valid: 1, ..DateTime::default() };
     let ways = [
         ("see it", fs::metadata(path).map(drop)),
         ("list it", fs::list(path).map(drop)),
