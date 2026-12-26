@@ -43,6 +43,7 @@ here are single programs, each with a version of its own
 | `setup/` | The seventeenth, Install DuffOS, which the Menu lists too: puts the system that runs on a disk, for itself or beside the systems that are there, or repairs one. What it does to a disk, and in which order, is in `crates/setup` of the system. |
 | `update/` | The eighteenth, Programs and Updates, which the Menu lists too: says which versions of DuffOS there are, takes a new one from the network or from the file it comes in, checks who has made it, writes it beside the one that runs, has the next start try it, and goes back to the one before. It installs programs from the network with what they need, and brings them up to date. At the Command Prompt, with a file, it writes lines and has no window; with `--check`, as the desktop starts it once a day if the user wants that, it only tells of what is new. What such a file is, is in `crates/pack` of the system, what a list of what there is on the network, in `crates/catalogue`. |
 | `disks/` | The nineteenth, Disks, which the Menu lists too: shows the disks of the computer and how they are divided, formats, makes and deletes partitions, makes a new partition table and repairs one, writes an image to a disk and makes an image of one, and looks for damage on a volume. What can be done with a disk, and what is lost by it, is in `crates/disks` of the system. |
+| `recovery/` | The twentieth, Recovery: goes back to the version before, has the disk checked, puts the settings back, takes a program off, repairs the start. It opens in place of the icons in a start for recovery; the Menu does not list it. What the repair of the start writes, and in which order, is in `crates/setup/src/mend.rs` of the system. |
 | `tls/` | A library of the system, not a program: encrypted connections, for all programs that fetch something. What it does is in `crates/tls` of the system; this folder is only its beginning. |
 | `files/` | A library, not a program: what the File Explorer and the Desktop have in common. The kinds of files and their pictures, what opening a file means, copying, moving and deleting (to the Recycle Bin or for good), also between disks and with one that is gone, a shortcut to a thing put on the desktop, the questions that are asked about it, asking which program a file is opened with (Pictures does that too), and having Archive unpack or make an archive. |
 | `drives/`, `check/` | Two libraries, not programs. In the first is what Disks and Install DuffOS have in common: the disks there are, how one is drawn, and the thread that writes to one. In the second is what Disks and the File Explorer have in common: the look for damage on a volume, its questions, and what it says of the findings. |
@@ -82,6 +83,7 @@ here are single programs, each with a version of its own
 | Install DuffOS | 0.6.0 | `setup/` | Part of the system: `/System/Apps/setup.app` |
 | Print | 0.6.0 | `print/` | Part of the system: `/System/Apps/print.app`. The panel to print starts it |
 | Programs and Updates | 0.6.0 | `update/` | Part of the system: `/System/Apps/update.app`. Installs programs from the network and brings them up to date, takes a new version of DuffOS from there or from a file, and goes back to the one before. Started at the Command Prompt with such a file it has no window |
+| Recovery | 0.6.0 | `recovery/` | Part of the system: `/System/Apps/recovery.app`. Opens in place of the icons in a start for recovery; not in the Menu |
 | curl | 0.6.0 | `curl/` | Part of the system: `/System/Apps/curl.app`. The command `curl` of the Command Prompt starts it; it has no window. |
 | Registry Editor | 0.6.0 | `regedit/` | Part of the system: `/System/Apps/regedit.app` |
 | Clock | 2.0.0 | `clock/` | The package [`clock-2.0.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-2.0.0); the image of the system carries it in `/samples`. The clock before alarms, timer and stopwatch is [`clock-1.0.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-1.0.0) |
@@ -95,7 +97,7 @@ here are single programs, each with a version of its own
 | Beep | 0.6.0 | `beep/` | In the image of the system as `/samples/beep.app`. It has no window, so there is no package of it |
 | Encrypted connections | 0.6.0 | `tls/` | Part of the system: `/System/Libraries/tls.dlib`, the library that programs open for `https://` |
 
-The nineteen programs of the system, the library `tls`, Peek, Hello, Faults,
+The twenty programs of the system, the library `tls`, Peek, Hello, Faults,
 Threads, Knock, Curves and Beep carry the version of the system they belong to,
 which is the version of this workspace (`[workspace.package]` in `Cargo.toml`).
 Clock has a version of its own, in the `Cargo.toml` of its folder. `cargo test`
@@ -1221,7 +1223,7 @@ and the version of the program, as the program says them of itself:
 
 There is a release of every program that has a window and is not part of the
 system: Clock, in both versions, and Peek. (Curves is newer than those releases
-and has none yet.) There is none of the nineteen programs of the system: they
+and has none yet.) There is none of the twenty programs of the system: they
 come with the system, in every image of it, and the Installer refuses a package
 whose program has the id of one of them. Hello, Faults, Threads, Knock and Beep
 ask for no window, and a program that asks for none cannot be packed. The
