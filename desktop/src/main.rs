@@ -38,6 +38,7 @@
 
 extern crate alloc;
 
+mod backup;
 mod daily;
 
 use alloc::format;
@@ -2433,6 +2434,7 @@ fn main() -> i32 {
     view.read();
     view.show();
     let mut daily = daily::Daily::new();
+    let mut backups = backup::Backups::new();
     loop {
         let mut event = view.window.next_event_timeout(WATCH_MS);
         while let Some(happened) = event {
@@ -2448,5 +2450,6 @@ fn main() -> i32 {
         view.look();
         view.show();
         daily.look();
+        backups.look();
     }
 }
