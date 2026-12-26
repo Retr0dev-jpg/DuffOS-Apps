@@ -21,7 +21,6 @@
 "Keep this version" = "Tieni questa"
 "From a file..." = "Da un file..."
 "Later" = "Più tardi"
-"Install" = "Installa"
 "Check now" = "Controlla ora"
 "Update now" = "Aggiorna ora"
 "Update all" = "Aggiorna tutti"
