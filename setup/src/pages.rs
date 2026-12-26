@@ -35,8 +35,15 @@ const CHOICE_INSET: i32 = 26;
 pub const ALONG: &str = t!("Take my files and settings along");
 pub const OTHERS: &str = t!("And the accounts of all users, with their files");
 pub const FAT32: &str = t!("Use FAT32, so that other systems can read the files");
-pub const ENCRYPTED: &str = t!("Encrypt the disk: nobody reads it without its password, you included");
+const ENCRYPTED: &str = t!("Encrypt the disk: nobody reads it without its password, you included");
+/// The same where other systems stay on the disk, which are not encrypted.
+const ENCRYPTED_BESIDE: &str = t!("Encrypt the new partition: nobody reads it without its password");
 pub const AGREE: &str = t!("I understand that everything on this disk is erased");
+
+/// What the box says that encrypts: where the disk is not erased, others stay readable on it.
+pub fn encrypted_words(way: Way) -> &'static str {
+    if way == Way::Erase { ENCRYPTED } else { ENCRYPTED_BESIDE }
+}
 
 /// Where the parts are with which a size is chosen.
 pub struct SizeLine {
@@ -302,7 +309,7 @@ impl App {
                 boxes.push((Stop::Others, OTHERS, self.boxes.others));
             }
             boxes.push((Stop::Fat32, FAT32, self.boxes.fat32));
-            boxes.push((Stop::Encrypted, ENCRYPTED, self.boxes.encrypted));
+            boxes.push((Stop::Encrypted, encrypted_words(ready.way), self.boxes.encrypted));
         }
         if ready.way == Way::Erase {
             boxes.push((Stop::Agree, AGREE, ready.agreed));

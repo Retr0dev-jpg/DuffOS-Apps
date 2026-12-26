@@ -52,6 +52,7 @@
 "And the accounts of all users, with their files" = "E gli account di tutti gli utenti, con i loro file"
 "Use FAT32, so that other systems can read the files" = "Usa FAT32, così anche altri sistemi possono leggere i file"
 "Encrypt the disk: nobody reads it without its password, you included" = "Cifra il disco: senza la password non lo legge nessuno, nemmeno tu"
+"Encrypt the new partition: nobody reads it without its password" = "Cifra la nuova partizione: senza la password non la legge nessuno"
 "I understand that everything on this disk is erased" = "Ho capito che tutto quello che c'è su questo disco viene cancellato"
 "This disk cannot be written to now: {error}. Close what is using it, go back, and try again." = "Adesso su questo disco non si può scrivere: {error}. Chiudi quello che lo usa, torna indietro e riprova."
 "Erase this disk?" = "Cancellare questo disco?"

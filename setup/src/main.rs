@@ -56,7 +56,7 @@ use duffos_sdk::disk::{NotTaken, OpenDisk};
 use duffos_sdk::disklock::{self, Zeroizing};
 use duffos_sdk::gui::canvas::Rect;
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
-use duffos_sdk::gui::widgets::{Dialog, Scrollbar, TextField};
+use duffos_sdk::gui::widgets::{Dialog, Edited, Scrollbar, TextField};
 use duffos_sdk::gui::window::{Cursor, MouseButton, Window, WindowEvent};
 use duffos_sdk::lang::{Said, Word, locale, shown, t, tf, tr};
 use duffos_sdk::notify::{self, Kind, Notification};
@@ -65,7 +65,7 @@ use duffos_sdk::{Error, boot, println, rights, system, test_line};
 use duffos_setup::{DiskView, Done, Entry, Failed, Left, Lock, Plan, Reason, Run, Way, Ways, Why};
 
 use computer::{Candidate, Computer};
-use pages::{AGREE, ALONG, ENCRYPTED, FAT32, OTHERS, about_disk, title_of};
+use pages::{AGREE, ALONG, FAT32, OTHERS, about_disk, encrypted_words, title_of};
 use ways::Boxes;
 use work::Running;
 
@@ -399,6 +399,13 @@ impl App {
         self.focus = Stop::Typed;
     }
 
+    /// What was said about the key that was typed holds no longer once it is another.
+    fn look_at_typed(&mut self, edited: Edited) {
+        if edited == Edited::Text {
+            self.wrong = None;
+        }
+    }
+
     /// The key is not needed any more, or it is about another disk now.
     fn forget_key(&mut self) {
         self.key = None;
@@ -650,14 +657,14 @@ impl App {
                 test_line!("setup", "box ({}) {FAT32}", mark(self.boxes.fat32));
                 if self.boxes.fat32 && self.boxes.encrypted {
                     self.boxes.encrypted = false;
-                    test_line!("setup", "box ( ) {ENCRYPTED}");
+                    test_line!("setup", "box ( ) {}", encrypted_words(way));
                 }
                 self.make_plan(way);
             }
             (Stop::Encrypted, Some(ready)) => {
                 let way = ready.way;
                 self.boxes.encrypted = !self.boxes.encrypted;
-                test_line!("setup", "box ({}) {ENCRYPTED}", mark(self.boxes.encrypted));
+                test_line!("setup", "box ({}) {}", mark(self.boxes.encrypted), encrypted_words(way));
                 if self.boxes.encrypted && self.boxes.fat32 {
                     self.boxes.fat32 = false;
                     test_line!("setup", "box ( ) {FAT32}");
@@ -712,9 +719,11 @@ impl App {
             },
             (Page::End, _) => return true,
         }
-        // What had the keyboard may not be there any more.
+        // What had the keyboard may not be there any more. Where the recovery key is shown,
+        // nothing has it at first.
         let stops = self.stops(self.bounds());
-        if !stops.iter().any(|(stop, _)| *stop == self.focus)
+        if self.page != Page::Key
+            && !stops.iter().any(|(stop, _)| *stop == self.focus)
             && let Some((first, _)) = stops.first()
         {
             self.focus = *first;
@@ -741,7 +750,8 @@ impl App {
             }
             (Key::Enter, Stop::Typed) => return self.press(0),
             (_, Stop::Typed) => {
-                self.typed.key(&key);
+                let edited = self.typed.key(&key);
+                self.look_at_typed(edited);
             }
             (Key::Backspace, _) if matches!(self.page, Page::How | Page::Ready | Page::Key | Page::KeyBack) => {
                 return self.press(1);
@@ -940,7 +950,8 @@ impl App {
                 self.window.popup_menu(x, y, self.typed.menu_items());
             }
             WindowEvent::Menu(Some(id)) if self.page == Page::KeyBack => {
-                self.typed.menu(id);
+                let edited = self.typed.menu(id);
+                self.look_at_typed(edited);
             }
             WindowEvent::MouseUp { x, y, button: MouseButton::Left } => {
                 if self.mouse_up(x, y) {
