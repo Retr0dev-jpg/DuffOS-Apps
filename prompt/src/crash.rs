@@ -67,6 +67,8 @@
 //!   from a key, a click or a movement of the mouse to the screen,
 //! * `crash speed`: from now on it is as if the processors could be told what matters more to
 //!   them, speed or power that is saved,
+//! * `crash idle`: how often the timers of all processors interrupt in a second while this
+//!   program waits, and whether the clock goes on meanwhile as the time-stamp counter does,
 //! * `crash shares` and `crash shares work`: how the processors were shared out among the
 //!   programs for three seconds, in which this one sleeps or computes,
 //! * `crash shares most`: which program had the most of the processors in each second of the
@@ -118,6 +120,8 @@ const RUN_MS: u64 = 90_000;
 /// How long a run that was ended has for being over, in milliseconds.
 const END_MS: u64 = 5000;
 
+/// For how long `crash idle` waits, in seconds.
+const IDLE_S: u64 = 10;
 /// For how long `crash shares` looks, in milliseconds.
 const SHARES_MS: u64 = 3000;
 /// How many times `crash shares most` looks, and for how long each time, in milliseconds.
@@ -145,6 +149,21 @@ const NOWHERE: usize = 0x10;
 /// Says that the system did not do what a command asked for.
 fn refused(session: &mut Session, command: &str, error: Error) {
     session.print(&format!("{command}: {}\n", error.message()));
+}
+
+/// Waits, and says what the timers and the clock have done meanwhile.
+fn waits(session: &mut Session) -> Result<(), Error> {
+    let look = || Ok::<_, Error>((test::timer_interrupts()?, time::uptime_ms(), test::counter_ms()?));
+    let before = look()?;
+    time::sleep_ms(IDLE_S * 1000)?;
+    let after = look()?;
+    session.print(&format!(
+        "The timers interrupt {} times in a second. The clock went on by {} ms, the counter by {} ms.\n",
+        (after.0 - before.0).div_ceil(IDLE_S),
+        after.1 - before.1,
+        after.2 - before.2
+    ));
+    Ok(())
 }
 
 /// Never comes back, and never asks the system for anything: what a
@@ -302,6 +321,11 @@ pub fn command(line: &str, session: &mut Session) -> bool {
             Ok(()) => session.print("The processors can be told how fast to be now, as far as anybody can see.\n"),
             Err(error) => refused(session, line, error),
         },
+        "crash idle" => {
+            if let Err(error) = waits(session) {
+                refused(session, line, error);
+            }
+        }
         "crash shares" => shares(session, line, || {
             let _ = time::sleep_ms(SHARES_MS);
         }),
