@@ -23,6 +23,7 @@ extern crate alloc;
 mod crash;
 mod disks;
 mod firmware;
+mod held;
 mod memory;
 mod mounts;
 mod terminal;
@@ -345,6 +346,10 @@ impl Env for Session {
     fn open_volume(&mut self, id: u32) -> Result<(), FsError> {
         // Whoever leaves the question about the password leaves the volume locked.
         volumes::open(id).map_err(|error| if error == Error::Cancelled { FsError::Locked } else { fs::error(error) })
+    }
+
+    fn who_is_using_it(&mut self) -> Option<String> {
+        Some(duffos_sdk::fs::error_detail()).filter(|name| !name.is_empty())
     }
 
     fn eject_volume(&mut self, id: u32) -> Result<(), FsError> {
