@@ -9,7 +9,7 @@
 [workspace]
 resolver = "3"
 members = [
-    "hello", "faults", "threads", "peek", "notepad", "prompt", "explorer", "settings", "taskmgr", "installer",
+    "hello", "faults", "threads", "copies", "peek", "notepad", "prompt", "explorer", "settings", "taskmgr", "installer",
     "desktop", "message", "regedit", "files", "choices", "clock", "clock/alarms", "clock-seconds", "knock", "beep", "curves",
     "curl", "pdf", "calc", "archive", "pictures", "pdf-viewer", "player", "print", "setup", "disks", "drives",
     "check", "update", "tls", "recovery", "camera", "welcome", "backup", "xtask"]

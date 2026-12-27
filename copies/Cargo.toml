@@ -1,0 +1,17 @@
+[package]
+name = "copies"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "A small DuffOS program that starts copies of itself while the memory of the computer is full, to show that the system comes to no harm at any page."
+
+[dependencies]
+duffos-sdk.workspace = true
+
+# A program runs inside DuffOS only: there is nothing in it that the test
+# runner of the build machine could start.
+[[bin]]
+name = "copies"
+path = "src/main.rs"
+test = false
+bench = false

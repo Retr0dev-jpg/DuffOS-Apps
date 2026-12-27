@@ -118,7 +118,7 @@ const KERNEL_LOW: usize = 0x10_0000;
 /// and returns the code to end with if it was a call that is refused.
 type Mode = fn() -> i32;
 
-const MODES: [(&str, &str, Mode); 55] = [
+const MODES: [(&str, &str, Mode); 54] = [
     ("read-kernel", "reads memory of the kernel", read_kernel),
     ("write-kernel", "writes to memory of the kernel", write_kernel),
     ("jump-kernel", "jumps to an address of the kernel", jump_kernel),
@@ -140,7 +140,6 @@ const MODES: [(&str, &str, Mode); 55] = [
     ("level", "asks to go before other programs", level::choose),
     ("places", "looks whether it is somewhere else each time it is started", places::compare),
     ("shared", "runs together with copies of itself, which come and go", shared::with_copies),
-    ("shared-full", "starts copies of itself while the memory is full", shared::with_full_memory),
     ("libraries", "opens a library in every way there is", libraries::in_every_way),
     ("libraries-full", "opens a library with hardly any memory left", libraries::with_full_memory),
     ("memory", "asks for more memory than a program may have", memory),
