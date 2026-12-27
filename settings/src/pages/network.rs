@@ -41,7 +41,7 @@ use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Look, Scrollbar, TextField, Touch};
-use duffos_sdk::lang::{Plain, Say, Word, english, said, shown, t, tf, tr};
+use duffos_sdk::lang::{Plain, Said, Say, Word, said, shown, t, tf, tr};
 use duffos_sdk::net::{self, Clock, Ipv4, MAX_COMPUTER_NAME, Manual, Source, State, Status, Zone, mask_of, words};
 use duffos_sdk::registry::network::{self as stored, Address, Network};
 use duffos_sdk::registry::system::Settings;
@@ -138,21 +138,25 @@ fn state_words(status: &Status) -> &'static str {
         State::NoAddress => t!("no address yet"),
         State::NoCable => t!("the cable is out"),
         State::NoAdapter if status.safe_mode => t!("not started in safe mode"),
+        State::NoAdapter if status.has_failed() => t!("the network adapter could not be started"),
         State::NoAdapter => t!("no network adapter that DuffOS knows"),
     }
 }
 
-/// What stands in the place of the adapter where the system uses none. A
-/// laptop without a socket for a cable is told why: it does have an adapter.
-/// In safe mode nobody has looked for one. In English.
-fn no_adapter(status: &Status) -> &'static str {
-    if status.safe_mode {
+/// What stands in the place of the adapter where the system uses none. If there is
+/// one all the same, it says which and why. So it does for a laptop without a socket for a
+/// cable, which has one for Wi-Fi. In safe mode nobody has looked for one.
+fn no_adapter(status: &Status) -> Said {
+    let words = if status.safe_mode {
         t!("not looked for in safe mode")
-    } else if status.wifi_unused {
+    } else if status.unused.is_none() && status.wifi_unused {
         t!("none: DuffOS has no driver for Wi-Fi")
+    } else if let Some(why) = status.why_unused() {
+        return why;
     } else {
         t!("none|adapter")
-    }
+    };
+    Said::of(&Word(words))
 }
 
 /// Paints `words` in the middle of `row`, in one line or, if they need
@@ -399,7 +403,7 @@ impl NetworkPage {
             adapter: if has_adapter && !status.adapter.is_empty() {
                 status.adapter.clone()
             } else {
-                String::from(tr(no_adapter(status)))
+                shown(&no_adapter(status)).to_string()
             },
             mac: if has_adapter { status.mac.to_string() } else { none() },
             address: text(status.address),
@@ -1086,7 +1090,7 @@ impl Page for NetworkPage {
             status.gateway.map_or_else(none, |gateway| gateway.to_string()),
             if servers.is_empty() { none() } else { servers }
         );
-        let adapter = if status.state != State::NoAdapter { status.adapter_words() } else { String::from(english(no_adapter(status))) };
+        let adapter = if status.state != State::NoAdapter { status.adapter_words() } else { no_adapter(status).to_string() };
         let address = match self.stored.address {
             Address::Automatic => String::from("from a DHCP server"),
             Address::Manual(manual) => format!(

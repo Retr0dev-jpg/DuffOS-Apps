@@ -80,6 +80,7 @@
 "Lease" = "Lease"
 "none" = "nessuno"
 "none|adapter" = "nessuna"
+"the network adapter could not be started" = "non è stato possibile avviare la scheda di rete"
 "none: DuffOS has no driver for Wi-Fi" = "nessuna: DuffOS non ha un driver per il Wi-Fi"
 "not looked for in safe mode" = "non cercata in modalità provvisoria"
 "no address: it was given back" = "nessun indirizzo: è stato restituito"
