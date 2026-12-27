@@ -234,6 +234,8 @@ void printing(void)
     CHECK(said(room, "1.500000 2.35 1.234568e+04 1.200E-04 0.0001 1e-10 1E+20"));
     snprintf(room, sizeof room, "%.14g %.17g %a %Lf %.0f %f %F", 0.1, 0.1, 1.0, 2.5L, 0.5, HUGE_VAL, -HUGE_VAL);
     CHECK(said(room, "0.1 0.10000000000000001 0x1p+0 2.500000 0 inf -INF"));
+    snprintf(room, sizeof room, "%ls %.4ls|%4lc|", L"Zo\u00EB", L"Zo\u20AC", (__WINT_TYPE__)0xE9);
+    CHECK(said(room, "Zo\u00EB Zo|  \u00E9|"));
     snprintf(room, sizeof room, "%*d %-*d %.*f%n", 4, 1, 4, 2, 1, 0.25, &written);
     CHECK(said(room, "   1 2    0.2") && written == 13);
     /* More of both kinds than there are registers. */

@@ -119,7 +119,8 @@ const fn days_before_month(year: i64, month: usize) -> i64 {
 }
 
 /// How many seconds the clock of the user is ahead of universal time at a moment, and what that is called. The zone of
-/// DuffOS is always ahead by the same: a zone with summer time would say so here, and in `summer` of the date.
+/// DuffOS is always ahead by the same. As soon as it has zones with summer time, the moment decides here, and `summer` of the
+/// date has to say it as well.
 fn zone_at(_moment: i64) -> (i64, *const c_char) {
     let ahead = system::ahead();
     if ahead == 0 {
@@ -380,6 +381,8 @@ exported! {
         if bytes == 0 {
             return 0;
         }
+        // As with `snprintf`: some programs say that there is as much room as anybody can count.
+        let bytes = bytes.min(c_int::MAX as usize + 1);
         // SAFETY: the caller's promise.
         let (room, pattern, date) = unsafe { (core::slice::from_raw_parts_mut(to.cast::<u8>(), bytes), text_at(pattern), &*date) };
         let mut text = Limited::new(room);

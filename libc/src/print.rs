@@ -6,7 +6,7 @@
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::fmt;
 
-use crate::error::{self, EINVAL, EOVERFLOW};
+use crate::error::{self, EILSEQ, EINVAL, EOVERFLOW};
 use crate::number::shown::{Shape, Written, written};
 use crate::stdio::{self, File};
 use crate::variadic::{VaList, variadic};
@@ -91,6 +91,8 @@ enum Stop {
     TooLong,
     /// The text ends in the middle of a `%`.
     HalfSaid,
+    /// A wide character whose number is that of none.
+    NoCharacter,
 }
 
 /// As much as is written at a time of a character that is repeated.
@@ -397,6 +399,39 @@ unsafe fn text(spec: &Spec, address: *const c_char, to: &mut Counted<'_>) -> Res
     spec.write(&Piece::text(bytes), false, to)
 }
 
+/// A wide character, C's `wchar_t`: a number of 32 bits, and here the one that Unicode has for it.
+fn wide_character(number: u32) -> Result<char, Stop> {
+    char::from_u32(number).ok_or(Stop::NoCharacter)
+}
+
+/// Writes the text of wide characters at an address in UTF-8, as all texts of DuffOS are: at most as many bytes of it as the
+/// precision says, and no half character.
+///
+/// # Safety
+///
+/// It ends with a zero or has more characters than are asked for.
+unsafe fn wide_text(spec: &Spec, address: *const u32, to: &mut Counted<'_>) -> Result<(), Stop> {
+    let most = spec.precision.unwrap_or(usize::MAX);
+    let (mut count, mut bytes) = (0, 0);
+    while bytes < most {
+        // SAFETY: nothing behind the end is read, or behind the most that is asked for.
+        let number = unsafe { address.add(count).read() };
+        let length = wide_character(number)?.len_utf8();
+        if number == 0 || length > most - bytes {
+            break;
+        }
+        (count, bytes) = (count + 1, bytes + length);
+    }
+    let missing = spec.width.saturating_sub(bytes);
+    to.repeat(b' ', if spec.left { 0 } else { missing })?;
+    for index in 0..count {
+        // SAFETY: these were read just now.
+        let character = wide_character(unsafe { address.add(index).read() })?;
+        to.put(character.encode_utf8(&mut [0; 4]).as_bytes())?;
+    }
+    to.repeat(b' ', if spec.left { missing } else { 0 })
+}
+
 /// Writes everything that `pattern` says.
 ///
 /// # Safety
@@ -447,9 +482,21 @@ unsafe fn all_of(pattern: *const c_char, arguments: &mut VaList, to: &mut Counte
                 let character = unsafe { arguments.word() } as u8;
                 spec.write(&Piece::text(&[character]), false, to)?;
             }
+            b'c' if length == Length::Long => {
+                // SAFETY: as above.
+                let character = wide_character(unsafe { arguments.word() } as u32)?;
+                spec.write(&Piece::text(character.encode_utf8(&mut [0; 4]).as_bytes()), false, to)?;
+            }
             b's' if length == Length::Int => {
                 // SAFETY: as above.
                 unsafe { text(&spec, arguments.word() as *const c_char, to) }?;
+            }
+            b's' if length == Length::Long => {
+                // SAFETY: as above. No address at all is written as with `%s`.
+                match unsafe { arguments.word() } as *const u32 {
+                    address if address.is_null() => unsafe { text(&spec, address.cast(), to) }?,
+                    address => unsafe { wide_text(&spec, address, to) }?,
+                }
             }
             b'p' => {
                 // SAFETY: as above.
@@ -478,8 +525,7 @@ unsafe fn all_of(pattern: *const c_char, arguments: &mut VaList, to: &mut Counte
                 }
             }
             b'%' => to.put(b"%")?,
-            // What has no meaning is written as it stands there, as it is on Linux. Letters for wide
-            // characters (`%ls`, `%lc`) are among it: there is no `wchar.h` yet.
+            // What has no meaning is written as it stands there, as it is on Linux.
             _ => {
                 // SAFETY: both point into the same text, the second one behind the first.
                 let bytes = unsafe { core::slice::from_raw_parts(start, pattern.next.offset_from_unsigned(start)) };
@@ -505,6 +551,7 @@ pub unsafe fn format(sink: &mut dyn Sink, pattern: *const c_char, arguments: &mu
                 Stop::Sink => {}
                 Stop::TooLong => error::set(EOVERFLOW),
                 Stop::HalfSaid => error::set(EINVAL),
+                Stop::NoCharacter => error::set(EILSEQ),
             }
             -1
         }
@@ -548,6 +595,8 @@ with_a_list! {
 
     /// Into memory of `bytes` bytes. Returns how many it would have been if there were room for all of them.
     fn vsnprintf(to: *mut c_char, bytes: usize, pattern: *const c_char, arguments: *mut VaList) {
+        // Some programs say that there is as much room as anybody can count. More than an `int` counts is never written.
+        let bytes = bytes.min(c_int::MAX as usize + 1);
         // SAFETY: the caller's promise. With no bytes at all the pointer may be anything.
         let room = if bytes == 0 { &mut [][..] } else { unsafe { core::slice::from_raw_parts_mut(to.cast(), bytes) } };
         let mut sink = Limited::new(room);
@@ -636,6 +685,26 @@ pub mod tests {
     }
 
     #[test]
+    fn wide_characters_are_written_in_utf_8() {
+        // "Zoë, 5 €" and a character of four bytes.
+        let text: Vec<u32> = "Zoë, 5 €\u{1F600}\0".chars().map(u32::from).collect();
+        assert_eq!(printed!(c"%ls|%d", text.as_ptr(), 7i32), "Zoë, 5 €\u{1F600}|7");
+        // It is 15 bytes long.
+        assert_eq!(printed!(c"%17ls|%-16ls|", text.as_ptr(), text.as_ptr()), "  Zoë, 5 €\u{1F600}|Zoë, 5 €\u{1F600} |");
+        // The precision counts bytes, and a character that would be cut is left out.
+        assert_eq!(printed!(c"%.2ls|%.3ls|%6.4ls|%-6.10ls|", text.as_ptr(), text.as_ptr(), text.as_ptr(), text.as_ptr()), "Zo|Zo|  Zoë|Zoë, 5 |");
+        // Nothing is read behind what is asked for.
+        assert_eq!(printed!(c"%.2ls%.0ls", text[..2].as_ptr(), text[..0].as_ptr()), "Zo");
+        assert_eq!(printed!(c"%lc%4lc%-3lc|", 0x20ACu32, 0xEBu32, 65u32), "€  ëA  |");
+        assert_eq!(printed!(c"%ls", core::ptr::null::<u32>()), "(null)");
+        // Half of a pair of UTF-16 is no character.
+        let (wrong, mut room) = ([65u32, 0xD800, 0], [0u8; 8]);
+        // SAFETY: a text of wide characters, and room.
+        let count = unsafe { ours()(room.as_mut_ptr().cast(), 8, c"%ls".as_ptr(), wrong.as_ptr()) };
+        assert_eq!((count, error::get()), (-1, EILSEQ));
+    }
+
+    #[test]
     fn floating_point_numbers_are_written_as_the_pattern_says() {
         assert_eq!(printed!(c"%f %.0f %.0f %.1f", 1.5f64, 0.5f64, 1.5f64, 0.25f64), "1.500000 0 2 0.2");
         assert_eq!(printed!(c"%e %.2E %.0e %#.0e", 12345.678f64, 0.0f64, 5e-324f64, 1e10f64), "1.234568e+04 0.00E+00 5e-324 1.e+10");
@@ -656,6 +725,10 @@ pub mod tests {
         assert_eq!((count, &room), (11, b"Anna \0\x01\x01"));
         let count = unsafe { ours()(core::ptr::null_mut(), 0, c"%1000d".as_ptr(), 1i32) };
         assert_eq!(count, 1000);
+        // As much room as can be said is no more than there is.
+        // SAFETY: the text is as short as the room is large.
+        let count = unsafe { ours()(room.as_mut_ptr().cast(), usize::MAX, c"%s".as_ptr(), c"Eve".as_ptr()) };
+        assert_eq!((count, &room[..4]), (3, b"Eve\0".as_slice()));
         // More than an `int` can say is refused, and that without writing it first.
         let count = unsafe { ours()(room.as_mut_ptr().cast(), 8, c"%2147483647d ".as_ptr(), 1i32) };
         assert_eq!((count, error::get()), (-1, EOVERFLOW));
