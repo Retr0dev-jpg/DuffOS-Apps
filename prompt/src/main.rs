@@ -493,6 +493,10 @@ impl Env for Session {
         if self.closing {
             return None;
         }
+        if self.terminal.window().is_none() {
+            // Nobody sees the question, which is a no.
+            return Some(String::new());
+        }
         // What is typed here is no command, so it is not among those that
         // the arrow keys bring back.
         match self.line(&mut LineEditor::new(), "", jobs) {
