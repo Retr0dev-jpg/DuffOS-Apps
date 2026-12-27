@@ -494,7 +494,8 @@ impl Env for Session {
             return None;
         }
         if self.terminal.window().is_none() {
-            // Nobody sees the question, which is a no.
+            // Nobody can answer the question, which is a no. It stands in a line of its own.
+            self.print("\n");
             return Some(String::new());
         }
         // What is typed here is no command, so it is not among those that

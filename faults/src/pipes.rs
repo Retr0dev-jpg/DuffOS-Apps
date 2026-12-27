@@ -836,6 +836,10 @@ pub fn one_of_them(what: &str) -> i32 {
         "passes-on" => Ok(passes_on()),
         "fills" => Ok(fills()),
         "says" => Ok(says()),
+        // It does not look whether that has arrived, like most programs.
+        "goes-on" => loop {
+            println!("y");
+        },
         "stays" => poll::wait(&mut [], FOREVER).map(|_| 1),
         "window" => behind_a_window(),
         // Whoever is started here has all that this one has, and this one goes.
