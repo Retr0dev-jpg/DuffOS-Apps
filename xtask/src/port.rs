@@ -776,15 +776,21 @@ mod tests {
         assert!(missing("rust-lld: error: cannot open x.o\n").is_empty());
     }
 
+    /// The compiler for the tests that need one. Where there is none they say that they are left out.
+    fn clang() -> Option<PathBuf> {
+        if cfg!(windows) {
+            println!("left out: nobody has tried yet to make programs in C on Windows");
+            return None;
+        }
+        find_clang().inspect_err(|why| println!("left out: {why}")).ok()
+    }
+
     /// From the sources in C to a program that the system would start. It takes a compiler for C, which nothing else in this
     /// repository does, and the target for programs with floating-point numbers.
     #[test]
     fn a_program_in_c_is_one_that_the_system_starts() {
-        if cfg!(windows) {
-            return println!("left out: nobody has tried this on Windows yet");
-        }
-        if let Err(why) = find_clang() {
-            return println!("left out: {why}");
+        if clang().is_none() {
+            return;
         }
         if let Err(why) = check_target(&folder(), TARGET_FLOAT) {
             return println!("left out: {why}");
@@ -818,7 +824,7 @@ mod tests {
     /// Whoever compiles for the library without the switch for `long double` is told so by the headers.
     #[test]
     fn a_program_with_numbers_of_80_bits_is_refused_by_the_headers() {
-        let Ok(clang) = find_clang() else { return println!("left out: there is no clang") };
+        let Some(clang) = clang() else { return };
         let headers = folder().join(LIBRARY_FOLDER).join("include");
         let made = scratch("long-double");
         fs::write(made.join("a.c"), "#include <math.h>\ndouble half(double x) { return x / 2; }\n").unwrap();
