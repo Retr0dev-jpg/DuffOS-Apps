@@ -45,6 +45,7 @@ use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
+use core::cell;
 
 use duffos_desk::grid::{Cell, Direction, Grid};
 use duffos_desk::{bin, places, shortcut, standard};
@@ -52,6 +53,7 @@ use duffos_explorer::drop::{Dropping, Wish};
 use duffos_explorer::{Selection, names, ops, several};
 use duffos_sdk::drag::{self, Carried, Effect};
 use duffos_sdk::files::{self as fs, Metadata, WriteMode, path};
+use duffos_sdk::follow::Follower;
 use duffos_sdk::gui::canvas::Rect;
 use duffos_sdk::gui::color::Color;
 use duffos_sdk::gui::font::{self, CELL_W};
@@ -155,7 +157,7 @@ struct Item {
     /// in the language in use if it is a shortcut that is called like it.
     title: String,
     /// The name as it is written below the picture, line by line.
-    lines: Vec<String>,
+    lines: Rc<[String]>,
     icon: Icon,
     /// It is a shortcut: the picture gets the mark of one.
     link: bool,
@@ -170,10 +172,32 @@ struct Item {
     cell: Option<Cell>,
 }
 
+/// Everything about an icon that can be seen. One that is like another one in
+/// this is painted like it, in the same cell.
+#[derive(PartialEq, Eq)]
+struct Look {
+    cell: Cell,
+    lines: Rc<[String]>,
+    icon: Icon,
+    link: bool,
+    nowhere: bool,
+    leaving: bool,
+    chosen: bool,
+    /// The mark is shown where it is not simply the one icon that is chosen:
+    /// that is where the keys go on from.
+    marked: bool,
+    hovered: bool,
+    /// What is dragged would go into this one, or be opened by it.
+    takes: bool,
+    /// The name is written below the picture. It is in a field while it is
+    /// typed.
+    named: bool,
+}
+
 /// The name of an icon as it is written below the picture: in lines that
 /// fit into a cell, [`NAME_LINES`] at most. Dots at the end stand for what
 /// is left out.
-fn lines_of(label: &str) -> Vec<String> {
+fn lines_of(label: &str) -> Rc<[String]> {
     let columns = duffos_desk::grid::name_columns(label, CELL_W as i32);
     let mut lines = widgets::wrap(label, columns);
     if lines.len() > NAME_LINES {
@@ -183,7 +207,13 @@ fn lines_of(label: &str) -> Vec<String> {
             *last = format!("{}...", kept.trim_end());
         }
     }
-    lines
+    lines.into()
+}
+
+/// Whether the thing with this name is among those that were cut.
+fn is_leaving(cut: &[String], name: &str) -> bool {
+    let full = path::join(FOLDER, name);
+    cut.iter().any(|other| other.eq_ignore_ascii_case(&full))
 }
 
 /// What the user reads as the name of the icon of an entry with this label.
@@ -349,9 +379,11 @@ struct View {
     /// is put, if the cell is free.
     wanted: Option<Cell>,
     kinds: Kinds,
-    /// The count of changes to the volume when the folder was last read.
-    generation: u64,
-    /// When the folder was last read.
+    /// Says when what the icons are read from may be something else by now.
+    follower: Follower,
+    /// The places the registry keeps are followed as well.
+    places: Option<Watch>,
+    /// When the folder was last read, or was last asked whether it has to be.
     read_at: u64,
     /// The folder has to be read again.
     stale: bool,
@@ -369,6 +401,10 @@ struct View {
     all_changed: bool,
     /// The Recycle Bin holds something, and its icon shows it.
     bin_full: bool,
+    /// How often the folder was read, and how many pixels were drawn since the
+    /// last time: for the scenarios.
+    reads: u64,
+    pixels: cell::Cell<u64>,
 }
 
 impl View {
@@ -418,15 +454,36 @@ impl View {
     }
 
     /// Reads the folder and works out where every icon stands. What was
-    /// chosen stays chosen, by its name.
+    /// chosen stays chosen, by its name. What looks different then is drawn
+    /// again, and nothing else.
     fn read(&mut self) {
-        self.generation = fs::generation();
+        self.reads += 1;
+        test_line!("icons", "read {} times, {} pixels drawn since the last time", self.reads, self.pixels.replace(0));
+        let field = self.naming.as_ref().map(|naming| naming.field.rect());
+        let before = self.looks();
+        self.read_items();
+        let after = self.looks();
+        let gone = before.iter().filter(|look| !after.contains(look));
+        let new = after.iter().filter(|look| !before.contains(look));
+        for look in gone.chain(new) {
+            if let Some(rect) = self.rect_of(look.cell) {
+                self.change(rect);
+            }
+        }
+        if let Some(field) = field.filter(|_| self.naming.is_none()) {
+            self.change(field);
+        }
+    }
+
+    fn read_items(&mut self) {
+        // Asked before anything is read: a change that comes in the middle
+        // must not be missed.
+        self.follower.look_at([FOLDER, bin::FOLDER]);
+        self.kinds.have_news();
         self.read_at = time::uptime_ms();
         self.stale = false;
         self.asked = None;
         self.asked_program = None;
-        // What a shortcut leads to may have come or gone.
-        self.kinds.forget_shortcuts();
         let entries = match fs::list(FOLDER) {
             Ok(entries) => entries,
             Err(error) => {
@@ -451,6 +508,10 @@ impl View {
         if !self.items.is_empty() && (gone || !names.iter().all(known)) {
             self.keep_places_of(|name| names.iter().any(|other| other == name));
         }
+        // What is written there from here on is news.
+        if let Some(watch) = &mut self.places {
+            let _ = watch.wait(0);
+        }
         let kept = Self::kept_places();
         let layout = {
             let names: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -461,11 +522,12 @@ impl View {
             let _ = registry::remove(&places::key(*cell));
         }
         // The Recycle Bin shows whether something is in it.
-        let bin_full = bin::holds(&mut Disk);
+        let bin_full = bin::holds(&mut Disk, &mut |folder| self.follower.and_at(folder));
         if bin_full != self.bin_full {
             self.bin_full = bin_full;
             test_line!("icons", "the Recycle Bin {}", if bin_full { "holds something" } else { "is empty" });
         }
+        let cut = Self::cut_away();
         let mut items = Vec::with_capacity(names.len());
         for (index, name) in names.iter().enumerate() {
             let Some(entry) = entries.iter().find(|entry| entry.name == *name) else {
@@ -491,7 +553,7 @@ impl View {
                 link,
                 bin: to_bin,
                 nowhere: self.kinds.leads_nowhere(FOLDER, entry),
-                leaving: false,
+                leaving: is_leaving(&cut, name),
                 cell: layout.shown.get(index).copied().flatten(),
                 entry: entry.clone(),
             });
@@ -527,7 +589,9 @@ impl View {
             items.iter().position(|item| item.entry.name == *name)
         });
         self.hidden = hidden;
-        self.hovered = None;
+        // The pointer is where it was, whatever stands there now.
+        let under = self.hovered.and_then(|index| before.get(index)?.cell);
+        self.hovered = under.and_then(|cell| self.item_in(cell));
         // Where each icon stands, in the order of the cells, when that is
         // not what was told last.
         if env::is_test() {
@@ -553,7 +617,6 @@ impl View {
         {
             self.naming = None;
         }
-        self.mark_leaving();
     }
 
     /// Gives the icons the names they have in the language in use now.
@@ -564,15 +627,19 @@ impl View {
         }
     }
 
-    /// Notes which icons were cut and wait to be pasted somewhere.
-    fn mark_leaving(&mut self) {
-        let cut = match clipboard::files() {
+    /// The paths of what was cut and waits to be pasted somewhere.
+    fn cut_away() -> Vec<String> {
+        match clipboard::files() {
             Some((paths, true)) => paths,
             _ => Vec::new(),
-        };
+        }
+    }
+
+    /// Notes which icons were cut.
+    fn mark_leaving(&mut self) {
+        let cut = Self::cut_away();
         for index in 0..self.items.len() {
-            let full = path::join(FOLDER, &self.items[index].entry.name);
-            let leaving = cut.iter().any(|other| other.eq_ignore_ascii_case(&full));
+            let leaving = is_leaving(&cut, &self.items[index].entry.name);
             if leaving != self.items[index].leaving {
                 self.items[index].leaving = leaving;
                 self.change_item(Some(index));
@@ -625,74 +692,90 @@ impl View {
         Rect::new(x, cell.y + 2 + PICTURE_TOP + SIDE + NAME_GAP - 5, width, height)
     }
 
+    /// How an icon looks now; `None` if no cell was left for it.
+    fn look_of(&self, index: usize) -> Option<Look> {
+        let item = self.items.get(index)?;
+        Some(Look {
+            cell: item.cell?,
+            lines: item.lines.clone(),
+            icon: item.icon,
+            link: item.link,
+            nowhere: item.nowhere,
+            leaving: item.leaving,
+            chosen: self.selection.is_chosen(index),
+            marked: self.focused && self.selection.mark() == Some(index) && self.selection.single() != Some(index),
+            hovered: self.hovered == Some(index),
+            takes: self.drop == Drop::Into(index) || self.drop == Drop::Open(index),
+            named: !self.naming.as_ref().is_some_and(|naming| naming.name == item.entry.name),
+        })
+    }
+
+    /// How all of them look, as far as they are shown.
+    fn looks(&self) -> Vec<Look> {
+        let count = if self.shown { self.items.len() } else { 0 };
+        (0..count).filter_map(|index| self.look_of(index)).collect()
+    }
+
     /// Paints one icon into its cell.
-    fn paint_item(&self, painter: &mut Painter<'_, '_>, index: usize, cell: Rect) {
-        let item = &self.items[index];
+    fn paint_item(&self, painter: &mut Painter<'_, '_>, look: &Look, cell: Rect) {
         // A little room between the marks of two icons that are neighbours; at
         // the sides, a name that fills the cell needs that room itself.
         let inside = cell.inset(2);
-        let full = item.lines.iter().any(|line| font::text_width(line) > inside.w);
+        let full = look.lines.iter().any(|line| font::text_width(line) > inside.w);
         let cell = if full { Rect::new(cell.x, inside.y, cell.w, inside.h) } else { inside };
-        let chosen = self.selection.is_chosen(index);
-        // The mark is shown where it is not simply the one icon that is
-        // chosen: that is where the keys go on from.
-        let marked = self.focused && self.selection.mark() == Some(index) && self.selection.single() != Some(index);
         // Fainter while the keyboard is elsewhere.
         let (fill, line) = if self.focused { (46, 120) } else { (24, 60) };
-        if self.drop == Drop::Into(index) || self.drop == Drop::Open(index) {
-            // What is dragged would go into this one, or be opened by it.
+        if look.takes {
             painter.panel(
                 cell,
                 theme::RADIUS_CONTROL,
                 self.backdrop.blend(theme::ACCENT, 90),
                 self.backdrop.blend(theme::ACCENT_MARK, 200),
             );
-        } else if chosen {
+        } else if look.chosen {
             painter.panel(
                 cell,
                 theme::RADIUS_CONTROL,
                 self.backdrop.blend(theme::ACCENT, fill),
-                self.backdrop.blend(theme::ACCENT_MARK, if marked { 220 } else { line }),
+                self.backdrop.blend(theme::ACCENT_MARK, if look.marked { 220 } else { line }),
             );
-        } else if marked {
+        } else if look.marked {
             painter.stroke(cell, theme::RADIUS_CONTROL, self.backdrop.blend(theme::ACCENT_MARK, 220));
-        } else if self.hovered == Some(index) {
+        } else if look.hovered {
             painter.round(cell, theme::RADIUS_CONTROL, self.backdrop.blend(theme::SURFACE, 130));
         }
         // What was cut is on its way out of here, and looks it.
-        let ink = if item.leaving { self.backdrop.blend(theme::TEXT, 110) } else { theme::TEXT };
-        // The name is in the field while it is typed.
-        let named = !self.naming.as_ref().is_some_and(|naming| naming.name == item.entry.name);
-        self.paint_look(painter, item, cell, ink, None, named);
+        let ink = if look.leaving { self.backdrop.blend(theme::TEXT, 110) } else { theme::TEXT };
+        self.paint_look(painter, look, cell, ink, None);
     }
 
-    /// Paints the picture of an icon and, if it is `named`, its name: into
-    /// the part of a cell that the mark of a chosen icon fills. With an
+    /// Paints the picture of an icon and, unless that is in a field, its name:
+    /// into the part of a cell that the mark of a chosen icon fills. With an
     /// `opacity` both are faint, and what is below them shows through: an
     /// icon that goes with the pointer.
-    fn paint_look(&self, painter: &mut Painter<'_, '_>, item: &Item, cell: Rect, ink: Color, opacity: Option<u8>, named: bool) {
+    fn paint_look(&self, painter: &mut Painter<'_, '_>, look: &Look, cell: Rect, ink: Color, opacity: Option<u8>) {
         let x = cell.x + (cell.w - SIDE) / 2;
         let y = cell.y + PICTURE_TOP;
         let mut picture = |icon: Icon, size: usize, x: i32, y: i32| match opacity {
             Some(opacity) => painter.icon_faint(icon, size, x, y, ink, opacity),
             None => painter.icon(icon, size, x, y, ink),
         };
-        picture(item.icon, icons::HUGE, x, y);
-        if item.link {
+        picture(look.icon, icons::HUGE, x, y);
+        if look.link {
             // The mark of a shortcut, in the lower left corner of the
             // picture: an arrow, or a warning where it leads nowhere.
             let small = icons::SMALL as i32;
-            let mark = if item.nowhere { Icon::Warning } else { Icon::Shortcut };
+            let mark = if look.nowhere { Icon::Warning } else { Icon::Shortcut };
             picture(mark, icons::SMALL, x - 2, y + SIDE - small + 2);
         }
-        if !named {
+        if !look.named {
             return;
         }
         let ink = match opacity {
             Some(opacity) => self.backdrop.blend(ink, opacity),
             None => ink,
         };
-        for (row, line) in item.lines.iter().enumerate() {
+        for (row, line) in look.lines.iter().enumerate() {
             painter.text(
                 cell.x + (cell.w - font::text_width(line)) / 2,
                 y + SIDE + NAME_GAP + row as i32 * NAME_LINE,
@@ -706,16 +789,18 @@ impl View {
     /// cells reach into it, and what lies over them while the mouse or the
     /// keyboard is at work.
     fn draw_rect(&self, rect: Rect) {
+        self.pixels.set(self.pixels.get() + (rect.w * rect.h) as u64);
         self.window.draw_part(rect, |painter| {
             painter.fill(rect, self.backdrop);
             if !self.shown {
                 return;
             }
-            for (index, item) in self.items.iter().enumerate() {
-                if let Some(cell) = item.cell.and_then(|cell| self.rect_of(cell))
+            for index in 0..self.items.len() {
+                if let Some(cell) = self.rect_of_item(index)
                     && !cell.intersect(&rect).is_empty()
+                    && let Some(look) = self.look_of(index)
                 {
-                    self.paint_item(painter, index, cell);
+                    self.paint_item(painter, &look, cell);
                 }
             }
             // The icons that are dragged, as far from their cells as the
@@ -724,8 +809,9 @@ impl View {
                 for &index in self.selection.chosen() {
                     if let Some(cell) = self.rect_of_item(index).map(|cell| cell.translate(across, down))
                         && !cell.intersect(&rect).is_empty()
+                        && let Some(look) = self.look_of(index)
                     {
-                        self.paint_look(painter, &self.items[index], cell.inset(2), theme::TEXT, Some(CARRIED_OPACITY), true);
+                        self.paint_look(painter, &look, cell.inset(2), theme::TEXT, Some(CARRIED_OPACITY));
                     }
                 }
             }
@@ -1083,7 +1169,6 @@ impl View {
                 self.put_at_wanted(&names);
                 self.read();
                 self.choose_names(&names);
-                self.all_changed = true;
             }
             Pasted::Stopped => {}
             Pasted::Failed(words) => {
@@ -1103,7 +1188,6 @@ impl View {
                 self.put_at_wanted(&names);
                 self.read();
                 self.choose_names(&names);
-                self.all_changed = true;
             }
             Pasted::Stopped => {}
             Pasted::Failed(words) => {
@@ -1190,7 +1274,6 @@ impl View {
             test_line!("icons", "{said}");
         }
         self.read();
-        self.all_changed = true;
         if let Some(words) = binned.full_question() {
             self.ask_delete(&words, binned.full.clone());
         } else if let Some(words) = binned.failure() {
@@ -1220,7 +1303,6 @@ impl View {
         let emptied = bin::empty(&mut Disk, &mut || true);
         test_line!("icons", "{}", several::emptied(emptied.gone));
         self.read();
-        self.all_changed = true;
         if let Some((name, ops::Halt::Error(error))) = &emptied.halt {
             let words = several::not_deleted(name, widgets::explain(*error));
             self.tell(&words.title, &words.text);
@@ -1234,7 +1316,6 @@ impl View {
             test_line!("icons", "deleted {target}");
         }
         self.read();
-        self.all_changed = true;
         if let Some(words) = deleted.failure() {
             self.tell(&words.title, &words.text);
         }
@@ -1267,7 +1348,6 @@ impl View {
                 self.put_at_wanted(core::slice::from_ref(&name));
                 self.read();
                 self.choose_names(core::slice::from_ref(&name));
-                self.all_changed = true;
                 if let Some(index) = self.selection.single() {
                     self.start_naming(index);
                 }
@@ -1362,7 +1442,6 @@ impl View {
                 }
                 self.read();
                 self.choose_names(core::slice::from_ref(&name));
-                self.all_changed = true;
             }
             Err(error) => {
                 self.stale = true;
@@ -1433,7 +1512,6 @@ impl View {
         let told: Vec<String> = moves.iter().map(|(_, label, cell)| format!("{label} to {}", places::name_of(*cell))).collect();
         test_line!("icons", "moved {}", told.join(", "));
         self.read();
-        self.all_changed = true;
     }
 
     /// Alt and an arrow key: the icons that are chosen move by a cell,
@@ -1564,7 +1642,6 @@ impl View {
             Pasted::Nothing | Pasted::Stopped => {}
         }
         self.read();
-        self.all_changed = true;
     }
 
     /// Hands the files at these paths to the program of an icon, each to
@@ -1764,7 +1841,6 @@ impl View {
                     self.put_at_wanted(&names);
                     self.read();
                     self.choose_names(&names);
-                    self.all_changed = true;
                 }
                 Pasted::Failed(words) => {
                     self.stale = true;
@@ -1778,7 +1854,6 @@ impl View {
                 self.stand_from(cell, &names);
                 self.read();
                 self.choose_names(&names);
-                self.all_changed = true;
             }
         }
     }
@@ -1833,7 +1908,6 @@ impl View {
         }
         test_line!("icons", "arranged by {}", if by_kind { "kind" } else { "name" });
         self.read();
-        self.all_changed = true;
     }
 
     // --- Menus -------------------------------------------------------------------
@@ -2301,6 +2375,18 @@ impl View {
         }
     }
 
+    /// Whether the folder has to be read again: something was done in it or
+    /// in the Recycle Bin, something that a shortcut leads to may be something
+    /// else, or the registry says that the icons stand elsewhere. That files
+    /// are written anywhere else is no reason.
+    fn has_news(&mut self) -> bool {
+        self.read_at = time::uptime_ms();
+        let is_elsewhere = self.places.as_mut().is_some_and(|watch| watch.wait(0).unwrap_or(false));
+        let is_other = self.kinds.have_news();
+        self.stale |= is_elsewhere || is_other || self.follower.has_news();
+        self.stale
+    }
+
     /// Looks at what may have changed without the user doing anything here:
     /// the folder, the registry, the answer to a question.
     fn look(&mut self) {
@@ -2340,23 +2426,21 @@ impl View {
             }
             self.all_changed = true;
         }
-        let now = time::uptime_ms();
         // Not while a name is typed or icons are dragged: the numbers of
         // the icons must not change under the hand.
         let busy = self.naming.is_some() || !matches!(self.drag, Drag::Nothing);
-        if !busy && (self.stale || fs::generation() != self.generation) && now.saturating_sub(self.read_at) >= SETTLE_MS {
+        if !busy && time::uptime_ms().saturating_sub(self.read_at) >= SETTLE_MS && self.has_news() {
             // Reading the folder takes a while. A change in how things look
-            // is written to the volume, so it comes together with a reason
-            // to read: the background is not to follow the windows only when
-            // that is done.
+            // may come together with a reason to read: the background is not
+            // to follow the windows only when that is done.
             self.show();
-            self.read();
-            // The icons have other numbers now, and another one may stand under
+            // The icons get other numbers, and another one may stand under
             // the pointer: where something that is carried over them would go is
             // worked out again. The pointer may rest there and not move again
             // before it lets go.
-            self.drop = Drop::Nowhere;
-            self.all_changed = true;
+            let drop = core::mem::replace(&mut self.drop, Drop::Nowhere);
+            self.change_drop(&drop);
+            self.read();
             if let Some((x, y, wish, own)) = self.over {
                 self.carried_over(x, y, wish, own);
             }
@@ -2398,7 +2482,8 @@ fn main() -> i32 {
         naming: None,
         wanted: None,
         kinds: Kinds::default(),
-        generation: 0,
+        follower: Follower::new(),
+        places: Watch::new(places::BRANCH).ok(),
         read_at: 0,
         stale: false,
         settings: ["system/desktop", "user/desktop"].into_iter().filter_map(|branch| Watch::new(branch).ok()).collect(),
@@ -2408,6 +2493,8 @@ fn main() -> i32 {
         changed: Vec::new(),
         all_changed: true,
         bin_full: false,
+        reads: 0,
+        pixels: cell::Cell::new(0),
     };
     view.read_settings();
     // What a cut left in the Recycle Bin is taken away before anything is
