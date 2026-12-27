@@ -25,8 +25,9 @@ const USUAL_ROOM: usize = 8192;
 const PUT_BACK: usize = 8;
 /// What `printf` writes at once to a file that keeps nothing in memory, as that of the errors.
 const GATHERED: usize = 512;
-/// The folder for files that are only there for a while.
-const TEMPORARY: &str = "/tmp/c-";
+/// The folder for files that are only there for a while, and how their names begin: without a hyphen, for what stands behind one is
+/// a version to Lua when it is given such a file as a module.
+const TEMPORARY: &str = "/tmp/c_";
 /// The bytes of a name there, with its end: `L_tmpnam`.
 const NAME_BYTES: usize = 32;
 
@@ -1261,7 +1262,7 @@ mod tests {
             rewind(one);
             assert_eq!(line(one, 100).as_deref(), Some("one"));
             assert_eq!(with(|system| system.files.len()), 2);
-            assert!(with(|system| system.files.keys().all(|name| name.starts_with("/tmp/c-"))));
+            assert!(with(|system| system.files.keys().all(|name| name.starts_with(TEMPORARY))));
             fclose(one);
             fclose(other);
             assert_eq!(with(|system| system.files.len()), 0);
