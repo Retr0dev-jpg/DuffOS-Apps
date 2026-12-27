@@ -20,6 +20,8 @@ use duffos_shell::{Await, Passed, ProgramEnd, Reads, Start, Started, Stream, Wri
 /// How long the prompt waits for the memory of a program that is over, in
 /// milliseconds. It is back in a moment.
 const ENDING_WAIT_MS: u64 = 50;
+/// More than this the system keeps of nothing that a program writes for this one.
+const MOST_LEFT_BYTES: usize = 64 * 1024;
 /// What something is that can be waited for, and its number.
 type Id = (u32, u32);
 
@@ -120,6 +122,14 @@ impl Stream for Open {
             _ => None,
         }
     }
+
+    fn is_a_pipe(&self) -> bool {
+        match self {
+            Open::Reads(_) | Open::Writes(_) => true,
+            Open::Output(output) => output.is_a_pipe(),
+            Open::File(_) | Open::Input(_) => false,
+        }
+    }
 }
 
 /// A program that was started, and what it writes that is shown to the user.
@@ -131,11 +141,14 @@ struct Running {
 }
 
 impl Running {
-    /// Takes over what the system has, which forgets it with the program.
+    /// Takes over what the system has, which forgets it with the program. If that has left another
+    /// one behind that goes on writing, there would be no end of it.
     fn take_the_rest(&self) {
         let mut rest = Vec::new();
         let mut buffer = [0; 1024];
-        while let Ok(Some(count @ 1..)) = self.child.read_output(&mut buffer, 0) {
+        while rest.len() < MOST_LEFT_BYTES
+            && let Ok(Some(count @ 1..)) = self.child.read_output(&mut buffer, 0)
+        {
             rest.extend_from_slice(&buffer[..count]);
         }
         *self.left.borrow_mut() = Some((rest, 0));
