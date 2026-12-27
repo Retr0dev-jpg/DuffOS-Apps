@@ -90,6 +90,15 @@ static void many_things(void)
 static _Thread_local int own = 5;
 static _Thread_local char own_room[100];
 
+/* Puts so many times 16 KiB on the stack. */
+static int on_the_stack(int deep)
+{
+    volatile char room[16384];
+    room[0] = 1;
+    room[sizeof room - 1] = 0;
+    return deep == 0 ? 0 : on_the_stack(deep - 1) + room[0] + room[sizeof room - 1];
+}
+
 void memory(void)
 {
     char *memory = malloc(100);
@@ -119,6 +128,8 @@ void memory(void)
     own_room[99] = 1;
     CHECK(own == 6 && own_room[99] == 1);
     many_things();
+    /* More than the first stack of a program has, and nearly as much as there is. */
+    CHECK(on_the_stack(60) == 60);
 }
 
 static int by_length(const void *one, const void *other)

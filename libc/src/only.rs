@@ -3,7 +3,8 @@
 //! C hands out pointers to such things, or changes them in functions that take nothing they could be
 //! reached through. In Rust that is a `static` which can be changed, and those need somebody who sees
 //! to it that no two threads are at one. Here it is simple: a program in C has one thread, because there is
-//! nothing in the headers that it could start another one with. Whoever adds that (`pthread.h`) has to go through
+//! nothing in the headers that it could start another one with. (There is the one that has started that, for the sake of
+//! its stack, and it does nothing but wait: `start.rs`.) Whoever adds that (`pthread.h`) has to go through
 //! everything that is made with [`only!`].
 
 use core::cell::UnsafeCell;

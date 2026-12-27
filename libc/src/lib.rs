@@ -26,6 +26,7 @@
 //!
 //! * There is one thread: no header has a way to start another one. What the library has once
 //!   ([`only::Only`]) needs no lock for that reason.
+//! * The stack has 1 MiB, as on Windows, and not 8 MiB as on most Linux systems (`start.rs`).
 //! * There is one locale, "C", and the texts of `strerror` are English, whatever language the user has.
 //! * Nothing sends a program a signal but the program itself ([`signal`]).
 //! * `clock` counts the time on the wall ([`time`]).
