@@ -17,6 +17,9 @@
 //!                                           and answers whoever connects to
 //!                                           the port of its own, all at the
 //!                                           same time, until Ctrl+D
+//! knock.app fill <machine> <port>           sends datagrams until no more of them
+//!                                           can wait to go out, and waits for
+//!                                           room for the next one
 //! knock.app page <address> [<file>]         fetches a page from the web and
 //!                                           shows it, 64 KB at the most, or
 //!                                           writes it to a file, and says how
@@ -74,6 +77,8 @@ const ANSWER_MS: u64 = 5_000;
 const LISTEN_MS: u64 = 60_000;
 /// How many who say nothing `all` keeps waiting at a time.
 const MOST_GUESTS: usize = 4;
+/// How many datagrams `fill` sends at the most: then they go out as fast as they come.
+const MOST_DATAGRAMS: usize = 500;
 /// How long one wait of `hold` is; it waits again after each.
 const HOLD_MS: u64 = 10_000;
 /// How many random numbers are shown in a line.
@@ -388,12 +393,56 @@ impl Guest {
         }
         let heard = line_of(&said[..end.unwrap_or(said.len())]);
         println!("knock: {address}:{port} said: {heard}");
+        // Whoever has nothing more to say can still listen, and is not gone for that.
+        let mut room = [Wait::to_write(connection)];
+        if poll::wait(&mut room, ANSWER_MS).is_ok() && room[0].has_ended() {
+            println!("knock: {address}:{port} is gone and gets no answer");
+            return false;
+        }
         if let Err(error) = connection.send_all(format!("knock heard: {heard}\n").as_bytes(), ANSWER_MS) {
             println!("knock: the answer could not be sent: {}", words(error));
         }
         // With the socket the connection ends, in good order.
         false
     }
+}
+
+/// Sends the longest datagrams there are to a machine, best to an address that nobody has, until there is no
+/// room for another one. Then waits for some.
+fn fill(machine: &str, port: &str) -> i32 {
+    let (Some(address), Some(port)) = (address_of(machine), port_of(port)) else {
+        return 1;
+    };
+    match fill_with_datagrams(address, port) {
+        Ok(()) => 0,
+        Err(error) => {
+            println!("knock: {}", words(error));
+            1
+        }
+    }
+}
+
+fn fill_with_datagrams(address: Ipv4, port: u16) -> Result<(), Error> {
+    let mut socket = Udp::open()?;
+    let datagram = [b'.'; net::MAX_DATAGRAM];
+    let mut sent = 0;
+    while poll::wait(&mut [Wait::to_write(&socket)], 0)? != 0 {
+        // There is room, so this does not wait.
+        if let Err(error) = socket.send_to(&datagram, address, port, 0) {
+            println!("knock: there was to be room for datagram {}, and there is none", sent + 1);
+            return Err(error);
+        }
+        sent += 1;
+        if sent == MOST_DATAGRAMS {
+            println!("knock: {sent} datagrams went out, and there is still room");
+            return Ok(());
+        }
+    }
+    println!("knock: {sent} datagrams wait to go out, and I wait for room");
+    poll::wait(&mut [Wait::to_write(&socket)], FOREVER)?;
+    socket.send_to(&datagram, address, port, 0)?;
+    println!("knock: now there was room");
+    Ok(())
 }
 
 /// Fetches a page and shows it.
@@ -549,6 +598,7 @@ fn main() -> i32 {
         ["listen", port] => listen(port),
         ["hold", machine, port] => hold(machine, port),
         ["all", machine, port, own] => all(machine, port, own),
+        ["fill", machine, port] => fill(machine, port),
         ["page", address] => page(address),
         ["page", address, file] => page_to_file(address, file),
         ["two", first, second] => two([first, second]),
@@ -563,6 +613,7 @@ fn main() -> i32 {
             println!("  listen <port>                  wait for a machine to connect and answer it");
             println!("  hold <machine> <port>          connect and stay connected");
             println!("  all <machine> <port> <own>     send what you type, and answer who connects, at once");
+            println!("  fill <machine> <port>          send datagrams until no more can wait, and wait for room");
             println!("  page <address> [<file>]        fetch a page from the web, to show it or into a file");
             println!("  two <machine> <machine>        fetch from two at once, over encrypted connections");
             println!("  crash <machine> <port>         connect, then do what a program may not do");

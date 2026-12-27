@@ -29,6 +29,10 @@ const LONG_MS: u64 = 60_000;
 const SOON_MS: u64 = 1_500;
 /// How long nothing happens before that.
 const NOTHING_MS: u64 = 250;
+/// How long somebody writes on whom nobody ends, and who is to be ended long before.
+const ENDLESS_MS: u64 = 20_000;
+/// More than anybody keeps of what a program writes.
+const MUCH: usize = 1024 * 1024;
 /// The code of a copy that wrote until nobody read any more.
 const NOBODY_READS: i32 = 4;
 /// What each of the many pipes holds.
@@ -455,6 +459,27 @@ fn ends() -> Result<bool, Error> {
     drop(to);
     good &= holds(rest(&back)?.is_empty());
 
+    // The same with somebody who writes for whoever has started the one that goes. That one has said all it
+    // had to say when it is over, whoever goes on in its name: its reader comes to the end...
+    let (there, to) = stream::pipe()?;
+    let child = copy(&["leaves-one-that-writes"]).stdin(&there).capture().start()?;
+    drop(there);
+    let (began, mut is_over) = (time::uptime_ms(), false);
+    while !is_over && time::uptime_ms() - began < ENDLESS_MS {
+        is_over = child.read_output(&mut piece, NOTHING_MS)?.is_none();
+    }
+    good &= holds(is_over);
+    good &= holds(poll::wait(&mut [Wait::for_the_end(&to)], 0)? == 0);
+    drop(to);
+    good &= holds(ends_as(&child, Exit::Exited(0))?);
+    // ... and whoever waits for room does not wait for somebody to read.
+    let (there, to) = stream::pipe()?;
+    let child = copy(&["leaves-one-that-waits"]).stdin(&there).capture().start()?;
+    drop(there);
+    good &= holds(poll::wait(&mut [Wait::for_the_end(&child)], LONG_MS)? == 1);
+    good &= holds(poll::wait(&mut [Wait::for_the_end(&to)], ENDLESS_MS)? == 1);
+    good &= holds(ends_as(&child, Exit::Exited(0))?);
+
     // One that is joined to itself waits for what only itself could write. Nobody else does.
     let (reader, writer) = stream::pipe()?;
     let child = copy(&["passes-on"]).stdin(&reader).stdout(&writer).start()?;
@@ -773,6 +798,37 @@ fn behind_a_window() -> Result<i32, Error> {
     Ok(if good { 0 } else { 3 })
 }
 
+/// Writes as fast as there is room, until nobody has the other end of its input any more, or `most` bytes are
+/// written.
+fn writes_until(most: usize) -> Result<i32, Error> {
+    let (input, output) = (io::stdin(), io::stdout());
+    let mut written = 0;
+    while written < most {
+        let mut things = [Wait::to_read(&input), Wait::to_write(&output)];
+        poll::wait(&mut things, FOREVER)?;
+        if things[0].can_read() {
+            break;
+        }
+        output.write_all(&[b'.'; 100])?;
+        written += 100;
+    }
+    Ok(0)
+}
+
+/// Leaves a copy behind that writes where this one does, as soon as nothing more goes in there. If somebody
+/// reads that is never, so not later than after a moment.
+fn leaves(word: &str) -> Result<i32, Error> {
+    copy(&[word]).stdin(&io::stdin()).stdout(&io::stdout()).start_detached()?;
+    let began = time::uptime_ms();
+    while time::uptime_ms() - began < NOTHING_MS || poll::wait(&mut [Wait::to_write(&io::stdout())], 0)? != 0 {
+        if time::uptime_ms() - began > 4 * NOTHING_MS && word == "writes-on" {
+            break;
+        }
+        time::sleep_ms(1)?;
+    }
+    Ok(0)
+}
+
 /// The copies that [`in_every_way`] starts, and what somebody has to be there for.
 pub fn one_of_them(what: &str) -> i32 {
     let started = |command: Command<'_>| command.start_detached().map(|_| 0);
@@ -792,6 +848,10 @@ pub fn one_of_them(what: &str) -> i32 {
             print!("from behind");
             poll::wait(&mut [], FOREVER).map(|_| 1)
         }
+        "leaves-one-that-writes" => leaves("writes-on"),
+        "leaves-one-that-waits" => leaves("writes-much"),
+        "writes-on" => writes_until(usize::MAX),
+        "writes-much" => writes_until(MUCH),
         "through" => copy(&["says"]).stdout(&io::stdout()).start().and_then(Child::wait).map(|_| 0),
         "many" => {
             let pipes = make_many();
