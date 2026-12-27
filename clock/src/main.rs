@@ -113,8 +113,8 @@ const BLINK_MS: u64 = 500;
 /// number, which can be this many at most.
 const RINGS_MINUTES: i64 = 10;
 const MOST_RINGS_MINUTES: i64 = 60;
-/// What is typed so soon after something has begun to ring was meant for another window, or for
-/// the name of an alarm, and answers nothing.
+/// What is typed or clicked so soon after something has begun to ring was meant for another
+/// window, or for what this one showed before, and answers nothing.
 const NOT_MEANT_MS: u64 = 1000;
 /// How often it is looked whether anything would be heard.
 const LISTEN_MS: u64 = 1000;
@@ -701,8 +701,10 @@ struct App {
     /// What rings, the first one shown.
     rings: Vec<Ringing>,
     bell: Bell,
-    /// Until when keys answer nothing.
+    /// Until when keys and the mouse answer nothing.
     not_meant_until: Option<u64>,
+    /// When a key was last pressed here.
+    typed: Option<u64>,
     /// Why nobody would hear it, and when that was last looked at.
     silence: Option<Silence>,
     listened: Option<u64>,
@@ -754,6 +756,7 @@ impl App {
             rings: Vec::new(),
             bell: Bell::default(),
             not_meant_until: None,
+            typed: None,
             silence: None,
             listened: None,
             is_closing: false,
@@ -903,9 +906,10 @@ impl App {
             ring.words()
         );
         let now = time::uptime_ms();
-        // Somebody may be typing in another window, or the name of an alarm in this one, and what
-        // he types answers it before he has seen it.
-        if !self.focused || self.focus == Focus::On(Ctl::Name) {
+        // Somebody may be at work in another window, or type the name of an alarm or press Space for
+        // each lap in this one, and what he does next would answer it before he has seen it.
+        let was_typing = self.typed.is_some_and(|last| now < last + NOT_MEANT_MS);
+        if !self.focused || self.focus == Focus::On(Ctl::Name) || was_typing {
             self.not_meant_until = Some(now + NOT_MEANT_MS);
         }
         let minutes = registry::read_number(RINGS_KEY).unwrap_or(RINGS_MINUTES).clamp(1, MOST_RINGS_MINUTES);
@@ -916,8 +920,16 @@ impl App {
             is_over: false,
         });
         self.window.raise();
-        self.focus = Focus::On(Ctl::RingStop);
+        // A second one waits behind the first, whose answer may be chosen already.
+        if self.rings.len() == 1 {
+            self.focus = Focus::On(Ctl::RingStop);
+        }
         self.stale = true;
+    }
+
+    /// Whether what the user does now was meant for something else than what rings.
+    fn is_not_meant(&self) -> bool {
+        !self.rings.is_empty() && self.not_meant_until.is_some_and(|until| time::uptime_ms() < until)
     }
 
     /// Whether anything still wants to be heard.
@@ -2464,7 +2476,8 @@ impl App {
 
     fn key(&mut self, key: KeyEvent) -> Flow {
         self.stale = true;
-        if !self.rings.is_empty() && self.not_meant_until.is_some_and(|until| time::uptime_ms() < until) {
+        self.typed = Some(time::uptime_ms());
+        if self.is_not_meant() {
             return Flow::Go;
         }
         if key.key == Key::Tab {
@@ -2582,7 +2595,7 @@ impl App {
     /// A key for music comes here while the bell is what was played last: the one for silence is
     /// the first that somebody finds in the dark.
     fn media(&mut self, media: Media) {
-        if matches!(media, Media::PlayPause | Media::Stop) && self.is_loud() {
+        if matches!(media, Media::PlayPause | Media::Stop) && self.is_loud() && !self.is_not_meant() {
             self.answer_ring(false);
         }
     }
@@ -2604,6 +2617,8 @@ impl App {
         match event {
             // The system shuts down, or the user signs out: nobody is asked.
             WindowEvent::Close => return Flow::End,
+            // Alt+F4 as well: it was another window that was to be closed.
+            WindowEvent::CloseRequest if self.is_not_meant() => self.window.close_declined(),
             WindowEvent::CloseRequest => return self.close(),
             WindowEvent::Media(media) => self.media(media),
             WindowEvent::Resized => {
@@ -2632,7 +2647,7 @@ impl App {
                 button: MouseButton::Left,
                 clicks,
                 modifiers,
-            } => self.mouse_down(x, y, clicks, modifiers.shift),
+            } if !self.is_not_meant() => self.mouse_down(x, y, clicks, modifiers.shift),
             WindowEvent::MouseMove { x, y } => self.mouse_move(x, y),
             WindowEvent::MouseUp {
                 x,

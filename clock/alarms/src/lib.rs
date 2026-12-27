@@ -41,6 +41,9 @@ const CORRECTION: i64 = 5;
 
 const HOUR: i64 = 60;
 const DAY: i64 = 24 * HOUR;
+/// This was written in 2026. A clock that shows less has no battery, and nobody has set it yet: what
+/// it shows says nothing about the alarms.
+const WRITTEN: Minute = Minute(day_number(2026, 1, 1) * DAY);
 
 /// A minute of a day, as the clock of the computer shows it: how many there were since the
 /// beginning of 1970, if no hour had ever been left out or shown twice.
@@ -49,7 +52,7 @@ pub struct Minute(i64);
 
 /// The number of a day since the beginning of 1970. The year is counted from March on, so that
 /// the odd day of a leap year is its last one.
-fn day_number(year: i64, month: i64, day: i64) -> i64 {
+const fn day_number(year: i64, month: i64, day: i64) -> i64 {
     let (year, month) = if month > 2 { (year, month - 3) } else { (year - 1, month + 9) };
     let leaps = year.div_euclid(4) - year.div_euclid(100) + year.div_euclid(400);
     year * 365 + leaps + (month * 153 + 2) / 5 + day - 1 - 719_468
@@ -257,6 +260,7 @@ impl Keeper {
     /// Clock was opened. `seen` is what an earlier run has kept of [`Keeper::seen`], if there was
     /// one: what was due since then, while Clock was closed, was missed.
     pub fn open(now: Reading, seen: Option<Minute>, alarms: &mut [Alarm]) -> (Self, Vec<Due>) {
+        let seen = seen.filter(|seen| *seen >= WRITTEN);
         // An earlier run can have seen a later time: the clock was wrong then, or is now.
         let from = seen.filter(|seen| *seen <= now.shows).unwrap_or(now.shows.after(-1));
         let left = seen.filter(|seen| *seen > now.shows);
@@ -281,18 +285,25 @@ impl Keeper {
             // Only this minute is new.
             return due(now.shows.after(-1), now.shows, alarms, LATEST);
         }
-        // A clock that goes back to where it was, or past that, has shown a wrong time in between.
         let left = self.left.filter(|left| *left <= now.shows);
-        let from = left.filter(|_| gone > CORRECTION).unwrap_or(before.shows);
+        let from = match left {
+            // A clock that goes back to where it was, or past that, has shown a wrong time in between.
+            Some(left) if gone > CORRECTION => left,
+            // One that is right for the first time has gone past nothing anybody knows of.
+            _ if before.shows < WRITTEN && now.shows >= WRITTEN => now.shows.after(-1),
+            _ => before.shows,
+        };
         if left.is_some() {
             self.left = None;
         }
         due(from, now.shows, alarms, LATEST)
     }
 
-    /// What the clock showed when it was last looked at.
+    /// Until when the alarms were looked after, for the next run ([`Keeper::open`]): what the clock
+    /// showed when it was last looked at, or before it lost its time.
     pub fn seen(&self) -> Minute {
-        self.seen.shows
+        let shows = self.seen.shows;
+        if shows < WRITTEN { self.left.unwrap_or(shows) } else { shows }
     }
 }
 
@@ -559,6 +570,26 @@ mod tests {
         assert_eq!(words(&due), [""; 0]);
         assert_eq!(words(&keeper.look(now("2026-07-02 06:30"), &mut alarms)), ["2026-07-01 23:00 missed"]);
         assert_eq!(words(&keeper.look(now("2026-07-02 07:00"), &mut alarms)), ["2026-07-02 07:00 rings"]);
+
+        // It is closed again before that, and kept is until when the alarms were looked after.
+        let mut alarms = [alarm("07:00", ONCE), alarm("23:00", DAILY)];
+        let evening = at("2026-07-01 22:00");
+        let (mut keeper, _) = Keeper::open(now("2000-01-01 00:01"), Some(evening), &mut alarms);
+        assert_eq!(along(&mut keeper, every_minute("2000-01-01 00:02", "2000-01-01 00:09"), &mut alarms), [""; 0]);
+        assert_eq!(keeper.seen(), evening);
+        // And one that has shown nothing else yet: an alarm that is made then, or that an earlier
+        // Clock has left, is for the time to come, in this run and in the next one.
+        for seen in [None, Some(at("2000-01-01 00:05"))] {
+            let mut alarms = [alarm("07:00", ONCE), alarm("23:00", DAILY)];
+            let (mut keeper, due) = Keeper::open(now("2000-01-01 00:09"), seen, &mut alarms);
+            assert_eq!(words(&due), [""; 0]);
+            assert_eq!(words(&keeper.look(now("2026-07-02 06:30"), &mut alarms)), [""; 0]);
+            assert_eq!(keeper.seen(), at("2026-07-02 06:30"));
+            assert_eq!(words(&keeper.look(now("2026-07-02 07:00"), &mut alarms)), ["2026-07-02 07:00 rings"]);
+            let mut alarms = [alarm("07:00", ONCE)];
+            let (_, due) = Keeper::open(now("2026-07-02 06:30"), seen, &mut alarms);
+            assert_eq!((words(&due), alarms[0].on), (Vec::new(), true));
+        }
 
         // One that was ahead for years and is right now has nothing to say about what comes: a
         // computer that has slept tells of what was due meanwhile.
