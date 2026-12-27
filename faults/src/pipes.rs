@@ -626,7 +626,7 @@ fn what_it_gets() -> Result<bool, Error> {
         holds(gives(Command::new("/not there.app")) == Err(Error::NotFound)),
         // What is closed to this program neither starts for it nor is where another one can begin.
         holds(gives(Command::new("/System/random seed")) == Err(Error::NotAllowed)),
-        holds(gives(says().folder("/Home/Documents")) == Err(Error::NotAllowed)),
+        holds(gives(says().folder("/System/random seed")) == Err(Error::NotAllowed)),
     ]);
 
     // The record as it is, and as no program would send it.
