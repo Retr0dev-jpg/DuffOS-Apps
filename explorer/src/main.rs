@@ -51,6 +51,7 @@ use duffos_explorer::{Column, Explorer, Files, Place, label_of, names, title_of}
 use duffos_sdk::appearance::{self, Language};
 use duffos_sdk::drag::{self, Carried, Effect};
 use duffos_sdk::files::{self as fs, FsError, Metadata, Timestamp, WriteMode, path};
+use duffos_sdk::follow::Follower;
 use duffos_sdk::gui::canvas::{Canvas, Rect};
 use duffos_sdk::gui::font::{self, CELL_W, Weight};
 use duffos_sdk::gui::icons::{self, Icon};
@@ -213,23 +214,27 @@ type Things = Rc<RefCell<Vec<Thing>>>;
 /// for a date.
 ///
 /// "Computer" is no folder at all: what is listed there are the disks.
-struct Shown {
+struct Shown<'a> {
     things: Things,
     disks: Found,
     disk: Asking,
+    /// Is told what is listed, before it is. Not of the disks, which the
+    /// window asks for by itself.
+    follower: &'a mut Follower,
 }
 
-impl Files for Shown {
+impl Files for Shown<'_> {
     fn list(&mut self, folder: &str) -> Result<Vec<Metadata>, FsError> {
         let mut things = self.things.borrow_mut();
         things.clear();
         if folder == COMPUTER {
             return disks::entries(&self.disks);
         }
+        self.follower.look_at([folder]);
         if Place::of(folder) != Some(Place::Bin) {
             return self.disk.list(folder);
         }
-        *things = bin::list(&mut self.disk)?;
+        *things = bin::list_and_follow(&mut self.disk, &mut |folder| self.follower.and_at(folder))?;
         Ok(things
             .iter()
             .map(|thing| Metadata {
@@ -494,10 +499,12 @@ struct View {
     new_closed: bool,
     /// The menu that is open is the one of the search box.
     menu_for_search: bool,
-    /// What [`fs::generation`] said when the folder was last read, and when
-    /// that was.
-    generation: u64,
+    /// Says when the folder that is shown may be another one by now.
+    follower: Follower,
+    /// When the folder was last read, and when it was last asked whether it
+    /// has to be.
     read_at: u64,
+    asked_at: u64,
     /// What time it is, more or less, and when the clock was last asked.
     now: Timestamp,
     clock_at: u64,
@@ -554,13 +561,14 @@ fn column_name(column: Column, in_bin: bool) -> &'static str {
 impl View {
     fn new(window: Rc<Window>, folder: &str) -> Self {
         let (width, height) = window.size();
-        let generation = fs::generation();
         // Asked for before the first kind is: a change in between is told.
         let kinds_watch = registry::Watch::new(types::BRANCH).ok();
         let kinds = Rc::new(RefCell::new(Kinds::default()));
         let things: Things = Rc::new(RefCell::new(Vec::new()));
         let disks = Disks::new();
-        let shown = &mut Shown { things: things.clone(), disks: disks.found.clone(), disk: Asking::nobody() };
+        let mut follower = Follower::new();
+        let shown =
+            &mut Shown { things: things.clone(), disks: disks.found.clone(), disk: Asking::nobody(), follower: &mut follower };
         let mut model = Explorer::new(folder, 1, shown);
         let namer = kinds.clone();
         let binned = things.clone();
@@ -596,8 +604,9 @@ impl View {
             new_open: false,
             new_closed: false,
             menu_for_search: false,
-            generation,
+            follower,
             read_at: time::uptime_ms(),
+            asked_at: time::uptime_ms(),
             now: fs::clock(),
             clock_at: time::uptime_ms(),
             stale: true,
@@ -1286,9 +1295,8 @@ impl View {
 
     /// Does something with the list that reads the disk.
     fn with_disk(&mut self, disk: Asking, read: impl FnOnce(&mut Explorer, &mut Shown)) {
-        // Asked first: a change that comes in the middle must not be missed.
-        self.generation = fs::generation();
-        read(&mut self.model, &mut Shown { things: self.things.clone(), disks: self.disks.found.clone(), disk });
+        let (things, disks) = (self.things.clone(), self.disks.found.clone());
+        read(&mut self.model, &mut Shown { things, disks, disk, follower: &mut self.follower });
         self.read_at = time::uptime_ms();
         self.read_clock();
         self.stale = true;
@@ -1305,18 +1313,22 @@ impl View {
 
     /// Reads the folder again, or asks again which disks there are.
     fn sync(&mut self) {
-        let generation = fs::generation();
         if self.in_computer() {
             self.ask_for_disks();
         } else if self.leave_if_gone() {
             return;
         }
         self.with_disk(Asking::nobody(), |model, disk| model.refresh(disk));
-        self.generation = generation;
     }
 
-    /// Looks whether something else changed the disk, or the day, and shows
-    /// what is there now.
+    /// Whether what is shown may be something else by now: the folder, or the
+    /// disks, on which every file that is written leaves less room.
+    fn has_news(&mut self) -> bool {
+        if self.in_computer() { self.disks.follower.has_news() } else { self.follower.has_news() }
+    }
+
+    /// Looks whether something else changed what is shown, or the day, and
+    /// shows what is there now.
     fn follow_disk(&mut self) {
         // The kinds of files are in the registry, and somebody may just
         // have called one of them something else.
@@ -1325,9 +1337,15 @@ impl View {
         }
         self.follow_disks();
         let now = time::uptime_ms();
-        if fs::generation() != self.generation && now.saturating_sub(self.read_at) >= SETTLE_MS {
+        let asks = now.saturating_sub(self.read_at.max(self.asked_at)) >= SETTLE_MS;
+        if asks {
+            self.asked_at = now;
             // What a shortcut leads to may have come or gone.
-            self.kinds.borrow_mut().forget_shortcuts();
+            if self.kinds.borrow_mut().have_news() {
+                self.stale = true;
+            }
+        }
+        if asks && self.has_news() {
             self.sync();
         } else if self.in_computer() && self.disks_are_busy() && now.saturating_sub(self.read_at) >= WATCH_MS {
             self.sync();

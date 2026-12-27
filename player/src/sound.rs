@@ -16,6 +16,7 @@ use duffos_player::list::{List, Repeat};
 use duffos_player::player::{Files, Player, Shown};
 use duffos_player::{Bytes, MediaError, Source, Stop};
 use duffos_sdk::files::{self as fs, FsError, Metadata, path};
+use duffos_sdk::follow::Follower;
 use duffos_sdk::gui::window::Poster;
 use duffos_sdk::programs::types;
 use duffos_sdk::sound::{Frame, Output, RATE};
@@ -149,7 +150,7 @@ struct Work {
     window: Poster,
     /// The folder that the list is of, and the count of the changes of the volume when it was
     /// looked at.
-    folder: Option<(String, u64)>,
+    folder: Option<(String, Follower)>,
 }
 
 impl Work {
@@ -233,7 +234,9 @@ impl Work {
         }
         let folder = path::parent(file);
         let file = found.map_or_else(|_| String::from(file), |found| path::join(folder, &found.name));
-        self.folder = Some((folder.into(), fs::generation()));
+        let mut follower = Follower::new();
+        follower.look_at([folder]);
+        self.folder = Some((folder.into(), follower));
         // It was opened by name, whatever that ends with; or it is not there, and he is told.
         self.player.set_list(with(&file, songs_of(folder)));
         self.player.play(self.player.list().find(&file).unwrap_or(0));
@@ -260,11 +263,12 @@ impl Work {
 
     /// Somebody may have put something into the folder, or have deleted it.
     fn look(&mut self) {
-        let Some((folder, generation)) = &mut self.folder else { return };
-        let now = fs::generation();
-        if *generation == now {
+        let Some((folder, follower)) = &mut self.folder else { return };
+        if !follower.has_news() {
             return;
         }
+        let mut now = Follower::new();
+        now.look_at([folder.as_str()]);
         let mut files = match fs::list(folder) {
             Ok(entries) => songs_among(folder, entries),
             // The folder was deleted.
@@ -273,7 +277,7 @@ impl Work {
             // about the files: the list stays, and they can be played when the disk is back.
             Err(_) => return,
         };
-        *generation = now;
+        *follower = now;
         // The one that is played may have a name that ends otherwise than those of songs.
         let list = self.player.list();
         if let Some(file) = list.current().and_then(|at| list.path(at)).filter(|file| fs::metadata(file).is_ok()) {

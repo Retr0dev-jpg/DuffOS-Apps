@@ -17,6 +17,7 @@ use duffos_archive::volume::{Answer, Contents, Failure, Inside, Kind, Progress, 
 use duffos_explorer::{Column, Explorer, Files, words};
 use duffos_sdk::drag::{self, Carried, Effect};
 use duffos_sdk::files::{self as fs, FsError, Metadata, Timestamp, path};
+use duffos_sdk::follow::Follower;
 use duffos_sdk::gui::canvas::{Canvas, Rect};
 use duffos_sdk::gui::font::{self, CELL_W, Weight};
 use duffos_sdk::gui::icons::{self, Icon};
@@ -123,10 +124,10 @@ struct View {
     kinds: RefCell<Kinds>,
     /// Why the archive is not shown.
     why: Option<Failure>,
-    /// The length and the time of the archive when it was read, and the count of
-    /// the changes of the volume when it was last looked at.
+    /// The length and the time of the archive when it was read, and what says
+    /// that they may be others by now.
     seen: Option<(u64, Option<Timestamp>)>,
-    generation: u64,
+    follower: Follower,
     now: Timestamp,
     waiting: Option<Waiting>,
     /// The button the keyboard is on, if it is not on the list.
@@ -164,7 +165,7 @@ impl View {
             kinds: RefCell::default(),
             why: None,
             seen: None,
-            generation: 0,
+            follower: Follower::new(),
             now: fs::clock(),
             waiting: None,
             on_button: None,
@@ -546,8 +547,9 @@ impl View {
 
     /// What the volume says about the archive.
     fn look(&mut self) -> Option<(u64, Option<Timestamp>)> {
-        self.generation = fs::generation();
-        fs::metadata(self.archive.as_deref()?).ok().map(|found| (found.size, found.modified))
+        let archive = self.archive.as_deref()?;
+        self.follower.look_at([archive]);
+        fs::metadata(archive).ok().map(|found| (found.size, found.modified))
     }
 
     /// Shows an archive.
@@ -618,7 +620,7 @@ impl View {
 
     /// Reads the archive again if somebody has changed it.
     fn follow(&mut self) {
-        if self.archive.is_none() || fs::generation() == self.generation {
+        if self.archive.is_none() || !self.follower.has_news() {
             return;
         }
         // Its disk may be gone. What is in the archive is known all the same, and it is read
@@ -626,7 +628,7 @@ impl View {
         if self.contents.is_some()
             && let Some(words) = self.archive.as_deref().and_then(act::what_became_of_disk)
         {
-            self.generation = fs::generation();
+            self.follower.look_at(self.archive.as_deref());
             self.seen = None;
             self.message = Some(words);
             self.stale = true;
@@ -791,7 +793,6 @@ impl View {
             })
         });
         self.contents = Some(contents);
-        self.generation = fs::generation();
         let copy = path::join(&into, &name);
         // Also if it did not come to its end: its folder is to go as well.
         self.opened.note(&mut Disk, &copy);

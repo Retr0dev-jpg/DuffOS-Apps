@@ -21,6 +21,7 @@ use duffos_explorer::cards::{Cards, Measures, Way};
 use duffos_explorer::ops::{self, Halt};
 use duffos_explorer::{several, words};
 use duffos_sdk::files::{self as fs, FsError, Metadata, path};
+use duffos_sdk::follow::Follower;
 use duffos_sdk::gui::canvas::Rect;
 use duffos_sdk::gui::font::{self, Weight};
 use duffos_sdk::gui::icons::{self, Icon};
@@ -75,6 +76,8 @@ pub(super) type Found = Rc<RefCell<Result<Vec<Volume>, FsError>>>;
 /// What the window knows about the disks of the computer, and what it waits for.
 pub(super) struct Disks {
     pub(super) found: Found,
+    /// Says when it may be otherwise by now.
+    pub(super) follower: Follower,
     /// A thread that asks which there are, and whether it is to ask again.
     asked: Option<Asked<Result<Vec<Volume>, FsError>>>,
     again: bool,
@@ -134,6 +137,7 @@ impl Disks {
     pub(super) fn new() -> Self {
         Self {
             found: Rc::new(RefCell::new(Ok(Vec::new()))),
+            follower: Follower::new(),
             asked: None,
             again: false,
             wanted: None,
@@ -464,6 +468,9 @@ impl View {
     /// Has a thread ask which disks there are. It mostly knows at once; one
     /// that is slow or broken is not waited for.
     pub(super) fn ask_for_disks(&mut self) {
+        // From here on: what comes in between is asked for again.
+        self.disks.follower.look_at([]);
+        self.disks.follower.and_at_everything();
         if self.disks.asked.is_some() {
             self.disks.again = true;
             return;
@@ -502,12 +509,10 @@ impl View {
     /// Shows the disks, with the one that is called `select` selected; an
     /// empty name stands for the one the system runs from.
     pub(super) fn show_disks(&mut self, select: Option<&str>) {
-        let generation = fs::generation();
         self.disks.top = 0;
         self.disks.wanted = None;
         self.ask_for_disks();
         self.with_disk(Asking::nobody(), |model, disk| model.go_to(COMPUTER, disk));
-        self.generation = generation;
         self.moved();
         if let Some(name) = select {
             self.select_disk(name);
@@ -537,12 +542,10 @@ impl View {
             return false;
         };
         test_line!("explorer", "{words}");
-        let generation = fs::generation();
         self.disks.top = 0;
         self.ask_for_disks();
         let gone = path::join(&path::join(path::ROOT, path::VOLUMES), name);
         self.with_disk(Asking::nobody(), |model, disk| model.leave(&gone, COMPUTER, disk));
-        self.generation = generation;
         self.moved();
         self.message = shown(&words);
         self.disks.gone = Some((name.into(), self.message.clone()));
@@ -562,9 +565,7 @@ impl View {
                 self.ask_for_disks();
             }
             if self.in_computer() {
-                let generation = self.generation;
                 self.with_disk(Asking::nobody(), |model, disk| model.refresh(disk));
-                self.generation = generation;
                 if let Some(name) = self.disks.wanted.take().filter(|_| self.model.selected().is_none()) {
                     self.select_disk(&name);
                 }
