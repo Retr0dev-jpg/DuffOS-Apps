@@ -39,8 +39,8 @@ int fclose(FILE *file);
 int fflush(FILE *file);
 FILE *tmpfile(void);
 /* Has the Command Prompt run a command while this program goes on, which reads what that writes ("r") or writes
-   what that reads ("w"). `pclose` waits for its end and answers like `system`. Without that the command
-   ends with this program at the latest. */
+   what that reads ("w"). `pclose` waits for its end and answers like `system`. Without that the command goes on
+   when this program has ended by itself; when something else has ended this program, the command is ended too. */
 FILE *popen(const char *command, const char *mode);
 int pclose(FILE *file);
 char *tmpnam(char *name);
