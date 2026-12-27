@@ -14,7 +14,9 @@ mod real {
     pub use duffos_sdk::mem::PAGE_BYTES;
 
     use duffos_sdk::abi::{FOREVER, HandleState, call, handle};
+    pub use duffos_sdk::process::Child;
     use duffos_sdk::process::{self, Command, Exit};
+    use duffos_sdk::stream::{self, Stream};
     use duffos_sdk::time::TimeZone;
     use duffos_sdk::{Error, fs, io, mem, random, sys, time as clock};
 
@@ -126,7 +128,29 @@ mod real {
     /// Has the Command Prompt run this line, and waits for the code that it ends with.
     pub fn run_prompt(line: &str) -> Result<i32, Error> {
         let (input, output, errors) = (io::stdin(), io::stdout(), io::stderr());
-        let child = Command::new(PROMPT).args(&["-c", line]).stdin(&input).stdout(&output).stderr(&errors).start()?;
+        ending(Command::new(PROMPT).args(&["-c", line]).stdin(&input).stdout(&output).stderr(&errors).start()?)
+    }
+
+    /// Has it run this line while this program goes on, which has one end of a pipe: with `is_read` what the line writes can be
+    /// read from the handle, and otherwise what is written there is what the line reads. The rest is as with [`run_prompt`].
+    pub fn begin_prompt(line: &str, is_read: bool) -> Result<(Child, u32), Error> {
+        let (reader, writer) = stream::pipe()?;
+        let (input, output, errors) = (io::stdin(), io::stdout(), io::stderr());
+        let prompt = Command::new(PROMPT).args(&["-c", line]).stderr(&errors);
+        let child = match is_read {
+            true => prompt.stdin(&input).stdout(&writer).start()?,
+            false => prompt.stdin(&reader).stdout(&output).start()?,
+        };
+        // One end stays open here. The other one goes, or nobody would ever come to the end of the pipe.
+        if is_read {
+            Ok((child, core::mem::ManuallyDrop::new(reader).handle()))
+        } else {
+            Ok((child, core::mem::ManuallyDrop::new(writer).handle()))
+        }
+    }
+
+    /// Waits until a program is over, and answers as a shell does with the code that it ended with.
+    pub fn ending(child: Child) -> Result<i32, Error> {
         Ok(match child.wait()? {
             Exit::Exited(code) => code,
             Exit::Killed => KILLED,
@@ -422,6 +446,21 @@ mod played {
     /// Leaves the part of the test that [`ends`] was given.
     pub fn exit(code: i32) -> ! {
         std::panic::resume_unwind(Box::new(Ended(code)))
+    }
+
+    /// A program that was started, and has ended with this code.
+    pub struct Child(i32);
+
+    /// The same, but the command is what can be read from the handle, or something else is written there.
+    pub fn begin_prompt(line: &str, is_read: bool) -> Result<(Child, u32), Error> {
+        let (contents, flags) = if is_read { (line.as_bytes(), handle::READ) } else { (&b""[..], handle::WRITE) };
+        let contents = Rc::new(RefCell::new(contents.to_vec()));
+        let handle = with(|system| system.add(Handle { contents, name: String::new(), flags, kind: handle::PIPE, place: 0 }));
+        Ok((Child(line.len() as i32), handle))
+    }
+
+    pub fn ending(child: Child) -> Result<i32, Error> {
+        Ok(child.0)
     }
 
     struct Ended(i32);

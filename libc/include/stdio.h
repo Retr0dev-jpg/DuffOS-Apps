@@ -38,6 +38,11 @@ FILE *freopen(const char *__restrict path, const char *__restrict mode, FILE *__
 int fclose(FILE *file);
 int fflush(FILE *file);
 FILE *tmpfile(void);
+/* Has the Command Prompt run a command while this program goes on, which reads what that writes ("r") or writes
+   what that reads ("w"). `pclose` waits for its end and answers like `system`. Without that the command
+   ends with this program at the latest. */
+FILE *popen(const char *command, const char *mode);
+int pclose(FILE *file);
 char *tmpnam(char *name);
 int remove(const char *path);
 int rename(const char *from, const char *to);

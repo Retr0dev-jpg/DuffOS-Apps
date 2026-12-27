@@ -26,6 +26,8 @@ files = lua.c
 switches = -DLUA_COMPAT_5_3
 # Lua asks for a line only where somebody types, and runs what it reads as one script where it does not.
 switches = -include unistd.h -Dlua_stdin_is_tty()=isatty(0)
+# `io.popen` is there, as on a system like Unix.
+switches = -Dl_popen(L,c,m)=(fflush(NULL),popen(c,m)) -Dl_pclose(L,file)=(pclose(file))
 # Where `require` looks: in the folder that Lua is installed in, which it may always read, and where the user stands. Without this
 # it would look in /usr/local first, and the user would be asked whether Lua may read his files before anything was
 # found. Nothing that is written in C can be loaded, and Lua says so if somebody tries.

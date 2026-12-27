@@ -61,6 +61,8 @@ pub struct File {
     waits: usize,
     is_at_end: bool,
     has_failed: bool,
+    /// The program at the other end, if this is one of `popen`.
+    child: Option<system::Child>,
 }
 
 impl File {
@@ -78,6 +80,7 @@ impl File {
             waits: 0,
             is_at_end: false,
             has_failed: false,
+            child: None,
         }
     }
 
@@ -517,6 +520,26 @@ unsafe fn open(path: *const c_char, mode: *const c_char) -> Option<File> {
     Some(File::new(handle, can_read, can_write, appends, None))
 }
 
+/// Has the Command Prompt run a command, whose output can be read from the file or whose input it is.
+///
+/// # Safety
+///
+/// Both end with a zero byte.
+unsafe fn open_prompt(command: *const c_char, mode: *const c_char) -> Option<File> {
+    // SAFETY: the caller's promise.
+    let (command, mode) = unsafe { (text_at(command), text_at(mode)) };
+    // A pipe goes one way.
+    let (_, is_read, is_written, _) = mode_of(mode).filter(|(_, can_read, can_write, _)| can_read != can_write).or_else(|| {
+        error::set(EINVAL);
+        None
+    })?;
+    let begun = core::str::from_utf8(command).map_err(|_| Error::BadText).and_then(|line| system::begin_prompt(line, is_read));
+    let (child, handle) = begun.map_err(error::told).ok()?;
+    let mut file = File::new(handle, is_read, is_written, false, None);
+    file.child = Some(child);
+    Some(file)
+}
+
 /// Gives an open file an address, or closes it again if there is no memory for that.
 fn placed(mut file: File) -> *mut File {
     // SAFETY: the reference is gone when the function is left, and nothing here looks at the list otherwise.
@@ -641,6 +664,32 @@ exported! {
         // SAFETY: nobody uses the file any more, as C has it.
         unsafe { let_go(file) };
         answer(is_good)
+    }
+
+    /// Has the Command Prompt run a command while this program goes on. With `r` the file is what the command
+    /// writes, and with `w` what it reads; everything else of it is as with `system`.
+    fn popen(command: *const c_char, mode: *const c_char) -> *mut File {
+        // SAFETY: the caller's promise.
+        unsafe { open_prompt(command, mode) }.map_or(null_mut(), placed)
+    }
+
+    /// Closes a file of `popen`, waits until the command is over, and answers as `system` does.
+    fn pclose(file: *mut File) -> c_int {
+        // SAFETY: see above.
+        let Some(child) = (unsafe { (*file).child.take() }) else {
+            error::set(EINVAL);
+            return -1;
+        };
+        // What could not be written any more is nothing against how the command has ended.
+        // SAFETY: nobody uses the file any more, as C has it.
+        unsafe {
+            (*file).close();
+            let_go(file);
+        }
+        system::ending(child).unwrap_or_else(|error| {
+            error::told(error);
+            -1
+        })
     }
 
     /// Hands over what was written to a file, or to all of them.
@@ -1234,6 +1283,36 @@ mod tests {
             assert_eq!((rename(c"/a".as_ptr(), c"/b".as_ptr()), error::get()), (EOF, ENOENT));
             assert_eq!((remove(c"/b".as_ptr()), remove(c"/b".as_ptr())), (0, EOF));
         }
+    }
+
+    #[test]
+    fn a_command_is_read_from_or_written_to() {
+        begin(b"", handle::FILE, handle::FILE);
+        let open = with(|system| system.open());
+        // SAFETY: as above.
+        unsafe {
+            // What it "writes" here is itself, and it "ends" with its length.
+            let file = popen(c"echo Anna\necho Eve".as_ptr(), c"r".as_ptr());
+            assert_eq!((line(file, 100).as_deref(), fputc(65, file)), (Some("echo Anna\n"), EOF));
+            assert_eq!((line(file, 100).as_deref(), line(file, 100)), (Some("echo Eve"), None));
+            assert_eq!(pclose(file), 18);
+
+            let file = popen(c"sort".as_ptr(), c"w".as_ptr());
+            let there = with(|system| system.contents((*file).handle));
+            assert_eq!((fputs(c"Bruno\n".as_ptr(), file) >= 0, there.borrow().len()), (true, 0));
+            assert_eq!((pclose(file), there.borrow().as_slice()), (4, &b"Bruno\n"[..]));
+
+            // It is a file like any other, also for whoever closes it so, and nothing else is a command.
+            assert_eq!(fclose(popen(c"dir".as_ptr(), c"r".as_ptr())), 0);
+            let file = tmpfile();
+            assert_eq!((pclose(file), error::get()), (-1, EINVAL));
+            assert_eq!(fclose(file), 0);
+            for mode in [c"r+", c"", c"x"] {
+                assert_eq!((popen(c"dir".as_ptr(), mode.as_ptr()).is_null(), error::get()), (true, EINVAL));
+            }
+            assert!(popen(c"\xFF".as_ptr(), c"r".as_ptr()).is_null());
+        }
+        assert_eq!(with(|system| system.open()), open);
     }
 
     /// Reading, writing and going elsewhere in any order, next to a row of bytes that is known to be right.

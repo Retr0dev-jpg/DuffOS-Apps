@@ -234,6 +234,30 @@ void dates(void)
     CHECK(start >= 0 && clock() >= start && start < 600 * CLOCKS_PER_SEC);
 }
 
+/* Commands that run beside this program, one in front of it and one behind it, and both at a time. */
+static void commands(void)
+{
+    char line[64];
+    int count = 0;
+    FILE *numbers = popen("seq 20000", "r"), *lines;
+
+    CHECK(numbers != NULL);
+    lines = popen("sort -n -r | head -n 1 > /tmp/every-4.txt; exit 4", "w");
+    CHECK(lines != NULL);
+    if (numbers == NULL || lines == NULL)
+        return;
+    while (fgets(line, sizeof line, numbers) != NULL) {
+        count++;
+        fputs(line, lines);
+    }
+    CHECK(count == 20000 && feof(numbers) && !ferror(lines));
+    CHECK(pclose(numbers) == 0);
+    CHECK(pclose(lines) == 4);
+    lines = fopen("/tmp/every-4.txt", "r");
+    CHECK(lines != NULL && fgets(line, sizeof line, lines) != NULL && strcmp(line, "20000\n") == 0);
+    CHECK(lines != NULL && fclose(lines) == 0 && remove("/tmp/every-4.txt") == 0);
+}
+
 void surroundings(const char *program)
 {
     static const struct {
@@ -259,4 +283,5 @@ void surroundings(const char *program)
         CHECK(code == ends[index].code);
     }
     CHECK(system("/no/such/program.app") != 0);
+    commands();
 }
