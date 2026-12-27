@@ -7,7 +7,7 @@ use duffos_sdk::notify::{self, Kind, Notification};
 use duffos_sdk::process::{self, Level};
 use duffos_sdk::{files, test_line, time};
 
-use crate::place::{Found, Here, State};
+use crate::place::{Found, Here, Opening, State};
 use crate::words;
 use crate::work::{self, Job, Outcome};
 
@@ -18,7 +18,7 @@ const CHECKED_MS: u64 = 5000;
 /// that is over sooner or later, and nobody waits for this program.
 fn look(here: &Here) -> Found {
     loop {
-        let found = here.look(true);
+        let found = here.look(Opening::Quietly);
         if found.volume.as_ref().is_none_or(|volume| volume.progress.is_none()) {
             return found;
         }
@@ -49,7 +49,13 @@ pub fn run() -> i32 {
         }
         Today::Say(obstacle) => {
             let disk = here.disk();
+            let is_locked = found.as_ref().is_some_and(Found::is_locked);
             let (title, text) = match found.map(|found| found.state) {
+                _ if is_locked => {
+                    // The desktop begins it when the disk is there.
+                    let text = tf!("A backup is due. It is made as soon as the disk {disk} is opened with its password.", disk = disk);
+                    (tr("The disk for the backup is locked"), text)
+                }
                 _ if obstacle == Obstacle::Missing => {
                     let text = tf!("A backup is due. It is made as soon as the disk {disk} is plugged in.", disk = disk);
                     (tr("The disk for the backup is not here"), text)

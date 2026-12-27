@@ -13,7 +13,7 @@ use duffos_sdk::gui::window::Poster;
 use duffos_sdk::lang::{ENGLISH, Said};
 use duffos_sdk::system::{self, LogLevel};
 use duffos_sdk::{Error, random, test_line, users};
-use duffos_setup::{Done, Entry, Failed, Plan, Repaired, Source, Step, Tools, Way, Why, install};
+use duffos_setup::{Done, Entry, Failed, Lock, Plan, Repaired, Source, Step, Tools, Way, Why, install};
 
 use crate::people::Whose;
 
@@ -62,9 +62,16 @@ fn log(level: LogLevel, text: &str) {
 }
 
 /// Begins to do what the plan says, which was made for the files and settings of `whose`.
-/// `disk` has the claims for it; they go back when the installation is over. The window of
-/// `poster` hears of every step.
-pub fn start(plan: Plan, whose: Whose, mut disk: OpenDisk, number: u32, poster: Poster) -> Result<Running, Error> {
+/// `disk` has the claims for it; they go back when the installation is over. A volume that the
+/// plan says is encrypted has this `lock`. The window of `poster` hears of every step.
+pub fn start(
+    plan: Plan,
+    whose: Whose,
+    lock: Option<Lock>,
+    mut disk: OpenDisk,
+    number: u32,
+    poster: Poster,
+) -> Result<Running, Error> {
     let job = match plan.way() {
         Way::Repair(_) => Job::Repair,
         Way::Bring(_) => Job::Bring,
@@ -76,15 +83,16 @@ pub fn start(plan: Plan, whose: Whose, mut disk: OpenDisk, number: u32, poster: 
         Job::Bring => Step::Boot,
     };
     Running::start("installing", poster, first, job == Job::Install, move |progress| {
-        let result = whose.of_this_system(|system| carry_out(&plan, system, &mut disk, number, job, progress));
-        // Whoever looks at the disk next finds it free.
-        drop(disk);
+        let result = whose.of_this_system(|system| carry_out(&plan, lock.as_ref(), system, &mut disk, number, job, progress));
+        // Whoever looks at the disk next finds it free, and its key is known to nobody here.
+        drop((disk, lock));
         result
     })
 }
 
 fn carry_out(
     plan: &Plan,
+    lock: Option<&Lock>,
     system: &mut dyn Source,
     disk: &mut OpenDisk,
     number: u32,
@@ -105,7 +113,7 @@ fn carry_out(
             format!("Repairing DuffOS {version} on disk {number} (partition {part}), and bringing version {newer}")
         }
     };
-    log(LogLevel::Info, &begins);
+    log(LogLevel::Info, &if lock.is_some() { format!("{begins}, encrypted") } else { begins });
     let mut before: Option<Step> = None;
     let mut has_copied = false;
     let mut say = |step: Step, done: u64, all: u64| {
@@ -138,6 +146,7 @@ fn carry_out(
                 let _ = random::fill(&mut bytes);
                 bytes
             },
+            lock,
             firmware: firmware.as_mut().map(|firmware| firmware as &mut dyn Variables),
             say: &mut say,
             stop: &mut || progress.is_to_stop(),

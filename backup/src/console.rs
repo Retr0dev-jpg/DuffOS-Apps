@@ -11,7 +11,7 @@ use duffos_fs::path;
 use duffos_sdk::lang::{shown, t, tf, tr};
 use duffos_sdk::{env, println};
 
-use crate::place::{Found, Here, State, is_in};
+use crate::place::{Found, Here, Opening, State, is_in};
 use crate::words::{self, Told};
 use crate::work::{self, Job, Outcome, Wish};
 use crate::{NOT_ALL, NOT_UNDERSTOOD};
@@ -75,6 +75,7 @@ fn trouble(here: &Here, found: &Found) -> Option<String> {
         State::Ready => return None,
         State::NotChosen => tr("No disk for the backups was chosen yet. That is done in the window of Backup.").into(),
         State::Missing => tf!("The disk {disk} is not here.", disk = disk),
+        State::Unusable(_) if found.is_locked() => tf!("The disk {disk} is locked.", disk = disk),
         State::Unusable(why) => tf!("Nothing can be written to {disk}: {why}.", disk = disk, why = shown(why)),
         State::Empty | State::Strange => tf!("There are no backups of this computer on {disk}.", disk = disk),
         State::Failed(error) => shown(error).to_string(),
@@ -88,10 +89,10 @@ fn named(backups: &[Name], name: &str) -> Option<Name> {
 /// Does what was asked for. Returns the code to end with.
 pub fn run(asked: &Asked<'_>) -> i32 {
     let mut here = Here::read(false);
-    let found = here.look(true);
+    let found = here.look(Opening::Asking);
     let trouble = trouble(&here, &found);
     // What is there can be read from a disk that nothing can be written to.
-    let only_reads = !matches!(asked, Asked::Now) && matches!(found.state, State::Unusable(_));
+    let only_reads = !matches!(asked, Asked::Now) && matches!(found.state, State::Unusable(_)) && !found.is_closed();
     if let Some(trouble) = trouble.filter(|_| !only_reads) {
         return complain(&trouble);
     }

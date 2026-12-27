@@ -45,5 +45,6 @@ pages! {
     pointer::Pointer,
     permissions::Permissions,
     users::Users,
+    encryption::Encryption,
     bluetooth::BluetoothPage,
 }

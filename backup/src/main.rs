@@ -45,7 +45,7 @@ use duffos_sdk::{env, files, println, process, test_line};
 
 use acts::{Doing, Menu, Preparing};
 use browse::Browse;
-use place::{Found, Here};
+use place::{Found, Here, Opening};
 use work::Running;
 
 /// The picture of the program: a safe with a clock in its door.
@@ -129,9 +129,10 @@ struct App {
     has_looked: bool,
     /// Something else was chosen since the look began, and it has to be looked at once more.
     again: bool,
-    /// The next look opens the disk with the backups, if it is only closed: somebody has just
-    /// asked for it. Otherwise it was closed by somebody, and that is how it stays.
-    opens: bool,
+    /// What the next look does about the disk with the backups, if it is closed. It opens it when
+    /// somebody has just asked for that. Otherwise it was closed by somebody, and that is how it
+    /// stays.
+    opening: Opening,
     /// How many changes there had been to any volume by then.
     generation: u64,
     /// The folders as they are on their page.
@@ -165,11 +166,11 @@ impl App {
         }
         self.generation = files::generation();
         let is_everybodys = self.here.scope == Scope::Everybody;
-        let opens = core::mem::take(&mut self.opens);
+        let opening = core::mem::take(&mut self.opening);
         let poster = self.window.poster();
         let look = move || {
             let here = Here::read(is_everybodys);
-            let found = here.look(opens);
+            let found = here.look(opening);
             let volumes = duffos_sdk::volumes::for_people(duffos_sdk::volumes::list().unwrap_or_default());
             Look { here, found, volumes, is_busy: lock::is_taken() }
         };
@@ -289,7 +290,7 @@ impl App {
             }
             (Key::Escape, _) => self.escape(),
             (Key::Function(5), _) if self.page == Page::Main => {
-                self.opens = true;
+                self.opening = Opening::Asking;
                 self.look();
             }
             (Key::Backspace, _) if self.page == Page::Browse => self.go_up(),
@@ -492,7 +493,7 @@ fn main() -> i32 {
         looking: None,
         has_looked: false,
         again: false,
-        opens: true,
+        opening: Opening::Quietly,
         generation: 0,
         folders: Vec::new(),
         browse: None,

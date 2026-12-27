@@ -121,6 +121,12 @@ enum Kind {
     Eject,
 }
 
+/// Opens a volume. For one that is encrypted the system asks for the password, and it stays
+/// locked if nobody types it.
+fn opened(id: u32) -> Result<(), FsError> {
+    volumes::open(id).map_err(|error| if error == Error::Cancelled { FsError::Locked } else { fs::error(error) })
+}
+
 impl Disks {
     pub(super) fn new() -> Self {
         Self {
@@ -630,6 +636,8 @@ impl View {
             (Kind::Open, Ok(())) if self.in_computer() => self.go_to(&check::path_of(&disk)),
             (Kind::Open, Ok(())) => {}
             (Kind::OpenToCheck, Ok(())) => self.begin_check(&disk, false),
+            // Whoever has left the question about its password knows why it is closed.
+            (Kind::Open | Kind::OpenToCheck, Err(FsError::Locked)) => {}
             (Kind::Open | Kind::OpenToCheck, Err(error)) => {
                 let title = tf!("{disk} was not opened", disk = disk.title());
                 self.tell(&title, explain(error));
@@ -654,11 +662,11 @@ impl View {
             self.say_until_checked(&tf!("{disk} can be opened when the check is over.", disk = disk.title()));
         } else if let Some(folder) = &disk.path {
             self.go_to(folder);
-        } else if !disk.can_be_opened() || disk.needs_password() {
+        } else if !disk.can_be_opened() {
             self.say(&tf!("{disk} cannot be opened: {why}", disk = disk.title(), why = shown(&about(&disk))));
         } else if !self.is_at_work() {
             let (id, what) = (disk.id, tf!("Opening {disk}...", disk = disk.title()));
-            self.begin(disk, Kind::Open, &what, move || volumes::open(id).map_err(fs::error));
+            self.begin(disk, Kind::Open, &what, move || opened(id));
         }
     }
 
@@ -698,7 +706,7 @@ impl View {
             self.begin_check(&disk, false);
         } else {
             let (id, what) = (disk.id, tf!("Opening {disk}...", disk = disk.title()));
-            self.begin(disk, Kind::OpenToCheck, &what, move || volumes::open(id).map_err(fs::error));
+            self.begin(disk, Kind::OpenToCheck, &what, move || opened(id));
         }
     }
 

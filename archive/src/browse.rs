@@ -4,8 +4,8 @@
 //! Nothing long is done here: unpacking and adding are the work of another start
 //! of the program, with a window of its own ([`crate::job`]), so that one can go
 //! on looking. Only the archive is read here, and a file that is opened is
-//! unpacked: a double click shows a copy of it from the folder for what is only
-//! needed for a while.
+//! unpacked: a double click shows a copy of it, which is there as long as this
+//! window is ([`crate::opened`]).
 
 use alloc::rc::Rc;
 use alloc::string::{String, ToString};
@@ -31,6 +31,7 @@ use duffos_sdk::programs::Content;
 use duffos_sdk::{clipboard, env, test_line, time};
 use files::{Disk, Kinds, Opening, act};
 
+use crate::opened::Opened;
 use crate::{console, work};
 
 // --- Measures ----------------------------------------------------------------
@@ -136,6 +137,10 @@ struct View {
     /// Files are carried over the window, and would be added.
     takes: bool,
     message: Option<Said>,
+    /// The copies that were opened, and whether somebody has changed one of them, by the count of
+    /// the changes of the volume when that was looked at last.
+    opened: Opened,
+    looked: u64,
     stale: bool,
     title: String,
     /// What the tests were told last.
@@ -168,6 +173,8 @@ impl View {
             scrollbar: Scrollbar::new(true),
             takes: false,
             message: None,
+            opened: Opened::new(),
+            looked: 0,
             stale: true,
             title: String::new(),
             told: String::new(),
@@ -585,6 +592,30 @@ impl View {
         self.stale = true;
     }
 
+    /// Says that there is something to be lost if a copy was changed: it goes with the window.
+    fn follow_copies(&mut self) {
+        let generation = fs::generation();
+        if generation != self.looked {
+            self.looked = generation;
+            self.window.set_unsaved(!self.opened.own(&mut Disk).is_empty());
+        }
+    }
+
+    /// Whether the window may close, and the copies with it. Asks if one of them was changed, or
+    /// something was saved beside them.
+    fn may_close(&mut self) -> bool {
+        let own = self.opened.own(&mut Disk);
+        let text = match (&own.changed[..], &own.added[..]) {
+            ([], []) => return true,
+            ([name], []) => tf!("You have changed the copy of {name}. It is deleted with this window, and the archive has {name} as it was.", name = name),
+            ([], [name]) => tf!("You have saved {name} beside what you have opened here. It is deleted with this window, and is not in the archive.", name = name),
+            (changed, added) => tf!("You have changed or saved {count} files where the copies are. They are deleted with this window, and the archive has nothing of that.", count = changed.len() + added.len()),
+        };
+        self.window.close_prompting();
+        let dialog = Dialog::confirm(tr("Delete what you have changed?"), &text, &[tr("Delete"), tr("Cancel")]);
+        self.ask(dialog.careful().for_closing()).is_some()
+    }
+
     /// Reads the archive again if somebody has changed it.
     fn follow(&mut self) {
         if self.archive.is_none() || fs::generation() == self.generation {
@@ -738,7 +769,9 @@ impl View {
 
     /// Unpacks a file to where it is only for a while. Returns the path.
     fn copy_of(&mut self, entry: &Metadata) -> Result<String, Failure> {
-        let into = path::join(files::archive::temporary(), Kind::stem(self.name()));
+        // It is called as a file here can be called.
+        let name = duffos_archive::safe_name(&entry.name)?;
+        let into = self.opened.folder_for(&mut Disk, Kind::stem(self.name()), &name)?;
         let heading = tf!("Opening {name}...", name = entry.name);
         let folder = String::from(self.folder());
         let Some(contents) = self.contents.take() else { return Err(Failure::Disk(FsError::NotFound)) };
@@ -759,9 +792,10 @@ impl View {
         });
         self.contents = Some(contents);
         self.generation = fs::generation();
-        // It is called as a file here can be called.
-        let name = duffos_archive::safe_name(&entry.name)?;
-        result.map(|()| path::join(&into, &name))
+        let copy = path::join(&into, &name);
+        // Also if it did not come to its end: its folder is to go as well.
+        self.opened.note(&mut Disk, &copy);
+        result.map(|()| copy)
     }
 
     fn open_copy(&mut self, entry: &Metadata, copy: &str) {
@@ -956,8 +990,13 @@ impl View {
     /// Takes an event. `false` ends the program.
     fn handle(&mut self, event: WindowEvent) -> bool {
         match event {
-            // There is nothing here that could be lost.
-            WindowEvent::Close | WindowEvent::CloseRequest => return false,
+            WindowEvent::Close => return false,
+            WindowEvent::CloseRequest => {
+                if self.may_close() {
+                    return false;
+                }
+                self.window.close_declined();
+            }
             WindowEvent::Resized => {
                 let (width, height) = self.window.size();
                 self.size = (width as i32, height as i32);
@@ -1089,6 +1128,7 @@ pub fn run(window: Rc<Window>, archive: Option<String>) {
     }
     loop {
         view.follow();
+        view.follow_copies();
         view.refresh();
         let Some(mut event) = view.window.next_event_timeout(WATCH_MS) else { continue };
         // Everything that has piled up, before the window is drawn again.

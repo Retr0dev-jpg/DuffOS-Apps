@@ -14,10 +14,13 @@
 //!    will be. Only now does the program ask the system for the parts of the disk
 //!    that the plan writes to, and for no others ([`OpenDisk::claim`]). The system
 //!    refuses every write anywhere else, whatever goes wrong here.
-//! 4. Where everything is erased, once more in a panel, with the keyboard on
+//! 4. If the disk is to be encrypted: the recovery key, to be written down, and on the
+//!    next page typed back. The password of the disk the system asks for itself, in its
+//!    own panel, when the installation is begun; it does not come by here.
+//! 5. Where everything is erased, once more in a panel, with the keyboard on
 //!    "Cancel".
-//! 5. The installation, which can be stopped until the boot files are written.
-//! 6. What came of it.
+//! 6. The installation, which can be stopped until the boot files are written.
+//! 7. What came of it.
 //!
 //! Up to the last "yes" nothing is written, and "Cancel" ends the program. Nothing
 //! is chosen beforehand that takes something from anybody, and Enter on the page
@@ -50,18 +53,19 @@ use alloc::vec::Vec;
 use drives::disks::{self, name_of};
 use drives::picture::LINE;
 use duffos_sdk::disk::{NotTaken, OpenDisk};
+use duffos_sdk::disklock::{self, Zeroizing};
 use duffos_sdk::gui::canvas::Rect;
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
-use duffos_sdk::gui::widgets::{Dialog, Scrollbar};
-use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
+use duffos_sdk::gui::widgets::{Dialog, Edited, Scrollbar, TextField};
+use duffos_sdk::gui::window::{Cursor, MouseButton, Window, WindowEvent};
 use duffos_sdk::lang::{Said, Word, locale, shown, t, tf, tr};
 use duffos_sdk::notify::{self, Kind, Notification};
 use duffos_sdk::thread::{self, JoinHandle};
 use duffos_sdk::{Error, boot, println, rights, system, test_line};
-use duffos_setup::{DiskView, Done, Entry, Failed, Left, Plan, Reason, Run, Way, Ways, Why};
+use duffos_setup::{DiskView, Done, Entry, Failed, Left, Lock, Plan, Reason, Run, Way, Ways, Why};
 
 use computer::{Candidate, Computer};
-use pages::{AGREE, ALONG, FAT32, OTHERS, about_disk, title_of};
+use pages::{AGREE, ALONG, FAT32, OTHERS, about_disk, encrypted_words, title_of};
 use ways::Boxes;
 use work::Running;
 
@@ -87,6 +91,10 @@ enum Page {
     Where,
     How,
     Ready,
+    /// The recovery key of a disk that is to be encrypted.
+    Key,
+    /// The same key, as it was written down.
+    KeyBack,
     Working,
     End,
 }
@@ -105,10 +113,13 @@ enum Stop {
     /// The box about files and settings, and the one about those of the other users.
     Along,
     Others,
-    /// The box about the file system.
+    /// The box about the file system, and the one about the encryption.
     Fat32,
+    Encrypted,
     /// The box about what is erased.
     Agree,
+    /// Where the recovery key is typed.
+    Typed,
     /// A button at the lower right, by its number from the left. The first goes on,
     /// the last ends the program.
     Button(usize),
@@ -147,9 +158,16 @@ struct App {
     ways: Option<Ways>,
     boxes: Boxes,
     ready: Option<Ready>,
+    /// The recovery key of the disk, as it is shown, and what was typed of it afterwards.
+    key: Option<Zeroizing<String>>,
+    typed: TextField,
+    /// What is wrong with what was typed.
+    wrong: Option<String>,
     running: Option<Running>,
     /// What is being done, or was, is a repair.
     is_repair: bool,
+    /// The disk is being encrypted, or was.
+    is_encrypted: bool,
     outcome: Option<Outcome>,
     /// Somebody wants to close the window while the disk is written to.
     was_warned: bool,
@@ -171,6 +189,12 @@ struct App {
 /// How a box shows in the lines for the test scenarios.
 fn mark(ticked: bool) -> char {
     if ticked { 'x' } else { ' ' }
+}
+
+/// The field that the recovery key is typed into. Whoever reads it off a piece of paper sees
+/// what he types, and it is wiped afterwards.
+fn field_for_the_key() -> TextField {
+    TextField::new("").masked(true).readable()
 }
 
 impl App {
@@ -245,6 +269,7 @@ impl App {
     fn go_to_ways(&mut self) {
         // What was claimed for the plan goes back.
         self.ready = None;
+        self.forget_key();
         self.page = Page::How;
         self.focus = Stop::List;
         self.scrolled = 0;
@@ -336,11 +361,91 @@ impl App {
         self.ready.as_ref().is_some_and(|ready| ready.plan.is_ok() && ready.disk.is_some() && is_agreed(ready))
     }
 
-    /// Asks once more if a disk is to be erased, and begins.
-    fn begin(&mut self) {
+    /// How many bytes are to be encrypted, if the plan says so.
+    fn encrypted_bytes(&self) -> Option<u64> {
+        self.ready.as_ref()?.plan.as_ref().ok()?.encrypted_bytes()
+    }
+
+    /// The plan is read, and agreed to.
+    fn go_on_from_plan(&mut self) {
         if !self.can_begin() {
             return;
         }
+        if self.encrypted_bytes().is_some() { self.show_key() } else { self.begin(None) }
+    }
+
+    /// The recovery key, for writing it down. It stays the same as long as it is about the same
+    /// disk, for whoever goes back and forth.
+    fn show_key(&mut self) {
+        if self.key.is_none() {
+            match disklock::new_recovery_key() {
+                Ok(key) => self.key = Some(key),
+                Err(error) => return self.show_end(Outcome::NotBegun(error)),
+            }
+        }
+        self.page = Page::Key;
+        // On no button: Enter may still be held down from the page before.
+        self.focus = Stop::Words;
+        if let Some(key) = &self.key {
+            test_line!("setup", "recovery key: {}", **key);
+        }
+    }
+
+    /// Asks the key back: one that nobody has written down is worse than none.
+    fn ask_key_back(&mut self) {
+        self.page = Page::KeyBack;
+        self.typed = field_for_the_key();
+        self.wrong = None;
+        self.focus = Stop::Typed;
+    }
+
+    /// What was said about the key that was typed holds no longer once it is another.
+    fn look_at_typed(&mut self, edited: Edited) {
+        if edited == Edited::Text {
+            self.wrong = None;
+        }
+    }
+
+    /// The key is not needed any more, or it is about another disk now.
+    fn forget_key(&mut self) {
+        self.key = None;
+        self.typed = field_for_the_key();
+        self.wrong = None;
+    }
+
+    /// Looks at the key that was typed. If it is the one that was shown, the system asks for the
+    /// password, and the installation begins.
+    fn take_key(&mut self) {
+        let (Some(key), Some(bytes)) = (&self.key, self.encrypted_bytes()) else {
+            return;
+        };
+        if let Err(why) = disklock::compare(key, self.typed.secret().unwrap_or_default()) {
+            test_line!("setup", "says: {why}");
+            self.wrong = Some(why);
+            self.focus = Stop::Typed;
+            return;
+        }
+        self.wrong = None;
+        // The page is seen behind the panel of the system.
+        self.draw();
+        let Some(key) = &self.key else {
+            return;
+        };
+        let lock = match disklock::create(bytes, key) {
+            Ok(made) => Lock::new(made.key, bytes, &made.area),
+            // Whoever leaves the question about the password is where he was before it.
+            Err(Error::Cancelled) => return,
+            Err(error) => return self.show_end(Outcome::NotBegun(error)),
+        };
+        match lock {
+            Ok(lock) => self.begin(Some(lock)),
+            // The system has just made it.
+            Err(_) => self.show_end(Outcome::NotBegun(Error::Corrupt)),
+        }
+    }
+
+    /// Asks once more if a disk is to be erased, and begins.
+    fn begin(&mut self, lock: Option<Lock>) {
         if self.ready.as_ref().is_some_and(|ready| ready.way == Way::Erase) && !self.is_sure() {
             return;
         }
@@ -351,11 +456,13 @@ impl App {
             return;
         };
         self.is_repair = way.is_repair();
+        self.is_encrypted = lock.is_some();
+        self.forget_key();
         self.page = Page::Working;
         self.focus = Stop::Button(0);
         // From here on the system asks before it ends this program.
         self.window.set_unsaved(true);
-        match work::start(plan, self.boxes.whose(), disk, number, self.window.poster()) {
+        match work::start(plan, self.boxes.whose(), lock, disk, number, self.window.poster()) {
             Ok(running) => self.running = Some(running),
             Err(error) => self.show_end(Outcome::NotBegun(error)),
         }
@@ -463,6 +570,9 @@ impl App {
                 if matches!(done.entry, Entry::Made(_)) {
                     words.push(tr("From now on the computer starts DuffOS from this disk.").into());
                 }
+                if self.is_encrypted {
+                    words.push(tr("It asks for the password of the disk first.").into());
+                }
                 if self.is_live {
                     words.push(tr("Take out the medium you started the computer from, and restart.").into());
                 }
@@ -540,10 +650,25 @@ impl App {
                 test_line!("setup", "box ({}) {OTHERS}", mark(self.boxes.others));
                 self.make_plan(way);
             }
+            // FAT32 is for other systems, which cannot read what is encrypted: one or the other.
             (Stop::Fat32, Some(ready)) => {
                 let way = ready.way;
                 self.boxes.fat32 = !self.boxes.fat32;
                 test_line!("setup", "box ({}) {FAT32}", mark(self.boxes.fat32));
+                if self.boxes.fat32 && self.boxes.encrypted {
+                    self.boxes.encrypted = false;
+                    test_line!("setup", "box ( ) {}", encrypted_words(way));
+                }
+                self.make_plan(way);
+            }
+            (Stop::Encrypted, Some(ready)) => {
+                let way = ready.way;
+                self.boxes.encrypted = !self.boxes.encrypted;
+                test_line!("setup", "box ({}) {}", mark(self.boxes.encrypted), encrypted_words(way));
+                if self.boxes.encrypted && self.boxes.fat32 {
+                    self.boxes.fat32 = false;
+                    test_line!("setup", "box ( ) {FAT32}");
+                }
                 self.make_plan(way);
             }
             (Stop::Agree, Some(ready)) => {
@@ -566,12 +691,19 @@ impl App {
         let is_last = button + 1 == self.buttons().len();
         match (self.page, button) {
             (Page::Looking, _) => return is_last,
-            (Page::Where | Page::How | Page::Ready, _) if is_last => return true,
+            (Page::Where | Page::How | Page::Ready | Page::Key | Page::KeyBack, _) if is_last => return true,
             (Page::Where, _) => self.show_ways(),
             (Page::How, 0) => self.show_plan(),
             (Page::How, _) => self.go_to_disks(),
-            (Page::Ready, 0) => self.begin(),
+            (Page::Ready, 0) => self.go_on_from_plan(),
             (Page::Ready, _) => self.go_to_ways(),
+            (Page::Key, 0) => self.ask_key_back(),
+            (Page::Key, _) => {
+                self.page = Page::Ready;
+                self.focus = Stop::Words;
+            }
+            (Page::KeyBack, 0) => self.take_key(),
+            (Page::KeyBack, _) => self.show_key(),
             (Page::Working, _) => {
                 if self.running.as_ref().is_some_and(Running::may_stop) {
                     self.ask_to_stop();
@@ -587,9 +719,11 @@ impl App {
             },
             (Page::End, _) => return true,
         }
-        // What had the keyboard may not be there any more.
+        // What had the keyboard may not be there any more. Where the recovery key is shown,
+        // nothing has it at first.
         let stops = self.stops(self.bounds());
-        if !stops.iter().any(|(stop, _)| *stop == self.focus)
+        if self.page != Page::Key
+            && !stops.iter().any(|(stop, _)| *stop == self.focus)
             && let Some((first, _)) = stops.first()
         {
             self.focus = *first;
@@ -614,15 +748,23 @@ impl App {
                     self.keep_choice_in_view();
                 }
             }
-            (Key::Backspace, _) if matches!(self.page, Page::How | Page::Ready) => return self.press(1),
+            (Key::Enter, Stop::Typed) => return self.press(0),
+            (_, Stop::Typed) => {
+                let edited = self.typed.key(&key);
+                self.look_at_typed(edited);
+            }
+            (Key::Backspace, _) if matches!(self.page, Page::How | Page::Ready | Page::Key | Page::KeyBack) => {
+                return self.press(1);
+            }
             (Key::Enter | Key::Character(' '), Stop::Button(index)) => {
                 return buttons.get(index).is_some_and(|(_, can)| *can) && self.press(index);
             }
             (Key::Enter | Key::Character(' '), Stop::Place) => self.another_place(),
-            (Key::Character(' '), Stop::Along | Stop::Others | Stop::Fat32 | Stop::Agree) => self.flip(self.focus),
+            (Key::Character(' '), Stop::Along | Stop::Others | Stop::Fat32 | Stop::Encrypted | Stop::Agree) => self.flip(self.focus),
             // On the page with the plan Enter does nothing until the keyboard is on the
-            // button: it may still be held down from the page before.
-            (Key::Enter, _) if self.page != Page::Ready => {
+            // button: it may still be held down from the page before. The same goes for the page
+            // with the recovery key, which is to be written down before anybody goes on.
+            (Key::Enter, _) if !matches!(self.page, Page::Ready | Page::Key) => {
                 return buttons.first().is_some_and(|(_, can)| *can) && self.press(0);
             }
             (Key::Left | Key::Right, Stop::Button(index)) => {
@@ -728,7 +870,8 @@ impl App {
             (Stop::List, Page::Where) => self.choose_disk(row),
             (Stop::List, _) => self.choose_way(row),
             (Stop::Size, _) => self.drag_size(x),
-            (Stop::Along | Stop::Others | Stop::Fat32 | Stop::Agree, _) => self.flip(stop),
+            (Stop::Along | Stop::Others | Stop::Fat32 | Stop::Encrypted | Stop::Agree, _) => self.flip(stop),
+            (Stop::Typed, _) => self.typed.press(x, clicks, false),
             _ => {}
         }
     }
@@ -736,6 +879,7 @@ impl App {
     /// It was let go. Returns whether the program is over.
     fn mouse_up(&mut self, x: i32, y: i32) -> bool {
         self.scrollbar.release();
+        self.typed.release();
         let Some(pressed) = self.pressed.take() else {
             return false;
         };
@@ -783,10 +927,14 @@ impl App {
             WindowEvent::MouseMove { x, y } => {
                 if self.pressed == Some(Stop::Size) {
                     self.drag_size(x);
+                } else if self.typed.is_selecting() {
+                    self.typed.drag(x);
                 } else if self.scrollbar.dragging() {
                     self.scrolled = self.scrollbar.drag(x, y).unwrap_or(self.scrolled);
                 } else {
                     let over = self.at(x, y);
+                    let is_text = over.is_some_and(|(stop, _)| stop == Stop::Typed);
+                    self.window.set_cursor(if is_text { Cursor::Text } else { Cursor::Arrow });
                     if core::mem::replace(&mut self.hovered, over) == over {
                         return false;
                     }
@@ -794,6 +942,17 @@ impl App {
             }
             WindowEvent::MouseLeave => self.hovered = None,
             WindowEvent::MouseDown { x, y, button: MouseButton::Left, clicks, .. } => self.mouse_down(x, y, clicks),
+            WindowEvent::MouseDown { x, y, button: MouseButton::Right, .. } => {
+                if self.at(x, y).is_none_or(|(stop, _)| stop != Stop::Typed) {
+                    return false;
+                }
+                self.focus = Stop::Typed;
+                self.window.popup_menu(x, y, self.typed.menu_items());
+            }
+            WindowEvent::Menu(Some(id)) if self.page == Page::KeyBack => {
+                let edited = self.typed.menu(id);
+                self.look_at_typed(edited);
+            }
             WindowEvent::MouseUp { x, y, button: MouseButton::Left } => {
                 if self.mouse_up(x, y) {
                     return true;
@@ -893,10 +1052,14 @@ fn main() -> i32 {
         computer: None,
         disk: 0,
         ways: None,
-        boxes: Boxes { along: !is_live, others: false, fat32: false },
+        boxes: Boxes { along: !is_live, others: false, fat32: false, encrypted: false },
         ready: None,
+        key: None,
+        typed: field_for_the_key(),
+        wrong: None,
         running: None,
         is_repair: false,
+        is_encrypted: false,
         outcome: None,
         was_warned: false,
         focus: Stop::List,

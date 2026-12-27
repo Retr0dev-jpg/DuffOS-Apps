@@ -24,7 +24,7 @@ pub fn is_possible(volume: &Volume) -> bool {
     !volume.is_root
         && volume.progress.is_none()
         && matches!(volume.content, Content::Fat32 | Content::Duff)
-        && (volume.path.is_some() || volume.can_be_opened() && !volume.needs_password())
+        && (volume.path.is_some() || volume.can_be_opened())
 }
 
 /// What is asked before a check. The first button begins it.
