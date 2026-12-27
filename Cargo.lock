@@ -645,6 +645,7 @@ dependencies = [
  "duffos-kcore",
  "duffos-lang",
  "duffos-net",
+ "zeroize",
 ]
 
 [[package]]

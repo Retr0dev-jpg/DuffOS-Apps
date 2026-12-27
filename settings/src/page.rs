@@ -59,6 +59,12 @@ pub trait Page {
     /// translated where it is painted, as the line about the page is.
     fn title(&self) -> &'static str;
 
+    /// The name in the list, which has room for 14 characters: another one if that of the page is
+    /// longer.
+    fn name_in_list(&self) -> &'static str {
+        self.title()
+    }
+
     /// The picture beside the name of the page: a few lines in the colour
     /// of the text, for every page alike.
     fn icon(&self) -> Icon;
@@ -324,6 +330,7 @@ impl<Part: Copy + PartialEq + fmt::Debug> Place<'_, Part> {
 /// the window, handed on to the page and its place.
 pub trait Held {
     fn title(&self) -> &'static str;
+    fn name_in_list(&self) -> &'static str;
     fn icon(&self) -> Icon;
     fn every_ms(&self) -> Option<u64>;
     fn enter(&mut self, frame: &mut Frame);
@@ -374,6 +381,10 @@ impl<P: Page> Holder<P> {
 impl<P: Page> Held for Holder<P> {
     fn title(&self) -> &'static str {
         self.page.title()
+    }
+
+    fn name_in_list(&self) -> &'static str {
+        self.page.name_in_list()
     }
 
     fn icon(&self) -> Icon {

@@ -84,7 +84,7 @@ impl SettingsWindow {
         let mut frame = Frame::new(window);
         let pages = pages::all(frame.settings());
         for page in &pages {
-            frame.list(page.title(), page.icon());
+            frame.list(page.title(), page.name_in_list(), page.icon());
         }
         Self {
             frame,
