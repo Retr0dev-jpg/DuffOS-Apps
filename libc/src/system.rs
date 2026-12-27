@@ -8,11 +8,14 @@ pub use played::*;
 
 #[cfg(not(test))]
 mod real {
-    use alloc::alloc::{Layout, alloc, dealloc};
+    use alloc::alloc::{Layout, alloc};
+    use core::ptr::NonNull;
+
+    pub use duffos_sdk::mem::PAGE_BYTES;
 
     use duffos_sdk::abi::{FOREVER, HandleState, call, handle};
     use duffos_sdk::process::{self, Command, Exit};
-    use duffos_sdk::{Error, fs, io, random, sys, time as clock};
+    use duffos_sdk::{Error, fs, io, mem, random, sys, time as clock};
 
     /// The program that runs a command.
     const PROMPT: &str = "/System/Apps/prompt.app";
@@ -20,7 +23,22 @@ mod real {
     const KILLED: i32 = 128 + 9;
     const FAULTED: i32 = 128 + 11;
 
-    /// Memory of this layout with anything in it, from the allocator of the SDK. No address if there is none.
+    /// Whole pages of memory. Nothing if the program has as much as it may have.
+    pub fn pages(bytes: usize) -> Option<NonNull<u8>> {
+        mem::map(bytes).ok()
+    }
+
+    /// Gives them back.
+    ///
+    /// # Safety
+    ///
+    /// They came from [`pages`], all of them at once, and nobody uses them any more.
+    pub unsafe fn give_pages_back(pages: NonNull<u8>, bytes: usize) {
+        // SAFETY: the caller's promise. The system refuses only what it has not handed out.
+        let _ = unsafe { mem::unmap(pages, bytes) };
+    }
+
+    /// Memory of this layout with anything in it, from the allocator of the SDK, for the library itself. No address if there is none.
     ///
     /// # Safety
     ///
@@ -28,16 +46,6 @@ mod real {
     pub unsafe fn memory(layout: Layout) -> *mut u8 {
         // SAFETY: the caller's promise.
         unsafe { alloc(layout) }
-    }
-
-    /// Gives it back.
-    ///
-    /// # Safety
-    ///
-    /// It came from [`memory`] with this layout, and nobody uses it any more.
-    pub unsafe fn give_back(piece: *mut u8, layout: Layout) {
-        // SAFETY: the caller's promise.
-        unsafe { dealloc(piece, layout) }
     }
 
     /// Opens a file and answers with its handle.
@@ -151,6 +159,7 @@ mod played {
     use std::alloc::{Layout, alloc, dealloc};
     use std::cell::RefCell;
     use std::collections::BTreeMap;
+    use std::ptr::NonNull;
     use std::rc::Rc;
 
     use duffos_sdk::Error;
@@ -168,8 +177,10 @@ mod played {
         pub at_once: Option<usize>,
         /// Nobody gets any more memory.
         pub has_no_memory: bool,
-        /// The memory that was given back: where, and how much.
-        pub given_back: Vec<(usize, usize)>,
+        /// The pages that somebody has: where, and how many bytes.
+        pub pages: BTreeMap<usize, usize>,
+        /// Nobody gets more pages than this at a time.
+        pub most_bytes: Option<usize>,
         numbers: u64,
         pub now_ms: u64,
         pub ahead: i64,
@@ -232,21 +243,43 @@ mod played {
         }
     }
 
+    pub const PAGE_BYTES: usize = 4096;
+
+    /// How pages lie in memory. A size that is too large for that is one that nobody has asked for.
+    fn whole(bytes: usize) -> Layout {
+        assert!(bytes > 0 && bytes.is_multiple_of(PAGE_BYTES));
+        Layout::from_size_align(bytes, PAGE_BYTES).unwrap()
+    }
+
+    pub fn pages(bytes: usize) -> Option<NonNull<u8>> {
+        with(|system| {
+            let there = system.pages.values().sum::<usize>().checked_add(bytes)?;
+            if system.has_no_memory || system.most_bytes.is_some_and(|most| there > most) || bytes > 1 << 40 {
+                return None;
+            }
+            // SAFETY: there is at least one page. What is in it is not zero, although it is when it comes from the system.
+            let pages = NonNull::new(unsafe { alloc(whole(bytes)) })?;
+            unsafe { pages.write_bytes(0xA5, bytes) };
+            system.pages.insert(pages.as_ptr().expose_provenance(), bytes);
+            Some(pages)
+        })
+    }
+
+    /// # Safety
+    ///
+    /// They came from [`pages`], all of them at once, and nobody uses them any more.
+    pub unsafe fn give_pages_back(pages: NonNull<u8>, bytes: usize) {
+        assert_eq!(with(|system| system.pages.remove(&pages.as_ptr().addr())), Some(bytes));
+        // SAFETY: the caller's promise.
+        unsafe { dealloc(pages.as_ptr(), whole(bytes)) }
+    }
+
     /// # Safety
     ///
     /// The layout has a size.
     pub unsafe fn memory(layout: Layout) -> *mut u8 {
         // SAFETY: the caller's promise.
         if with(|system| system.has_no_memory) { std::ptr::null_mut() } else { unsafe { alloc(layout) } }
-    }
-
-    /// # Safety
-    ///
-    /// It came from [`memory`] with this layout, and nobody uses it any more.
-    pub unsafe fn give_back(piece: *mut u8, layout: Layout) {
-        with(|system| system.given_back.push((piece.addr(), layout.size())));
-        // SAFETY: the caller's promise.
-        unsafe { dealloc(piece, layout) }
     }
 
     pub fn open(path: &str, flags: u32) -> Result<u32, Error> {
