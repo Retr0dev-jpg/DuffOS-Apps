@@ -567,7 +567,7 @@ fn folder_of(what: &str, apps: &Path) -> Result<PathBuf> {
 
 /// The comment in a source from the line on that begins with these words, without the signs that make it one.
 fn comment_in(source: &str, begins: &str) -> Option<String> {
-    let words = |line: &'_ str| line.trim_start_matches([' ', '/', '*']).trim_end().to_string();
+    let words = |line: &str| line.trim_start_matches([' ', '/', '*']).trim_end().to_string();
     let mut lines = source.lines().skip_while(|line| !words(line).starts_with(begins)).peekable();
     lines.peek()?;
     let comment: Vec<String> = lines.take_while(|line| !line.contains("*/")).map(words).collect();
