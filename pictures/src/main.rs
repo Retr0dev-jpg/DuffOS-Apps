@@ -499,7 +499,7 @@ impl Viewer {
     fn look_at_folder(&mut self) {
         self.generation = fs::generation();
         let Some(file) = &self.path else { return };
-        let entries = fs::list(path::parent(file)).unwrap_or_default();
+        let entries = fs::list_readable(path::parent(file)).map(|listing| listing.entries).unwrap_or_default();
         self.row = Row::of(entries, |name| types::claims(ENDINGS, &types::ending(name)));
         self.stale = true;
     }

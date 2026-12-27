@@ -121,9 +121,7 @@
 
 "Copying..." = "Copia in corso..."
 "Moving..." = "Spostamento in corso..."
-"Nothing was copied" = "Non è stato copiato nulla"
 "Nothing was moved" = "Non è stato spostato nulla"
-"Not everything was copied" = "Non tutto è stato copiato"
 "Not everything was moved" = "Non tutto è stato spostato"
 "There is already something called {name} {place}. Give one of the two another name first." = "C'è già qualcosa di nome {name} {place}. Cambia prima il nome a uno dei due."
 "{name} is not where it was any more." = "{name} non è più dov'era."

@@ -40,7 +40,7 @@ impl Offered {
 /// The languages there are texts in: English, and the folders that have a file
 /// with the name of a language in them, in the order of these names.
 pub fn all() -> Vec<Offered> {
-    let entries = fs::list(texts::FOLDER).unwrap_or_default();
+    let entries = fs::list_readable(texts::FOLDER).map(|listing| listing.entries).unwrap_or_default();
     let mut others: Vec<Offered> = entries
         .iter()
         .filter(|entry| entry.is_folder)

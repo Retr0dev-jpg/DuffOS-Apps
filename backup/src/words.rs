@@ -125,6 +125,10 @@ pub fn backed_up(backed_up: &BackedUp) -> Told {
             told.trouble(tf!("{count} files could not be read and are not in the backup.", count = count), done.unread.iter().map(explained));
         }
     }
+    if !done.cut.is_empty() {
+        let text = tr("Some folders could not be read whole. What is missing in them is not in the backup.");
+        told.trouble(text.into(), done.cut.iter().map(explained));
+    }
     for disk in damaged {
         if done.unread.is_empty() {
             told.title = tr("Backed up, but files can be missing").into();

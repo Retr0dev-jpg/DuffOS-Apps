@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use duffos_explorer::{Files, is_private};
-use duffos_sdk::files::{self as fs, Access, FsError, Metadata, WriteMode};
+use duffos_sdk::files::{self as fs, Access, FsError, Listing, Metadata, WriteMode};
 use duffos_sdk::lang::{Said, Say, Speaker, shown};
 use duffos_sdk::{Error, rights, users, volumes};
 
@@ -14,11 +14,15 @@ pub struct Disk;
 
 impl Files for Disk {
     fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
-        let mut entries = fs::list(path)?;
+        self.list_readable(path)?.all()
+    }
+
+    fn list_readable(&mut self, path: &str) -> Result<Listing, FsError> {
+        let mut listing = fs::list_readable(path)?;
         // What is on the other volumes is not on that of the system, though its
         // paths lead there.
-        volumes::hide_their_folder(path, &mut entries);
-        Ok(entries)
+        volumes::hide_their_folder(path, &mut listing.entries);
+        Ok(listing)
     }
 
     fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {
@@ -130,6 +134,10 @@ impl Asking {
 impl Files for Asking {
     fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
         self.allowed(|| Disk.list(path))
+    }
+
+    fn list_readable(&mut self, path: &str) -> Result<Listing, FsError> {
+        self.allowed(|| Disk.list_readable(path))
     }
 
     fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {

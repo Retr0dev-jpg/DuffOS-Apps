@@ -22,7 +22,7 @@ use duffos_desk::bin::{self, Thing, Trouble};
 use duffos_desk::shortcut::{self, Points, Shortcut};
 use duffos_desk::standard;
 use duffos_explorer::drop::{self, Dropping, Wish};
-use duffos_explorer::ops::{self, Halt, Measure};
+use duffos_explorer::ops::{self, Halt, LeftOut, Measure};
 use duffos_explorer::several::{self, Words};
 use duffos_explorer::{Files, Place, names, words};
 use duffos_sdk::clipboard;
@@ -77,15 +77,14 @@ pub fn paths_of(folder: &str, entries: &[Metadata]) -> Vec<String> {
 }
 
 /// What the things hold together: the files among them counted as files,
-/// and what is in the folders among them. What cannot be measured counts
-/// as nothing.
+/// and what is in the folders among them. Of what cannot be measured it says that
+/// there may be more.
 pub fn measure(files: &mut dyn Files, folder: &str, entries: &[Metadata]) -> Measure {
     let mut all = Measure::default();
     for entry in entries {
-        if let Ok(one) = ops::measure(files, &path::join(folder, &entry.name)) {
-            all.bytes += one.bytes;
-            all.files += one.files;
-            all.folders += one.folders;
+        match ops::measure(files, &path::join(folder, &entry.name)) {
+            Ok(one) => all.add(one),
+            Err(why) => all.missing = all.missing.or(Some(why)),
         }
     }
     all
@@ -174,8 +173,9 @@ pub enum Pasted {
     /// There was nothing to paste.
     Nothing,
     /// The names the things have where they were pasted, and whether they
-    /// were moved there.
-    Done { names: Vec<String>, cut: bool },
+    /// were moved there. If not all of what was copied could be read, what to
+    /// tell of that.
+    Done { names: Vec<String>, cut: bool, unread: Option<Words> },
     /// The user stopped it.
     Stopped,
     /// It could not be done: what to tell.
@@ -200,12 +200,19 @@ fn put(
     if sources.is_empty() {
         return Pasted::Nothing;
     }
-    match ops::paste(files, sources, cut, into, go_on) {
-        Ok(names) => Pasted::Done { names, cut },
+    let mut left_out = LeftOut::default();
+    let pasted = ops::paste(files, sources, cut, into, &mut left_out, go_on);
+    let why = left_out.first().first().map(|thing| widgets::explain(thing.why));
+    match pasted {
+        Ok(names) => match why.map(|why| several::not_all_copied(&left_out, !names.is_empty(), why)) {
+            Some(words) if names.is_empty() => Pasted::Failed(words),
+            unread => Pasted::Done { names, cut, unread },
+        },
         Err((_, Halt::Stopped)) => Pasted::Stopped,
         Err((source, Halt::Error(error))) => {
             let name = path::file_name(&source).unwrap_or(&source);
             let mut text = match error {
+                _ if cut && let Some(why) = why => several::stays(name, &left_out, why),
                 FsError::AlreadyExists => tf!(
                     "There is already something called {name} {place}. Give one of the two another name first.",
                     name = name,
@@ -224,9 +231,11 @@ fn put(
                 (more, true) => Some(tf!("The {count} things before it were moved.", count = more)),
                 (more, false) => Some(tf!("The {count} things before it were copied.", count = more)),
             };
-            if let Some(done) = done {
+            // What of those could not be read is told as well, or he would take them for whole.
+            let unread = why.filter(|_| !cut).map(|why| several::not_all_copied(&left_out, true, why).text);
+            for more in done.into_iter().chain(unread) {
                 text.push(' ');
-                text.push_str(&done);
+                text.push_str(&more);
             }
             let title = match (before, cut) {
                 (0, true) => tr("Nothing was moved"),
@@ -423,7 +432,7 @@ pub fn paste_shortcuts(files: &mut dyn Files) -> Pasted {
             Err(words) => return Pasted::Failed(words),
         }
     }
-    if names.is_empty() { Pasted::Nothing } else { Pasted::Done { names, cut: false } }
+    if names.is_empty() { Pasted::Nothing } else { Pasted::Done { names, cut: false, unread: None } }
 }
 
 // --- Properties ------------------------------------------------------------------
@@ -482,11 +491,7 @@ pub fn properties_of_one(
 /// how many they are, and what they hold.
 pub fn properties_of_several(files: &mut dyn Files, folder: &str, entries: &[Metadata]) -> Vec<(&'static str, String)> {
     let folders = entries.iter().filter(|entry| entry.is_dir).count() as u32;
-    let chosen = Measure {
-        bytes: 0,
-        files: entries.len() as u32 - folders,
-        folders,
-    };
+    let chosen = Measure { files: entries.len() as u32 - folders, folders, ..Measure::default() };
     let all = measure(files, folder, entries);
     let mut facts: Vec<(&'static str, String)> = Vec::new();
     facts.push((
@@ -640,10 +645,9 @@ pub fn remove_question(files: &mut dyn Files, things: &[Thing]) -> Words {
 pub fn measure_things(files: &mut dyn Files, things: &[Thing]) -> Measure {
     let mut all = Measure::default();
     for thing in things {
-        if let Ok(one) = ops::measure(files, &thing.path()) {
-            all.bytes += one.bytes;
-            all.files += one.files;
-            all.folders += one.folders;
+        match ops::measure(files, &thing.path()) {
+            Ok(one) => all.add(one),
+            Err(why) => all.missing = all.missing.or(Some(why)),
         }
     }
     all
@@ -706,11 +710,7 @@ pub fn properties_of_bin(files: &mut dyn Files) -> Vec<(&'static str, String)> {
 /// What there is to know about several things in the bin together.
 pub fn properties_of_things(files: &mut dyn Files, things: &[Thing]) -> Vec<(&'static str, String)> {
     let folders = things.iter().filter(|thing| thing.is_dir).count() as u32;
-    let chosen = Measure {
-        bytes: 0,
-        files: things.len() as u32 - folders,
-        folders,
-    };
+    let chosen = Measure { files: things.len() as u32 - folders, folders, ..Measure::default() };
     let all = measure_things(files, things);
     let mut facts: Vec<(&'static str, String)> = Vec::new();
     facts.push((

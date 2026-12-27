@@ -265,8 +265,8 @@ impl Work {
         if *generation == now {
             return;
         }
-        let mut files = match fs::list(folder) {
-            Ok(entries) => songs_among(folder, entries),
+        let mut files = match fs::list_readable(folder) {
+            Ok(listing) => songs_among(folder, listing.entries),
             // The folder was deleted.
             Err(FsError::NotFound) if volumes::of(folder).is_ok() => Vec::new(),
             // Its disk was taken out, is being checked or does not answer. That says nothing
@@ -293,7 +293,7 @@ fn with(file: &str, mut files: Vec<String>) -> Vec<String> {
 
 /// The files of a folder that are played, in the order in which the File Explorer has them.
 fn songs_of(folder: &str) -> Vec<String> {
-    songs_among(folder, fs::list(folder).unwrap_or_default())
+    songs_among(folder, fs::list_readable(folder).map(|listing| listing.entries).unwrap_or_default())
 }
 
 fn songs_among(folder: &str, entries: Vec<Metadata>) -> Vec<String> {

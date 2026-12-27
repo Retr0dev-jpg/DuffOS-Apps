@@ -45,12 +45,12 @@ use duffos_desk::bin::{self, Thing};
 use duffos_explorer::cards::Way;
 use duffos_explorer::drop::{Dropping, Wish};
 use duffos_explorer::ops::{self, Halt};
-use duffos_explorer::several;
+use duffos_explorer::several::{self, Words};
 use duffos_explorer::words;
 use duffos_explorer::{Column, Explorer, Files, Place, label_of, names, title_of};
 use duffos_sdk::appearance::{self, Language};
 use duffos_sdk::drag::{self, Carried, Effect};
-use duffos_sdk::files::{self as fs, FsError, Metadata, Timestamp, WriteMode, path};
+use duffos_sdk::files::{self as fs, FsError, Listing, Metadata, Timestamp, WriteMode, path};
 use duffos_sdk::gui::canvas::{Canvas, Rect};
 use duffos_sdk::gui::font::{self, CELL_W, Weight};
 use duffos_sdk::gui::icons::{self, Icon};
@@ -119,6 +119,8 @@ const HUGE: i32 = icons::HUGE as i32;
 const STEP_ROOM: i32 = 5;
 /// Height of the bar along the top.
 const TOOLBAR: i32 = theme::TOOLBAR_HEIGHT;
+/// Height of a line of what stands above the list of a folder that cannot be read whole.
+const NOTICE_LINE: i32 = 20;
 /// Height of the headings of the columns.
 const HEADER: i32 = 28;
 /// Height of an entry of the list.
@@ -221,16 +223,20 @@ struct Shown {
 
 impl Files for Shown {
     fn list(&mut self, folder: &str) -> Result<Vec<Metadata>, FsError> {
+        self.list_readable(folder)?.all()
+    }
+
+    fn list_readable(&mut self, folder: &str) -> Result<Listing, FsError> {
         let mut things = self.things.borrow_mut();
         things.clear();
         if folder == COMPUTER {
-            return disks::entries(&self.disks);
+            return disks::entries(&self.disks).map(Listing::whole);
         }
         if Place::of(folder) != Some(Place::Bin) {
-            return self.disk.list(folder);
+            return self.disk.list_readable(folder);
         }
         *things = bin::list(&mut self.disk)?;
-        Ok(things
+        let entries = things
             .iter()
             .map(|thing| Metadata {
                 name: thing.entry(),
@@ -238,7 +244,8 @@ impl Files for Shown {
                 size: thing.size,
                 modified: thing.when,
             })
-            .collect())
+            .collect();
+        Ok(Listing::whole(entries))
     }
 
     fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {
@@ -428,6 +435,8 @@ struct Layout {
     /// Where the way to the folder is written.
     way: Rect,
     sidebar: Rect,
+    /// Where it stands that not all of the folder can be read; without height if it can.
+    notice: Rect,
     header: Rect,
     /// The entries of the list.
     list: Rect,
@@ -680,7 +689,10 @@ impl View {
         // The disks have no columns, and so no headings.
         let in_computer = self.in_computer();
         let header_height = if in_computer { 0 } else { HEADER };
-        let header = Rect::new(sidebar.right(), TOOLBAR, (width - sidebar.right()).max(0), header_height);
+        let beside = (width - sidebar.right()).max(0);
+        let lines = self.notice(beside).len() as i32;
+        let notice = Rect::new(sidebar.right(), TOOLBAR, beside, if lines > 0 { lines * NOTICE_LINE + 12 } else { 0 });
+        let header = Rect::new(notice.x, notice.bottom(), beside, header_height);
         let list = Rect::new(header.x, header.bottom(), header.w, (status.y - header.bottom()).max(0));
         // The room of the scroll bar stays free whether there is one or
         // not, so that the columns stay where they are.
@@ -695,6 +707,7 @@ impl View {
             search,
             way,
             sidebar,
+            notice,
             header,
             list,
             scrollbar: Rect::new(right, list.y, theme::SCROLLBAR, list.h),
@@ -711,6 +724,18 @@ impl View {
             right,
             // The disks are scrolled by themselves.
             rows: if in_computer { self.model.entries().len().max(1) } else { (list.h / ROW).max(1) as usize },
+        }
+    }
+
+    /// What stands above the list where not all of the folder can be read, in lines for a
+    /// place that is so wide.
+    fn notice(&self, width: i32) -> Vec<String> {
+        match self.model.missing() {
+            Some(why) => {
+                let room = (width - 14 - SMALL - 8 - 14) / CELL;
+                widgets::wrap(&several::not_whole(widgets::explain(why)), room.max(1) as usize)
+            }
+            None => Vec::new(),
         }
     }
 
@@ -1144,6 +1169,15 @@ impl View {
         }
         self.scrollbar.paint(painter, self.hover == Target::Scrollbar);
 
+        if layout.notice.h > 0 {
+            painter.fill(layout.notice, theme::SURFACE);
+            let (x, y) = (layout.notice.x + 14, layout.notice.y + 6);
+            painter.icon(Icon::Warning, icons::SMALL, x, y + (NOTICE_LINE - SMALL) / 2, theme::TEXT);
+            for (index, line) in self.notice(layout.notice.w).iter().enumerate() {
+                painter.text(x + SMALL + 8, y + 2 + index as i32 * NOTICE_LINE, line, theme::TEXT);
+            }
+        }
+
         // The headings of the columns.
         painter.fill(layout.header, theme::SURFACE);
         painter.fill(Rect::new(layout.header.x, layout.header.bottom() - 1, layout.header.w, 1), theme::DIVIDER);
@@ -1246,6 +1280,9 @@ impl View {
             );
             if told != self.told {
                 test_line!("explorer", "{told}");
+                if let Some(why) = self.model.missing() {
+                    test_line!("explorer", "{shown} is not shown whole ({why})");
+                }
                 self.told = told;
             }
             let names: Vec<&str> = self.model.entries().iter().take(12).map(|entry| entry.name.as_str()).collect();
@@ -1431,6 +1468,13 @@ impl View {
             self.say(tr("No administrator has allowed it."));
         } else {
             self.tell(title, text);
+        }
+    }
+
+    /// Tells what of the things that were copied could not be read, if there is any.
+    fn tell_of_unread(&mut self, unread: Option<Words>) {
+        if let Some(words) = unread {
+            self.tell(&words.title, &words.text);
         }
     }
 
@@ -2085,12 +2129,13 @@ impl View {
         self.sync();
         match result {
             Pasted::Nothing => self.say(tr(several::NOTHING_TO_PASTE)),
-            Pasted::Done { names, cut } => {
+            Pasted::Done { names, cut, unread } => {
                 test_line!("explorer", "pasted {} into {here}", names.join(", "));
                 // What came is what is selected now.
                 self.model.select_names(&names);
                 let names: Vec<&str> = names.iter().map(String::as_str).collect();
                 self.message = lang::shown(&several::pasted(&names, cut)).to_string();
+                self.tell_of_unread(unread);
             }
             Pasted::Stopped => {}
             Pasted::Failed(words) => self.tell_why(&disk, &words.title, &words.text),
@@ -2308,7 +2353,7 @@ impl View {
         }
         self.sync();
         match result {
-            Pasted::Done { names, cut } => {
+            Pasted::Done { names, cut, unread } => {
                 let done = if cut { "moved" } else { "copied" };
                 test_line!("explorer", "{done} {} into {folder}", names.join(", "));
                 if shown {
@@ -2318,6 +2363,7 @@ impl View {
                 let said: Vec<&str> = names.iter().map(String::as_str).collect();
                 let into = self.name_of(&folder);
                 self.message = lang::shown(&several::dropped(&said, cut, (!shown).then_some(into.as_str()))).to_string();
+                self.tell_of_unread(unread);
             }
             Pasted::Nothing | Pasted::Stopped => {}
             Pasted::Failed(words) => self.tell_why(&disk, &words.title, &words.text),

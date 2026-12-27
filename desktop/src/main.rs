@@ -49,7 +49,8 @@ use alloc::vec::Vec;
 use duffos_desk::grid::{Cell, Direction, Grid};
 use duffos_desk::{bin, places, shortcut, standard};
 use duffos_explorer::drop::{Dropping, Wish};
-use duffos_explorer::{Selection, names, ops, several};
+use duffos_explorer::several::{self, Words};
+use duffos_explorer::{Selection, names, ops};
 use duffos_sdk::drag::{self, Carried, Effect};
 use duffos_sdk::files::{self as fs, Metadata, WriteMode, path};
 use duffos_sdk::gui::canvas::Rect;
@@ -427,8 +428,8 @@ impl View {
         self.asked_program = None;
         // What a shortcut leads to may have come or gone.
         self.kinds.forget_shortcuts();
-        let entries = match fs::list(FOLDER) {
-            Ok(entries) => entries,
+        let (entries, missing) = match fs::list_readable(FOLDER) {
+            Ok(listing) => (listing.entries, listing.missing),
             Err(error) => {
                 test_line!("icons", "{FOLDER} could not be read: {}", widgets::explain_in_english(error));
                 // The places stay as they are kept: the folder may be back.
@@ -457,8 +458,13 @@ impl View {
             let kept: Vec<(Cell, &str)> = kept.iter().map(|(cell, name)| (*cell, name.as_str())).collect();
             places::lay_out(&self.grid, &names, &kept)
         };
-        for cell in &layout.stale {
-            let _ = registry::remove(&places::key(*cell));
+        if let Some(why) = missing {
+            // What is not to be seen keeps its place: a repair may bring it back.
+            test_line!("icons", "{FOLDER} is not shown whole ({why})");
+        } else {
+            for cell in &layout.stale {
+                let _ = registry::remove(&places::key(*cell));
+            }
         }
         // The Recycle Bin shows whether something is in it.
         let bin_full = bin::holds(&mut Disk);
@@ -1078,18 +1084,26 @@ impl View {
     fn paste(&mut self, moves: bool) {
         match act::paste(&mut Disk, FOLDER, PLACE, moves, &mut || true) {
             Pasted::Nothing => test_line!("icons", "{}", several::NOTHING_TO_PASTE),
-            Pasted::Done { names, .. } => {
+            Pasted::Done { names, unread, .. } => {
                 test_line!("icons", "pasted {} into {FOLDER}", names.join(", "));
                 self.put_at_wanted(&names);
                 self.read();
                 self.choose_names(&names);
                 self.all_changed = true;
+                self.tell_of_unread(unread);
             }
             Pasted::Stopped => {}
             Pasted::Failed(words) => {
                 self.stale = true;
                 self.tell(&words.title, &words.text);
             }
+        }
+    }
+
+    /// Tells what of the things that were copied could not be read, if there is any.
+    fn tell_of_unread(&mut self, unread: Option<Words>) {
+        if let Some(words) = unread {
+            self.tell(&words.title, &words.text);
         }
     }
 
@@ -1556,9 +1570,10 @@ impl View {
             return;
         }
         match act::drop_into(&mut Disk, sources, dropping, folder, IN_THAT_FOLDER, &mut || true) {
-            Pasted::Done { names, cut } => {
+            Pasted::Done { names, cut, unread } => {
                 let done = if cut { "moved" } else { "copied" };
                 test_line!("icons", "{done} {} into {folder}", names.join(", "));
+                self.tell_of_unread(unread);
             }
             Pasted::Failed(words) => self.tell(&words.title, &words.text),
             Pasted::Nothing | Pasted::Stopped => {}
@@ -1756,7 +1771,7 @@ impl View {
             Landing::Folder { folder, dropping, .. } => self.put_into(&paths, &folder, dropping),
             Landing::Program { index } => self.open_with(index, &paths),
             Landing::Desktop { cell, dropping } => match act::drop_into(&mut Disk, &paths, dropping, FOLDER, PLACE, &mut || true) {
-                Pasted::Done { names, cut } => {
+                Pasted::Done { names, cut, unread } => {
                     let done = if cut { "moved" } else { "copied" };
                     test_line!("icons", "{done} {} into {FOLDER}", names.join(", "));
                     // They stand where they were let go.
@@ -1765,6 +1780,7 @@ impl View {
                     self.read();
                     self.choose_names(&names);
                     self.all_changed = true;
+                    self.tell_of_unread(unread);
                 }
                 Pasted::Failed(words) => {
                     self.stale = true;
