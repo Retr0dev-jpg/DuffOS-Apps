@@ -84,7 +84,7 @@
 "The image is not whole" = "L'immagine non è completa"
 "The image is made, but {missing} of {all} could not be read. In {name} there are zeros there." = "L'immagine è pronta, ma {missing} su {all} non si sono potuti leggere. In {name} lì ci sono zeri."
 "{name} is kept, but {missing} of {all} are missing in it." = "{name} resta, ma mancano {missing} su {all}."
-"What that is stands in {list}." = "Che cosa manca è scritto in {list}."
+"What is missing is listed in {list}." = "Che cosa manca è scritto in {list}."
 
 # --- What came of it --------------------------------------------------------------
 

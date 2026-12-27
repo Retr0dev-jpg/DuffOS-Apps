@@ -188,7 +188,7 @@ fn what_is_missing(made: &Made, file: String) -> String {
     };
     if files::metadata(&list).is_ok() {
         words.push(' ');
-        words.push_str(&tf!("What that is stands in {list}.", list = path::file_name(&list).unwrap_or(&list)));
+        words.push_str(&tf!("What is missing is listed in {list}.", list = path::file_name(&list).unwrap_or(&list)));
     }
     words
 }

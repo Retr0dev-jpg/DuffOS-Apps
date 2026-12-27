@@ -142,6 +142,7 @@ impl FileSystem for Tree {
             total_bytes: volume.total_bytes,
             free_bytes: volume.free_bytes,
             cluster_bytes: volume.cluster_bytes,
+            files: volume.files,
         })
     }
 

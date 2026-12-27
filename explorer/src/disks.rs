@@ -28,7 +28,7 @@ use duffos_sdk::gui::menu::MenuItem;
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets;
-use duffos_sdk::lang::{self, Said, said, tf, tr};
+use duffos_sdk::lang::{self, Said, locale, said, tf, tr};
 use duffos_sdk::programs;
 use duffos_sdk::volumes::{self, Asked, Volume};
 use duffos_sdk::{Error, test_line, time};
@@ -823,6 +823,11 @@ impl View {
         facts.push((tr("Disk size"), words::size(disk.total_bytes)));
         if disk.path.is_some() {
             facts.push((tr("Free space"), words::size(disk.free_bytes)));
+            // Not every volume has a limit. One that has can be full with much room left.
+            if let Some(files) = disk.files {
+                let count = |number: u32| locale().grouped(u64::from(number));
+                facts.push((tr("Files"), tf!("{count} of {most}", count = count(files.there), most = count(files.most))));
+            }
         }
         Some(facts)
     }

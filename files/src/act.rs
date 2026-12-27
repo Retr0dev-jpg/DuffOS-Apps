@@ -596,7 +596,7 @@ pub fn bin(files: &mut dyn Files, targets: &[String]) -> Binned {
     for (index, target) in targets.iter().enumerate() {
         match bin::put(files, target, now) {
             Ok(_) => binned.gone.push(target.clone()),
-            Err(Trouble::Disk(FsError::NoSpace)) => {
+            Err(Trouble::Disk(error)) if error.is_full() => {
                 binned.full = targets[index..].to_vec();
                 break;
             }
