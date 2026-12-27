@@ -1224,7 +1224,15 @@ second argument names another file to write. What goes in:
   `/Apps/Clock/readme.txt`;
 * the texts of the program in other languages, if it has any:
   `languages/it/clock.txt` of this folder ends up as
-  `/Apps/Clock/languages/it.txt`.
+  `/Apps/Clock/languages/it.txt`;
+* `licences.txt`: which crates of others are in the program, and the texts of
+  their licences, which most of them want beside it. The tool collects them from
+  the folders of the crates (`../DuffOS/crates/licences`). If one has no licence,
+  one that nobody has looked at, or no text of it, there is no package, and
+  `cargo test` says so as well. The programs that are on the volume of the system
+  have theirs in the file of the system, `/System/Apps/licences.txt`. What is
+  taken over into this folder keeps its text beside its `Cargo.toml`, which
+  names the licence.
 
 Nothing about the package is written down twice: its id, name, version
 and the sentence about it are read from the note of the program, which is
