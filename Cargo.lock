@@ -1971,6 +1971,9 @@ dependencies = [
 name = "xtask"
 version = "0.6.0"
 dependencies = [
+ "duffos-abi",
+ "duffos-archive",
+ "duffos-exe",
  "duffos-lang",
  "duffos-licences",
  "duffos-pack",

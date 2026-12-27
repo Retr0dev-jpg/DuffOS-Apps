@@ -10,6 +10,8 @@
 //! cargo xtask published <file>         say the line that a package has in the list of
 //!                                      what was published
 //! cargo xtask new <name>               start a new program from the template
+//! cargo xtask port <name> [<file>]     make a program of DuffOS of one that others
+//!                                      have written in C
 //! cargo xtask words                    say which texts have no translation
 //! cargo xtask help                     show what there is
 //! ```
@@ -45,6 +47,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use duffos_pack::published::{self, line_of};
+
+mod port;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -109,12 +113,23 @@ COMMANDS:
                a Cargo.toml and a src/main.rs that opens a window, its name
                in the workspace and a line in programs.txt. <name> is the
                id of the program: small letters, digits and \"-\"
+    port [<name> [<file>]]
+               Make a program of DuffOS of one that others have written in C:
+               ports/<name>/port.txt says where its sources are, which sum they
+               have and how they are compiled. They are fetched once and kept in
+               target/ports/<id>, where the program is written to as well, and to
+               <file> if that is given. This needs clang, and nothing else here
+               does. In the place of <name> the way to another folder with a
+               port.txt can stand. Without <name> it says which ports there are,
+               and whether clang is there
     words      Say which texts of the programs and of the system have no
                translation in one of the languages in the folders
                `languages`, and what is wrong in the files there
     help       Show this text
 
 ENVIRONMENT:
+    DUFFOS_CLANG
+               The clang that `port` calls, if it does not find the right one
     DUFFOS_SIGNING_KEY
                The file of a key: `pack` and `release` sign with it. Such a key
                is made with `cargo xtask keygen` in the repository of the system
@@ -239,32 +254,43 @@ fn build_programs(folder: &Path, programs: &[&Listed]) -> Result<()> {
     Ok(())
 }
 
-/// Has Cargo build these programs for this target.
-fn compile(folder: &Path, target: &str, programs: &[&Listed]) -> Result<()> {
+/// Cargo, ready to `build` something for DuffOS, or to do what else `verb` says.
+fn cargo(folder: &Path, verb: &str, target: &str) -> Result<Command> {
     let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut command = Command::new(cargo);
     command.current_dir(folder);
-    command.args(["build", "--release", "--target", target]);
+    command.args([verb, "--release", "--target", target]);
     // The same sources make the same programs wherever they lie, and do not
-    // say where: the build tool of the system builds them in the same way.
-    duffos_pack::host::build_alike(&mut command, folder, target)?;
-    for program in programs {
-        command.args(["--package", &program.package]);
+    // say where: the build tool of the system builds them in the same way. What runs the tests of this
+    // tool does not stand in the place of the compiler, so they do without it.
+    if !cfg!(test) {
+        duffos_pack::host::build_alike(&mut command, folder, target)?;
     }
     // The options that make a program run at any address are in
     // `.cargo/config.toml`; flags from the environment would take their
     // place.
     command.env_remove("RUSTFLAGS").env_remove("CARGO_ENCODED_RUSTFLAGS");
+    Ok(command)
+}
+
+/// Has Cargo build these programs for this target.
+fn compile(folder: &Path, target: &str, programs: &[&Listed]) -> Result<()> {
+    let mut command = cargo(folder, "build", target)?;
+    for program in programs {
+        command.args(["--package", &program.package]);
+    }
     if !command.status()?.success() {
         return Err("the build of the programs failed".into());
     }
-    for program in programs {
-        let file = built_file(folder, program);
-        if let Some(place) = fs::read(&file).ok().and_then(|bytes| duffos_pack::host::carries_the_place(&bytes, folder)) {
-            println!("Note: {} names the folder the system was built in ({place}); its size depends on that name.", file.display());
-        }
-    }
+    programs.iter().for_each(|program| look_for_the_place(&built_file(folder, program), folder));
     Ok(())
+}
+
+/// Says so if a program that was built names the place of the system's sources after all.
+fn look_for_the_place(file: &Path, folder: &Path) {
+    if let Some(place) = fs::read(file).ok().and_then(|bytes| duffos_pack::host::carries_the_place(&bytes, folder)) {
+        println!("Note: {} names the folder the system was built in ({place}); its size depends on that name.", file.display());
+    }
 }
 
 /// Makes the package of a program that was built, writes it to `file` and
@@ -676,8 +702,11 @@ fn run() -> Result<()> {
         ["release", name] => release(name)?,
         ["published", file] => published(Path::new(file))?,
         ["new", id] => new(id)?,
+        ["port"] => port::look()?,
+        ["port", what] => port::port(what, None)?,
+        ["port", what, file] => port::port(what, Some(file))?,
         ["words"] => words()?,
-        ["pack" | "release" | "published" | "new", ..] => return Err("see `cargo xtask help` for what this command takes".into()),
+        ["pack" | "release" | "published" | "new" | "port", ..] => return Err("see `cargo xtask help` for what this command takes".into()),
         [other, ..] => return Err(format!("unknown command or too many words: {other:?} (see `cargo xtask help`)").into()),
     }
     Ok(())

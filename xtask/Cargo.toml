@@ -11,3 +11,8 @@ duffos-pack = { workspace = true, features = ["std"] }
 duffos-lang = { workspace = true, features = ["std"] }
 # Which crates of others are in a program, and the licences they want beside it.
 duffos-licences = { workspace = true }
+# Programs in C (`port`): their sources come in an archive, and what is made of them is held
+# against what the system asks of a program.
+duffos-archive = { workspace = true }
+duffos-abi = { path = "../../DuffOS/crates/abi" }
+duffos-exe = { path = "../../DuffOS/crates/exe" }
