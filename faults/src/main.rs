@@ -30,6 +30,8 @@
 //!                            keeps a file open and reads it until it is ended,
 //!                            and says when it may and when it may not
 //! faults.app asks <n>        asks you for names, for n seconds at the most
+//! faults.app pipes window    waits for a pipe behind a window of its own, until you
+//!                            press Ctrl+C there, once more, and close it
 //! faults.app prompt <words>  has the prompt run these words as a command
 //! faults.app together <file> <program>...
 //!                            starts these programs at once, each with the
@@ -1030,6 +1032,7 @@ fn main() -> i32 {
             println!("  wide <file>                    makes a copy of itself there whose note names a window of 2000x1200");
             println!("  hands-on <file>...             has a copy of itself ask about the first of these files until it is there");
             println!("  {:<13} asks you for names, for n seconds at the most", "asks <n>");
+            println!("  {:<13} waits behind a window: press Ctrl+C there, once more, and close it", "pipes window");
             println!("  given <file>...                says what it may do with these files");
             println!("  makes <folder>                 makes the folder and a file in it, and says what it may do with both");
             println!("  with <program> <words>...      starts the program so, and says what that says");

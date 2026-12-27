@@ -12,7 +12,7 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use duffos_sdk::abi::handle::{self, ANY, CURRENT, MAX_HANDLES, PIPE_BYTES, PIPE_TOGETHER};
 use duffos_sdk::abi::{FOREVER, HandleState, PollRecord, StartRecord, Text, call, poll as abi, sound, start};
 use duffos_sdk::fs::{self, File, Options, Seek};
-use duffos_sdk::gui::window::{Spec, Window};
+use duffos_sdk::gui::window::{Spec, Window, WindowEvent};
 use duffos_sdk::poll::{self, Wait, Windows};
 use duffos_sdk::process::{self, Child, Command, Exit};
 use duffos_sdk::sound::Output;
@@ -743,7 +743,37 @@ fn says() -> i32 {
     0
 }
 
-/// The copies that [`in_every_way`] starts.
+/// Waits for a pipe into which nobody writes, with a window of its own in front. The user ends that:
+/// what he presses there is found where it belongs, and no wait lasts any longer.
+fn behind_a_window() -> Result<i32, Error> {
+    let window = Window::open_new(&Spec::new("Pipes", (200, 100)))?;
+    let (reader, _writer) = stream::pipe()?;
+    println!("faults: I read what nobody writes");
+    let mut good = holds(reader.read(&mut [0]) == Err(Error::Interrupted));
+    // As long as nobody takes that out of the window, there is no use in waiting.
+    good &= holds(poll::wait(&mut [Wait::to_read(&reader)], FOREVER) == Err(Error::Interrupted));
+    good &= holds(window.take_interrupt() && !window.take_interrupt());
+    good &= holds(reader.read_timeout(&mut [0], 0) == Err(Error::TimedOut));
+    println!("faults: that was Ctrl+C, and I wait for the window as well now");
+    // The keys are let go of as well, and each of that is an event.
+    let is_ctrl_c = |event| matches!(event, WindowEvent::Key(key) if key.pressed && key.is_ctrl('c'));
+    let mut is_pressed = false;
+    while !is_pressed {
+        let mut things = [Wait::to_read(&reader), Wait::to_read(&*window)];
+        good &= holds(poll::wait(&mut things, FOREVER)? == 1 && things[1].can_read());
+        while let Some(event) = window.next_event_timeout(0) {
+            is_pressed |= is_ctrl_c(event);
+        }
+    }
+    println!("faults: that was Ctrl+C again, and I wait without it");
+    good &= holds(poll::wait(&mut [Wait::to_read(&reader)], FOREVER) == Err(Error::Interrupted));
+    let mut events = core::iter::from_fn(|| window.next_event_timeout(0));
+    good &= holds(events.any(|event| matches!(event, WindowEvent::CloseRequest)));
+    println!("faults: {}", if good { "that was the end, as it should be" } else { "NOT AS IT SHOULD BE" });
+    Ok(if good { 0 } else { 3 })
+}
+
+/// The copies that [`in_every_way`] starts, and what somebody has to be there for.
 pub fn one_of_them(what: &str) -> i32 {
     let started = |command: Command<'_>| command.start_detached().map(|_| 0);
     let result = match what {
@@ -751,6 +781,7 @@ pub fn one_of_them(what: &str) -> i32 {
         "fills" => Ok(fills()),
         "says" => Ok(says()),
         "stays" => poll::wait(&mut [], FOREVER).map(|_| 1),
+        "window" => behind_a_window(),
         // Whoever is started here has all that this one has, and this one goes.
         "hands-over" => started(copy(&["passes-on"]).stdin(&io::stdin()).stdout(&io::stdout())),
         "with-another" => {
