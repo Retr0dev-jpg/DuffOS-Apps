@@ -41,6 +41,8 @@ fn wish_of(key: &str) -> Word {
         stored::PROCESSORS => t!("Change how many processors are used"),
         stored::POWER_BUTTON => t!("Change what the power button does"),
         stored::LID => t!("Change what closing the lid does"),
+        stored::PROCESSOR => t!("Change whether the processor saves power or is fast"),
+        stored::SWAP => t!("Change whether memory is moved to the disk"),
         stored::OPEN_REMOVABLE_DISKS => t!("Change whether disks are opened when they are plugged in"),
         stored::BLUETOOTH_ON => t!("Switch Bluetooth on or off"),
         _ => t!("Change a setting of the whole computer"),
