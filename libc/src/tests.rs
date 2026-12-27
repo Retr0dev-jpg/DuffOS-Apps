@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 /// The headers, and the sources that have functions for C in them.
-const HEADERS: [(&str, &str); 11] = [
+const HEADERS: [(&str, &str); 12] = [
     ("assert.h", include_str!("../include/assert.h")),
     ("ctype.h", include_str!("../include/ctype.h")),
     ("errno.h", include_str!("../include/errno.h")),
@@ -16,6 +16,7 @@ const HEADERS: [(&str, &str); 11] = [
     ("stdlib.h", include_str!("../include/stdlib.h")),
     ("string.h", include_str!("../include/string.h")),
     ("time.h", include_str!("../include/time.h")),
+    ("unistd.h", include_str!("../include/unistd.h")),
 ];
 const SOURCES: [&str; 17] = [
     include_str!("character.rs"),

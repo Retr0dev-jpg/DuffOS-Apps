@@ -6,6 +6,8 @@
 //! and so is this library: it stands on the SDK as well, and everything that runs is Rust, but for
 //! a few lines of assembly where C needs something that Rust has no words for ([`variadic`], [`jump`]).
 //!
+//! Of what POSIX has beyond the C standard there is only what a port has needed (`unistd.h`).
+//!
 //! The headers in the folder `include` say what there is. They are in C, because that is what a compiler for C
 //! reads, and they hold declarations only. (There is no other C in the repositories but a program that calls all
 //! of this, `tests/every`, for the tests.) What this library

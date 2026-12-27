@@ -12,7 +12,7 @@ use core::ptr::null_mut;
 use duffos_sdk::Error;
 use duffos_sdk::abi::handle;
 
-use crate::error::{self, EINVAL, ESPIPE};
+use crate::error::{self, EINVAL, ENOTTY, ESPIPE};
 use crate::only::{Place, only};
 use crate::print::{Limited, Sink, text_at};
 use crate::system;
@@ -686,6 +686,21 @@ exported! {
         answer(paths.and_then(|(from, to)| system::rename(from, to)).map_err(error::told).is_ok())
     }
 
+    /// Whether somebody types what comes out of this handle, a line at a time.
+    fn isatty(handle: c_int) -> c_int {
+        match system::kind(handle as u32) {
+            Ok(handle::TERMINAL) => 1,
+            Ok(_) => {
+                error::set(ENOTTY);
+                0
+            }
+            Err(error) => {
+                error::told(error);
+                0
+            }
+        }
+    }
+
     /// Says how much is kept in memory. The library has memory of its own for that, whatever is handed over.
     fn setvbuf(file: *mut File, _memory: *mut c_char, how: c_int, bytes: usize) -> c_int {
         /// More than this makes nothing faster.
@@ -874,7 +889,7 @@ mod tests {
     use core::ffi::CStr;
 
     use super::*;
-    use crate::error::{EMFILE, ENOENT, ENOSPC};
+    use crate::error::{EBADF, EMFILE, ENOENT, ENOSPC};
     use crate::system::with;
     use crate::tests::Chance;
 
@@ -911,6 +926,24 @@ mod tests {
         // SAFETY: an open file, and as much room as is said.
         let found = unsafe { fgets(room.as_mut_ptr().cast(), bytes, file) };
         (!found.is_null()).then(|| CStr::from_bytes_until_nul(&room).unwrap().to_str().unwrap().to_owned())
+    }
+
+    #[test]
+    fn somebody_types_at_a_terminal_only() {
+        // SAFETY: numbers, of handles or not.
+        let asks = |handle| unsafe { (isatty(handle), error::get()) };
+        begin(b"", handle::TERMINAL, handle::WRITTEN);
+        put("/a", "");
+        // SAFETY: a text goes there.
+        unsafe { fopen(c"/a".as_ptr(), c"r".as_ptr()) };
+        error::set(0);
+        assert_eq!(asks(0), (1, 0));
+        // What is written goes to whoever reads it, and a file is a file.
+        assert_eq!([asks(1), asks(3)], [(0, ENOTTY); 2]);
+        assert_eq!([asks(9), asks(-1)], [(0, EBADF); 2]);
+        with(|system| *system = Default::default());
+        begin(b"", handle::PIPE, handle::PIPE);
+        assert_eq!(asks(0), (0, ENOTTY));
     }
 
     #[test]

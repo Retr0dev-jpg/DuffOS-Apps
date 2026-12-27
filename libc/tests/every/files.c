@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "every.h"
 
@@ -60,6 +61,7 @@ void files(void)
     CHECK(fopen("/tmp/no-such-file", "r") == NULL && errno == ENOENT);
     CHECK(strcmp(strerror(errno), "No such file or directory") == 0);
     CHECK(fopen("/no/such/folder/file", "w") == NULL);
+    CHECK(isatty(STDERR_FILENO) == 0 && errno == ENOTTY && isatty(60) == 0 && errno == EBADF);
 
     file = fopen(FIRST, "w+");
     CHECK(file != NULL);

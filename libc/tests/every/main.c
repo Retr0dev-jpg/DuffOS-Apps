@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "every.h"
 
@@ -55,6 +56,7 @@ static int listen(void)
 {
     char line[80];
     int count = 0;
+    CHECK(isatty(STDIN_FILENO) == 1);
     printf("What is your name? ");
     while (fgets(line, sizeof line, stdin) != NULL) {
         line[strcspn(line, "\n")] = 0;
@@ -62,7 +64,7 @@ static int listen(void)
         printf("Hello %s, you are number %d.\nAnd yours? ", line, count);
     }
     printf("Those were %d.\n", count);
-    return ferror(stdin) || !feof(stdin) || getchar() != EOF;
+    return mistakes != 0 || ferror(stdin) || !feof(stdin) || getchar() != EOF;
 }
 
 /* What ends in the middle, for the part about what surrounds a program, which starts these. */
