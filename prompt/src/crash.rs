@@ -112,7 +112,7 @@ use duffos_sdk::system::{self, test};
 use duffos_sdk::{Error, env, mem, sys, thread, time};
 use duffos_shell::Env;
 
-use crate::{PROGRAM_WAIT_MS, Session, disks, firmware, held, memory, mounts, update, usb, users, way};
+use crate::{Session, disks, firmware, held, memory, mounts, update, usb, users, way};
 
 /// How long the memory of something that is over may take to come back, and how often is looked.
 const COMES_BACK_MS: u64 = 2_000;
@@ -123,6 +123,8 @@ const COMES_BACK_LOOK_MS: u64 = 20;
 const RUN_MS: u64 = 300_000;
 /// How long a run that was ended has for being over, in milliseconds.
 const END_MS: u64 = 5000;
+/// How often it is looked whether Ctrl+C was pressed meanwhile, in milliseconds.
+const RUN_LOOK_MS: u64 = 50;
 
 /// For how long `crash idle` waits, in seconds.
 const IDLE_S: u64 = 10;
@@ -607,7 +609,7 @@ fn start_many(session: &mut Session, count: usize, path: &str, argument: Option<
         let child = process::spawn(&path, argument.as_slice(), false).map_err(process::describe)?;
         let deadline = time::uptime_ms() + RUN_MS;
         loop {
-            match child.wait_timeout(PROGRAM_WAIT_MS) {
+            match child.wait_timeout(RUN_LOOK_MS) {
                 Ok(Some(exit)) => return Ok(Some(exit)),
                 Ok(None) if time::uptime_ms() < deadline && !session.terminal.window().take_interrupt() => {}
                 // Ctrl+C, or a program that does not end by itself.
