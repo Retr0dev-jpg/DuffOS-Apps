@@ -1,9 +1,11 @@
 //! The files that images are in.
 
 use alloc::string::String;
+use alloc::sync::Arc;
+use core::sync::atomic::{AtomicBool, Ordering};
 
-use duffos_disks::{Image, Target};
-use duffos_sdk::files::{self, FsError, WriteMode};
+use duffos_disks::{Image, Missing, Target};
+use duffos_sdk::files::{self, FsError, WriteMode, path};
 
 /// A file with an image.
 pub struct ImageFile {
@@ -44,19 +46,34 @@ pub struct NewImage {
     path: String,
     /// What it is called meanwhile.
     unfinished: String,
+    /// Whoever has stopped it wants what there is.
+    keep: Arc<AtomicBool>,
 }
 
 impl NewImage {
     pub fn at(path: &str) -> Self {
-        // Whatever has that name already is somebody else's: programs that fetch files call
-        // them so until they are whole.
-        let names = (1..).map(|number| match number {
-            1 => alloc::format!("{path}.part"),
-            number => alloc::format!("{path}.part{number}"),
-        });
-        let mut free = names.filter(|name| files::metadata(name).is_err());
-        Self { path: path.into(), unfinished: free.next().unwrap_or_default() }
+        Self { path: path.into(), unfinished: free(&alloc::format!("{path}.part")), keep: Arc::default() }
     }
+
+    /// Where the window says that what there is of it is to be kept.
+    pub fn keep(&self) -> Arc<AtomicBool> {
+        self.keep.clone()
+    }
+
+    /// Where the list is of what is missing in it.
+    pub fn list_of(path: &str) -> String {
+        alloc::format!("{path}.missing.txt")
+    }
+}
+
+/// This name, with a number behind it if somebody has it already: programs that fetch files
+/// call them so until they are whole.
+fn free(name: &str) -> String {
+    let names = (1..).map(|number| match number {
+        1 => name.into(),
+        number => alloc::format!("{name}{number}"),
+    });
+    names.into_iter().find(|name: &String| files::metadata(name).is_err()).unwrap_or_default()
 }
 
 impl Target for NewImage {
@@ -64,7 +81,22 @@ impl Target for NewImage {
         files::write(&self.unfinished, data, WriteMode::Append)
     }
 
-    fn finish(&mut self) -> Result<(), FsError> {
+    fn overwrite(&mut self, at: u64, data: &[u8]) -> Result<(), FsError> {
+        files::overwrite(&self.unfinished, at, data)
+    }
+
+    fn finish(&mut self, missing: &Missing) -> Result<(), FsError> {
+        // The list first: an image that is not whole is not there without one. One that is
+        // there from the last time is about another image.
+        let list = Self::list_of(&self.path);
+        if !missing.is_nothing() || files::metadata(&list).is_ok() {
+            let name = path::file_name(&self.path).unwrap_or(&self.path);
+            if files::write(&list, missing.list(name).as_bytes(), WriteMode::Replace).is_err() {
+                // What was read for hours is worth more than its list. The window says how much
+                // is missing, and looks whether there is a list.
+                let _ = files::remove(&list);
+            }
+        }
         files::sync(&self.unfinished)?;
         files::replace(&self.unfinished, &self.path)
     }
@@ -72,5 +104,9 @@ impl Target for NewImage {
     fn give_up(&mut self) {
         // If its disk is gone the file is as well.
         let _ = files::remove(&self.unfinished);
+    }
+
+    fn keeps_part(&self) -> bool {
+        self.keep.load(Ordering::Acquire)
     }
 }

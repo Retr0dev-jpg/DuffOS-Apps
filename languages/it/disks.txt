@@ -78,7 +78,13 @@
 "Stop now?" = "Interrompere adesso?"
 "Stop" = "Interrompi"
 "What was on the disk is gone already, and nothing starts from it." = "Quello che c'era sul disco non c'è già più, e da lì non si avvia niente."
-"Nothing on the disk was changed, and what there is of the file is deleted." = "Sul disco non è cambiato niente, e quello che c'è del file viene eliminato."
+"Nothing on the disk was changed. What was read until now can be kept, with a list of what is missing." = "Sul disco non è cambiato niente. Quello che si è letto finora si può tenere, con un elenco di quello che manca."
+"Keep what there is" = "Tieni quello che c'è"
+"Delete the file" = "Elimina il file"
+"The image is not whole" = "L'immagine non è completa"
+"The image is made, but {missing} of {all} could not be read. In {name} there are zeros there." = "L'immagine è pronta, ma {missing} su {all} non si sono potuti leggere. In {name} lì ci sono zeri."
+"{name} is kept, but {missing} of {all} are missing in it." = "{name} resta, ma mancano {missing} su {all}."
+"What that is stands in {list}." = "Che cosa manca è scritto in {list}."
 
 # --- What came of it --------------------------------------------------------------
 

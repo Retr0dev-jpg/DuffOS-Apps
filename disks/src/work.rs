@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 
 use drives::disks::{self, volumes};
 use drives::work::{self, Progress, WHOLE};
-use duffos_disks::{Change, Failed, NewVolume, Plan, Step, Tools, Why, Writing, carry_out, make_image, write_image};
+use duffos_disks::{Change, Failed, Made, NewVolume, Plan, Step, Tools, Why, Writing, carry_out, make_image, write_image};
 use duffos_fs::VolumeKind;
 use duffos_sdk::disk::{Disk, NotTaken, OpenDisk};
 use duffos_sdk::gui::window::Poster;
@@ -33,8 +33,8 @@ pub enum NotDone {
     Failed(Failed),
 }
 
-/// One that is under way.
-pub type Running = work::Running<Step, Result<(), NotDone>>;
+/// One that is under way. An image that was made says what is missing in it.
+pub type Running = work::Running<Step, Result<Option<Made>, NotDone>>;
 
 /// Where a step begins on the bar and where it ends. Making a volume takes nearly all of the
 /// time of a change; an image is written, and read once more.
@@ -46,8 +46,10 @@ fn stretch(step: Step, is_image: bool) -> (u32, u32) {
         Step::Write => (20, 560),
         Step::Compare => (560, 980),
         Step::Finish => (980, WHOLE),
-        Step::Read if is_image => (0, WHOLE),
-        Step::Read => (0, 0),
+        // What comes after the first time is a bar of its own: nobody knows before how much
+        // that will be.
+        Step::Read | Step::Again if is_image => (0, WHOLE),
+        Step::Read | Step::Again => (0, 0),
     }
 }
 
@@ -132,7 +134,7 @@ fn words(job: &Job, disk: &Disk) -> Words {
     Words { begins: doing, done, not_done: not }
 }
 
-fn run(job: Job, disk: &Disk, mut open: OpenDisk, progress: &Progress<Step>) -> Result<(), Failed> {
+fn run(job: Job, disk: &Disk, mut open: OpenDisk, progress: &Progress<Step>) -> Result<Option<Made>, Failed> {
     let words = words(&job, disk);
     log(LogLevel::Info, &words.begins);
     let is_change = matches!(job, Job::Change(_));
@@ -167,14 +169,15 @@ fn run(job: Job, disk: &Disk, mut open: OpenDisk, progress: &Progress<Step>) -> 
     };
     let mut tools = Tools { volumes: &mut volumes, random: &mut random, say: &mut say, stop: &mut stop };
     let result = match job {
-        Job::Change(plan) => carry_out(&mut open, &plan, &mut tools),
-        Job::Write(plan, mut image) => write_image(&mut open, &plan, &mut image, &mut tools),
-        Job::Read(mut image) => make_image(&mut open, &mut image, &mut tools),
+        Job::Change(plan) => carry_out(&mut open, &plan, &mut tools).map(|()| None),
+        Job::Write(plan, mut image) => write_image(&mut open, &plan, &mut image, &mut tools).map(|()| None),
+        Job::Read(mut image) => make_image(&mut open, &mut image, &mut tools).map(Some),
     };
     // Whoever looks at the disk next finds it free. The system looks at it anew then.
     drop(open);
     match &result {
-        Ok(()) => log(LogLevel::Ok, &words.done),
+        Ok(Some(made)) if !made.missing.is_nothing() => log(LogLevel::Warn, &not_whole(&words.done, made)),
+        Ok(_) => log(LogLevel::Ok, &words.done),
         Err(failed) if failed.why == Why::Stopped => log(LogLevel::Info, &format!("{}. {failed}", words.not_done)),
         Err(failed) => log(LogLevel::Warn, &format!("{}. {failed}", words.not_done)),
     }
@@ -182,6 +185,19 @@ fn run(job: Job, disk: &Disk, mut open: OpenDisk, progress: &Progress<Step>) -> 
         open_volume(disk.number, first);
     }
     result
+}
+
+/// What the log says of an image that is not whole.
+fn not_whole(done: &str, made: &Made) -> String {
+    let missing = &made.missing;
+    let first = missing.places().first().map_or(String::new(), |place| format!(", the first one is sector {}", place.first));
+    let ended = made.ended.map_or(String::new(), |why| format!(". {}", duffos_sdk::lang::Said::of(&why)));
+    format!(
+        "{done}. {} of {} sectors are missing in it, {} places could not be read{first}{ended}",
+        missing.sectors(),
+        missing.on_disk(),
+        missing.places().len()
+    )
 }
 
 /// Opens a volume that was just made: whoever makes one wants to put something on it.
