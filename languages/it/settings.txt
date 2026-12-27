@@ -536,8 +536,6 @@
 "Brushing the pad then does nothing." = "Se lo sfiori intanto, non succede nulla."
 "This computer has no touchpad that DuffOS knows." = "Questo computer non ha un touchpad che DuffOS conosca."
 
-# --- Disk encryption ---------------------------------------------------------------
-
 # --- Encryption --------------------------------------------------------------------
 
 "Encryption" = "Cifratura"
