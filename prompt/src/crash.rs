@@ -116,9 +116,10 @@ use crate::{PROGRAM_WAIT_MS, Session, disks, firmware, memory, mounts, update, u
 /// How long the memory of something that is over may take to come back, and how often is looked.
 const COMES_BACK_MS: u64 = 2_000;
 const COMES_BACK_LOOK_MS: u64 = 20;
-/// How long one run of `crash programs` may take, in milliseconds. One that starts hundreds of
-/// programs itself needs half a minute where the processors are only imitated.
-const RUN_MS: u64 = 90_000;
+/// How long one run of `crash programs` may take, in milliseconds: this is only for a program that
+/// never ends. One that starts more than a thousand programs itself needs over two minutes where the
+/// processors are only imitated and the computer has other work as well.
+const RUN_MS: u64 = 300_000;
 /// How long a run that was ended has for being over, in milliseconds.
 const END_MS: u64 = 5000;
 
