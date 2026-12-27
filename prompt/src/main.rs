@@ -15,6 +15,10 @@
 //! What they write goes to the window, and to the program that has started
 //! this one; the code it ends with is theirs.
 //!
+//! `prompt.app <program>.app [argument]...` is a prompt at which this is entered already. That is how
+//! a program that has no window and belongs in here (`prompt = yes` in its note) is opened from the Menu, the
+//! desktop and the File Explorer. When it is over the prompt stays.
+//!
 //! A program that is started here reads what is typed for it, line by line. It
 //! is only asked for when the program wants to read: then a line can be typed
 //! as at the prompt, and Ctrl+D says that no more comes. Everything that is typed
@@ -52,6 +56,7 @@ use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
 use duffos_sdk::lang::{Name, Plain, Say, Word, said, shown, t, tf, tr};
 use duffos_sdk::poll::{self, Wait};
 use duffos_sdk::process::{self, Child, Command, Exit};
+use duffos_sdk::programs::types;
 use duffos_sdk::registry::{self, Value, key};
 use duffos_sdk::net::{self, Ipv4, Neighbour, Pong, SocketInfo, Status};
 use duffos_sdk::packages::{self, Installed};
@@ -240,7 +245,7 @@ fn net_error(error: Error) -> NetError {
     }
 }
 
-/// The paths of files as they are written at the prompt: one after the
+/// The paths of files, or other words, as they are written at the prompt: one after the
 /// other with a blank between, and in quotes where that is needed for the
 /// command to take one as one word.
 fn written(paths: &[String]) -> String {
@@ -699,6 +704,17 @@ impl Session {
         }
     }
 
+    /// Shows the prompt with a line that nobody has to type.
+    fn entered(&mut self, editor: &mut LineEditor, prompt: &str, line: String) -> Line {
+        editor.remember(&line);
+        self.terminal.write(prompt);
+        self.mirror.prompt(prompt);
+        self.terminal.write(&line);
+        self.terminal.write("\n");
+        self.mirror.entered(&line);
+        Line::Entered(line)
+    }
+
     /// Waits until the program in front writes something, and lets the user type if it wants to read.
     fn wait_for_program(&mut self) -> Found {
         let Some(running) = &self.program else {
@@ -1012,15 +1028,17 @@ fn main() -> i32 {
     };
     let arguments: Vec<String> = env::arguments().map(String::from).collect();
     match arguments.split_first() {
-        None => prompt(Session::new(window, false)),
+        None => prompt(Session::new(window, false), Shell::new(), None),
+        Some((first, _)) if types::ending(first) == types::PROGRAM => {
+            prompt(Session::new(window, false), Shell::in_folder(&env::folder()), Some(written(&arguments)))
+        }
         Some((first, rest)) => run(Session::new(window, true), first, rest),
     }
 }
 
 /// Runs a command prompt until its window is closed, `exit` is entered or
-/// the system shuts down.
-fn prompt(mut session: Session) -> i32 {
-    let mut shell = Shell::new();
+/// the system shuts down. `first` is what it was opened for: it is there as if the user had entered it.
+fn prompt(mut session: Session, mut shell: Shell, mut first: Option<String>) -> i32 {
     let mut editor = LineEditor::new();
     session.print(&format!(
         "DuffOS {}\n{}\n\n",
@@ -1032,7 +1050,11 @@ fn prompt(mut session: Session) -> i32 {
         if let Some(code) = session.after(outcome) {
             return code;
         }
-        outcome = match session.line(&mut editor, &shell.prompt()) {
+        let line = match first.take() {
+            Some(line) => session.entered(&mut editor, &shell.prompt(), line),
+            None => session.line(&mut editor, &shell.prompt()),
+        };
+        outcome = match line {
             Line::Entered(line) if env::is_crash_test() && crash::command(&line, &mut session) => Outcome::Continue,
             Line::Entered(line) => shell.execute(&line, &mut session),
             Line::Cancelled(text) => {
