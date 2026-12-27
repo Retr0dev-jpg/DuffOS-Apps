@@ -23,6 +23,16 @@ pub enum Spot {
     Bar,
 }
 
+impl Spot {
+    /// A number for each of them.
+    pub fn number(self) -> usize {
+        match self {
+            Spot::Bar => 0,
+            Spot::Row(row) => row + 1,
+        }
+    }
+}
+
 /// How the rows are to be painted.
 pub struct Marks {
     /// The keyboard is on the list.
@@ -44,6 +54,12 @@ pub struct List {
     /// The first row that shows.
     top: usize,
     bar: Scrollbar,
+}
+
+impl Default for List {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl List {
@@ -137,6 +153,21 @@ impl List {
         };
         self.show_cursor();
         true
+    }
+
+    /// The left button went down at a point of the window. `None` if that is not on the
+    /// list; otherwise the row that the keyboard is on from now on, if it was a row.
+    pub fn press(&mut self, x: i32, y: i32) -> Option<Option<usize>> {
+        match self.at(x, y)? {
+            Spot::Row(row) => {
+                self.cursor = row;
+                Some(Some(row))
+            }
+            Spot::Bar => {
+                self.press_bar(x, y);
+                Some(None)
+            }
+        }
     }
 
     /// The left button went down on the bar.

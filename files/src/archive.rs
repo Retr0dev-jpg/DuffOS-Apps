@@ -12,8 +12,8 @@ use duffos_sdk::gui::widgets;
 use duffos_sdk::programs;
 use duffos_sdk::{process, test_line, time, users};
 
-/// The folder for what is only needed for a while: names of files, and copies of what is in an
-/// archive. Everybody reads what is in `/tmp`, so with accounts it is one of the user's own.
+/// The folder for what is only needed for a while: names of files, and copies of what was opened
+/// in an archive. Everybody reads what is in `/tmp`, so with accounts it is one of the user's own.
 pub fn temporary() -> &'static str {
     if users::has_accounts() { "/Home/AppData/archive" } else { "/tmp" }
 }

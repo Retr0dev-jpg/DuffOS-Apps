@@ -1,0 +1,16 @@
+[package]
+name = "choices"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "What Settings and Welcome have in common: the languages, places and looks there are to choose from, how they are shown, and how a choice is kept."
+
+[dependencies]
+duffos-sdk = { workspace = true, features = ["gui"] }
+
+# The library is part of programs, which run inside DuffOS only: there is
+# nothing in it that the test runner of the build machine could start.
+[lib]
+test = false
+doctest = false
+bench = false

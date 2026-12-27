@@ -56,6 +56,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "argon2"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "134c52ddac6d63c576bef8168db10c83c49c26444ecbc68060fef078925a901c"
+dependencies = [
+ "base64ct",
+ "blake2",
+ "cpufeatures",
+ "zeroize",
+]
+
+[[package]]
 name = "arrayref"
 version = "0.3.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -72,6 +84,16 @@ name = "autocfg"
 version = "1.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
+
+[[package]]
+name = "backup"
+version = "0.6.0"
+dependencies = [
+ "duffos-backup",
+ "duffos-explorer",
+ "duffos-fs",
+ "duffos-sdk",
+]
 
 [[package]]
 name = "base16ct"
@@ -97,6 +119,15 @@ name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
+
+[[package]]
+name = "blake2"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5b5d4d889834ee8ecfc0f8426ad30faf7cdcb10f741a8e6d7224d95325479f6f"
+dependencies = [
+ "digest",
+]
 
 [[package]]
 name = "block-buffer"
@@ -134,6 +165,15 @@ version = "0.6.0"
 dependencies = [
  "duffos-calc",
  "duffos-sdk",
+]
+
+[[package]]
+name = "camera"
+version = "0.6.0"
+dependencies = [
+ "duffos-picture",
+ "duffos-sdk",
+ "duffos-uvc",
 ]
 
 [[package]]
@@ -185,6 +225,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "choices"
+version = "0.6.0"
+dependencies = [
+ "duffos-sdk",
+]
+
+[[package]]
 name = "cipher"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -197,15 +244,21 @@ dependencies = [
 
 [[package]]
 name = "clock"
-version = "2.0.0"
+version = "2.2.0"
 dependencies = [
+ "clock-alarms",
  "duffos-sdk",
 ]
 
 [[package]]
+name = "clock-alarms"
+version = "0.6.0"
+
+[[package]]
 name = "clock-seconds"
-version = "2.1.0"
+version = "2.3.0"
 dependencies = [
+ "clock-alarms",
  "duffos-sdk",
 ]
 
@@ -424,6 +477,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "duffos-backup"
+version = "0.6.0"
+dependencies = [
+ "duffos-archive",
+ "duffos-explorer",
+ "duffos-fs",
+ "duffos-lang",
+ "duffos-net",
+ "duffos-pack",
+ "duffos-registry",
+]
+
+[[package]]
 name = "duffos-boot"
 version = "0.6.0"
 dependencies = [
@@ -448,6 +514,15 @@ dependencies = [
  "duffos-lang",
  "duffos-net",
  "duffos-pack",
+]
+
+[[package]]
+name = "duffos-crypt"
+version = "0.6.0"
+dependencies = [
+ "aes",
+ "duffos-fs",
+ "zeroize",
 ]
 
 [[package]]
@@ -523,6 +598,17 @@ name = "duffos-lang"
 version = "0.6.0"
 
 [[package]]
+name = "duffos-libc"
+version = "0.6.0"
+dependencies = [
+ "duffos-sdk",
+]
+
+[[package]]
+name = "duffos-licences"
+version = "0.6.0"
+
+[[package]]
 name = "duffos-media"
 version = "0.6.0"
 dependencies = [
@@ -564,6 +650,7 @@ version = "0.6.0"
 dependencies = [
  "duffos-fs",
  "duffos-lang",
+ "miniz_oxide",
  "weezl",
  "zune-core",
  "zune-jpeg",
@@ -605,6 +692,7 @@ dependencies = [
  "duffos-kcore",
  "duffos-lang",
  "duffos-net",
+ "zeroize",
 ]
 
 [[package]]
@@ -627,9 +715,22 @@ dependencies = [
  "duffos-power",
  "duffos-print",
  "duffos-registry",
+ "duffos-secrets",
  "duffos-text",
  "duffos-tls",
  "libm",
+]
+
+[[package]]
+name = "duffos-secrets"
+version = "0.6.0"
+dependencies = [
+ "argon2",
+ "base64ct",
+ "chacha20poly1305",
+ "duffos-pack",
+ "subtle",
+ "zeroize",
 ]
 
 [[package]]
@@ -637,10 +738,12 @@ name = "duffos-setup"
 version = "0.6.0"
 dependencies = [
  "duffos-boot",
+ "duffos-crypt",
  "duffos-fs",
  "duffos-lang",
  "duffos-pack",
  "duffos-registry",
+ "duffos-secrets",
 ]
 
 [[package]]
@@ -681,6 +784,14 @@ dependencies = [
  "sha2",
  "webpki-roots",
  "x25519-dalek",
+]
+
+[[package]]
+name = "duffos-uvc"
+version = "0.6.0"
+dependencies = [
+ "duffos-kcore",
+ "duffos-picture",
 ]
 
 [[package]]
@@ -1127,7 +1238,7 @@ dependencies = [
 
 [[package]]
 name = "peek"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-sdk",
 ]
@@ -1507,6 +1618,7 @@ dependencies = [
 name = "settings"
 version = "0.6.0"
 dependencies = [
+ "choices",
  "duffos-desk",
  "duffos-explorer",
  "duffos-sdk",
@@ -1752,6 +1864,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a751b3277700db47d3e574514de2eced5e54dc8a5436a3bf7a0b248b2cee16f3"
 
 [[package]]
+name = "welcome"
+version = "0.6.0"
+dependencies = [
+ "choices",
+ "duffos-sdk",
+]
+
+[[package]]
 name = "windows-sys"
 version = "0.52.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1851,7 +1971,11 @@ dependencies = [
 name = "xtask"
 version = "0.6.0"
 dependencies = [
+ "duffos-abi",
+ "duffos-archive",
+ "duffos-exe",
  "duffos-lang",
+ "duffos-licences",
  "duffos-pack",
 ]
 

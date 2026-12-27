@@ -1,0 +1,13 @@
+[package]
+name = "camera"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Camera: shows what a camera sees and takes pictures, a program of DuffOS."
+
+[dependencies]
+duffos-sdk = { workspace = true, features = ["gui"] }
+# How cameras are spoken to, and what they send.
+duffos-uvc = { workspace = true }
+# The pixels of a picture, and writing them into a file.
+duffos-picture = { workspace = true }

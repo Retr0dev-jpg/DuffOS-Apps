@@ -14,6 +14,9 @@
 "Counts down, and says so when the time is over." = "Conta alla rovescia e avvisa quando il tempo scade."
 "Stopwatch" = "Cronometro"
 "Counts up to the hundredth of a second, with laps." = "Conta fino al centesimo di secondo, con i giri."
+# In the place of the line for Alarms and Timer, if nobody would hear them. The same length.
+"No sound device: alarms and the timer only blink." = "Nessun audio: sveglie e timer lampeggiano soltanto."
+"The sound is off: alarms and the timer only blink." = "Audio spento: sveglie e timer lampeggiano soltanto."
 # Below the list of the pages: 16 characters at most.
 "Ctrl+1 to Ctrl+4" = "Ctrl+1 - Ctrl+4"
 
@@ -54,6 +57,27 @@
 "It was set to {time}." = "Era impostato su {time}."
 # The timer runs once more.
 "Again" = "Ripeti"
+# In the panel, below what rings: 40 characters at most.
+"Nobody has answered, so it is quiet now." = "Nessuno ha risposto: ora non suona più."
+"There is no device to hear it with." = "Non c'è un dispositivo audio."
+"The sound is turned off." = "L'audio è spento."
+"After this one: {count} more" = "Dopo questa: altre {count}"
+# The notification about what was due while nobody could ring it. {alarms} is a list such as
+# "Wed 07:00 Work, Thu 08:15".
+"An alarm did not ring" = "Una sveglia non ha suonato"
+"Some alarms did not ring" = "Alcune sveglie non hanno suonato"
+"{alarms}. Clock was not open then." = "{alarms}. Orologio non era aperto."
+"{alarms}. The clock of the computer went past that time." = "{alarms}. L'ora del computer è andata oltre."
+
+# --- The window is to be closed ---------------------------------------------------
+# A panel with 37 characters in a line: two lines for what would not ring, three for the hint.
+
+"Close Clock?" = "Chiudere Orologio?"
+"The alarm of {time} rings only while Clock is open." = "La sveglia delle {time} suona solo se Orologio è aperto."
+"The alarm of {time} was put off, and rings again only while Clock is open." = "La sveglia delle {time} è rinviata e suona di nuovo solo se Orologio è aperto."
+"The timer runs only while Clock is open." = "Il timer va avanti solo se Orologio è aperto."
+"The window can be put away instead, with the button for that on its title bar." = "Puoi invece ridurre la finestra a icona, con il pulsante sulla barra del titolo."
+"Keep open" = "Lascia aperto"
 
 # --- The timer --------------------------------------------------------------------
 
@@ -72,7 +96,7 @@
 "runs|timer" = "in corso"
 "paused|timer" = "in pausa"
 "ends at {time}" = "fine alle {time}"
-"A timer goes on while you work in other windows. When it is over, the window comes to the front and says so." = "Un timer continua mentre lavori in altre finestre. Quando scade, la finestra viene in primo piano e te lo dice."
+"A timer goes on while you work in other windows. When it is over it rings, and the window comes to the front." = "Un timer continua mentre lavori in altre finestre. Quando scade suona, e la finestra viene in primo piano."
 
 # --- The stopwatch ----------------------------------------------------------------
 
@@ -81,8 +105,8 @@
 # The button, and the head of the column with the times of the laps.
 "Lap" = "Giro"
 "Lap {number}: {time}" = "Giro {number}: {time}"
-# 29 characters at most.
-"Lap splits the time: each lap keeps its own and the total." = "Giro divide il tempo in giri."
+# Two lines of 29 characters.
+"Lap splits the time: each lap keeps its own and the total." = "Giro divide il tempo: ogni giro ha il suo e il totale."
 "Total" = "Totale"
 # Behind the time of a lap: 8 characters at most.
 "fastest" = "migliore"

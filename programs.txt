@@ -21,13 +21,16 @@ taskmgr /System/Apps/taskmgr.app
 regedit /System/Apps/regedit.app
 setup   /System/Apps/setup.app
 disks   /System/Apps/disks.app
+backup  /System/Apps/backup.app
 recovery /System/Apps/recovery.app
+welcome /System/Apps/welcome.app
 installer /System/Apps/installer.app
 desktop /System/Apps/desktop.app
 message /System/Apps/message.app
 archive /System/Apps/archive.app
 pictures /System/Apps/pictures.app
 player  float /System/Apps/player.app
+camera  /System/Apps/camera.app
 curl    /System/Apps/curl.app
 update  /System/Apps/update.app
 pdf-viewer float /System/Apps/pdf.app
@@ -38,5 +41,5 @@ tls     /System/Libraries/tls.dlib
 # A program that is not part of the system goes on the volume as a
 # package: a path that ends with .duff stands for the program's file and
 # what lies in its folder `files`, packed for the Installer.
-clock   /samples/clock-2.0.0.duff
-clock-seconds /samples/clock-2.1.0.duff
+clock   /samples/clock-2.2.0.duff
+clock-seconds /samples/clock-2.3.0.duff

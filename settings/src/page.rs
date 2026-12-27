@@ -19,14 +19,14 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 
-use duffos_sdk::env;
+use duffos_sdk::{env, programs};
 use duffos_sdk::gui::canvas::{Canvas, Rect};
 use duffos_sdk::gui::icons::Icon;
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::painter::Painter;
 use duffos_sdk::gui::widgets::{Chooser, Dialog, Touch};
 use duffos_sdk::gui::window::Window;
-use duffos_sdk::lang::tr;
+use duffos_sdk::lang::{tf, tr, tr_name};
 use duffos_sdk::registry::system::Settings;
 
 use crate::frame::Frame;
@@ -58,6 +58,12 @@ pub trait Page {
     /// that Settings is started with to show it. It is in English and is
     /// translated where it is painted, as the line about the page is.
     fn title(&self) -> &'static str;
+
+    /// The name in the list, which has room for 14 characters: another one if that of the page is
+    /// longer.
+    fn name_in_list(&self) -> &'static str {
+        self.title()
+    }
 
     /// The picture beside the name of the page: a few lines in the colour
     /// of the text, for every page alike.
@@ -239,6 +245,19 @@ impl<Part: Copy + PartialEq + fmt::Debug> Place<'_, Part> {
         }
     }
 
+    /// Starts a program that comes with the system, with a file for it to open if there is one. Says so if
+    /// it was not started.
+    pub fn start(&mut self, page: &mut dyn Page<Part = Part>, id: &str, file: Option<&str>) {
+        let Some(program) = programs::file_of(id) else {
+            return;
+        };
+        if let Err((name, why)) = files::launch(&program, file) {
+            let name = tr_name(&name);
+            let text = tf!("{name} was not started: {why}.", name = name, why = why);
+            self.tell(page, Dialog::message(&tf!("{name} could not be started", name = name), &text).warning());
+        }
+    }
+
     /// Shows a dialog over the window as it is, and returns the number of
     /// the button that was chosen.
     pub fn tell(&mut self, page: &mut dyn Page<Part = Part>, mut dialog: Dialog) -> usize {
@@ -324,6 +343,7 @@ impl<Part: Copy + PartialEq + fmt::Debug> Place<'_, Part> {
 /// the window, handed on to the page and its place.
 pub trait Held {
     fn title(&self) -> &'static str;
+    fn name_in_list(&self) -> &'static str;
     fn icon(&self) -> Icon;
     fn every_ms(&self) -> Option<u64>;
     fn enter(&mut self, frame: &mut Frame);
@@ -374,6 +394,10 @@ impl<P: Page> Holder<P> {
 impl<P: Page> Held for Holder<P> {
     fn title(&self) -> &'static str {
         self.page.title()
+    }
+
+    fn name_in_list(&self) -> &'static str {
+        self.page.name_in_list()
     }
 
     fn icon(&self) -> Icon {

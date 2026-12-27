@@ -42,7 +42,6 @@
 # Task Manager are narrow, too.
 
 "System" = "Sistema"
-"Processor" = "Processore"
 "Memory" = "Memoria"
 "Network" = "Rete"
 "State" = "Stato"
@@ -98,6 +97,7 @@
 "Closing {disk}..." = "Chiusura di {disk}..."
 "{disk} was not opened" = "{disk} non è stato aperto"
 "{disk} cannot be taken out yet" = "{disk} non si può ancora rimuovere"
+"{program} has a file on it open. Close that program and try again." = "{program} ha aperto un file su questo disco. Chiudi il programma e riprova."
 "A program is at work with something on it. Close that program and try again." = "Un programma sta usando qualcosa su questo disco. Chiudi il programma e riprova."
 "Manage disks..." = "Gestisci dischi..."
 # Looking for damage.
@@ -193,3 +193,31 @@
 "Delete {what}" = "Eliminare {what}"
 # Afterwards, in the window of the program.
 "No administrator has allowed it." = "Nessun amministratore lo ha consentito."
+
+# --- What Settings and Welcome both offer -----------------------------------------
+
+"The setting could not be changed: {error}." = "L'impostazione non si è potuta modificare: {error}."
+"The setting is in use, but it could not be written to the disk ({error}). It will be gone after a restart." = "L'impostazione è attiva, ma non si è potuta scrivere sul disco ({error}). Dopo un riavvio sarà persa."
+# The two themes.
+"Light" = "Chiaro"
+"Dark" = "Scuro"
+# The first row of the places the clock can go by.
+"Automatic|zone" = "Automatico"
+"that of the computer's own clock" = "dall'orologio del computer"
+"It goes by the computer's clock, in summer too." = "Segue l'orologio del computer, anche d'estate."
+
+"Language" = "Lingua"
+"Keyboard" = "Tastiera"
+"Time zone" = "Fuso orario"
+"Theme" = "Tema"
+"Try it here" = "Prova qui"
+# The name of the computer. In Settings they stand beside "Questo computer": 35 letters.
+"A name has {most} letters at most." = "Un nome ha al massimo {most} lettere."
+"Letters, digits and - between them." = "Solo lettere, cifre e, in mezzo, -."
+# What an administrator says yes to.
+"Change a setting of the whole computer" = "Modificare un'impostazione di tutto il computer"
+"Change the time zone" = "Cambiare il fuso orario"
+"Call this computer {name}" = "Chiamare questo computer {name}"
+
+# What a program that is all window says when it was started without one.
+"This program shows itself in a window, and the system has given it none." = "Questo programma si mostra in una finestra, e il sistema non gliene ha data nessuna."

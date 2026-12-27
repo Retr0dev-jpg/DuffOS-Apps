@@ -9,6 +9,7 @@ use duffos_sdk::system;
 use duffos_setup::{DiskView, Plan, Reason, Way, Ways, Wish};
 
 use crate::computer::Computer;
+use crate::people::Whose;
 
 /// The wish as the crate wants it. Nothing is named in `in_use`: the disk with the volume
 /// that the system runs from is not offered ([`Refused`](duffos_setup::Refused)), and
@@ -21,7 +22,7 @@ use crate::computer::Computer;
 /// partition that memory is moved to goes by it.
 fn wish(way: Way, others: &[DiskView], kind: VolumeKind) -> Wish<'_> {
     let secure_boot = boot::info().map_or(SecureBoot::NotOffered, |start| start.secure_boot);
-    Wish { way, kind, swap: Some(system::memory().total), others, in_use: &[], secure_boot }
+    Wish { way, kind, swap: Some(system::memory().total), others, in_use: &[], secure_boot, is_encrypted: false }
 }
 
 /// The choices there are for a disk. They count with a system without anybody's files,
@@ -33,14 +34,27 @@ pub fn of(computer: &Computer, view: &DiskView, others: &[DiskView]) -> Ways {
 /// What the person has ticked beside the plan.
 #[derive(Clone, Copy)]
 pub struct Boxes {
-    /// The files and settings of this system come along.
+    /// The files and settings of the one who installs come along.
     pub along: bool,
+    /// And those of all other users, with their accounts.
+    pub others: bool,
     /// The volume gets FAT32.
     pub fat32: bool,
+    /// The volume is encrypted.
+    pub encrypted: bool,
 }
 
-/// The plan for doing something with a disk.
+impl Boxes {
+    /// Whose files and settings come along, if any do.
+    pub fn whose(self) -> Whose {
+        if self.along && self.others { Whose::All } else { Whose::Own }
+    }
+}
+
+/// The plan for doing something with a disk, as the boxes say it.
 pub fn planned(computer: &Computer, view: &DiskView, others: &[DiskView], way: Way, boxes: Boxes) -> Result<Plan, Reason> {
     let kind = if boxes.fat32 { VolumeKind::Fat32 } else { VolumeKind::Duff };
-    duffos_setup::planned(view, &wish(way, others, kind), computer.load(boxes.along).as_ref(), &volumes())
+    let load = computer.load(boxes.along, boxes.whose());
+    let wish = Wish { is_encrypted: boxes.encrypted, ..wish(way, others, kind) };
+    duffos_setup::planned(view, &wish, load.as_ref(), &volumes())
 }

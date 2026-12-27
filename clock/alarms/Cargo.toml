@@ -1,0 +1,6 @@
+[package]
+name = "clock-alarms"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "When an alarm of Clock rings: what needs no window, and is tested on the build machine."

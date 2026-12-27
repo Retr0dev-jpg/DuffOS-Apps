@@ -5,12 +5,13 @@
 use alloc::string::String;
 
 use duffos_sdk::lang::{Plain, locale, said, shown, tf, tr};
-use duffos_sdk::update::{self, NotEntered, NotTaken, Refusal, Stage, Update};
+use duffos_sdk::update::{self, Doubt, NotEntered, NotTaken, Refusal, Stage, Update};
 use duffos_sdk::{Error, println, rights, test_line};
 
 use super::{NOT_TAKEN, log_prepared, log_refusal, what_it_does};
 
-/// Takes an update also if the version before has to go for it.
+/// Takes an update also if the version before has to go for it, or if the computer will most
+/// likely not start it.
 pub const FORCE: &str = "-f";
 
 /// Takes the update in `file`, or says why not. Returns the code to end with.
@@ -53,7 +54,7 @@ fn check(file: &str) -> Result<Update, NotTaken> {
 
 fn try_to(file: &str, force: bool) -> Result<i32, NotTaken> {
     let checked = check(file)?;
-    let Update { update, gives_up, .. } = &checked;
+    let Update { update, gives_up, doubt, .. } = &checked;
     let (head, description) = (&update.head, &update.head.description);
     let version = &description.version;
     println!(
@@ -72,10 +73,14 @@ fn try_to(file: &str, force: bool) -> Result<i32, NotTaken> {
     }
     if let Some(before) = gives_up {
         println!("{}", tf!("DuffOS {before} has to make room for it, and one cannot go back to it any more.", before = before));
-        if !force {
-            println!("{}", tr("Nothing was changed. With -f it is taken all the same."));
-            return Ok(NOT_TAKEN);
-        }
+    }
+    if let Some(doubt) = doubt {
+        println!("{}", shown(doubt));
+    }
+    // Whoever says -f has read everything that speaks against it.
+    if !force && (gives_up.is_some() || doubt.as_ref().is_some_and(Doubt::is_likely_refused)) {
+        println!("{}", tr("Nothing was changed. With -f it is taken all the same."));
+        return Ok(NOT_TAKEN);
     }
 
     let mut before: Option<(Stage, String)> = None;

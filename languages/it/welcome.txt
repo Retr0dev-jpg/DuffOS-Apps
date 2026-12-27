@@ -1,0 +1,61 @@
+# Italian: Welcome, the guide of the first start.
+#
+# A question and the line below it have room for 69 characters each, whatever stands
+# above the buttons for two lines of 72.
+
+# The name of the program: the title of its window, and what the system calls it when it
+# asks an administrator for something.
+"Welcome" = "Primo avvio"
+
+# --- The buttons ------------------------------------------------------------------
+
+"Next" = "Avanti"
+"Back" = "Indietro"
+"Later" = "Più tardi"
+"Start|DuffOS" = "Inizia"
+
+# --- Language and keyboard --------------------------------------------------------
+
+"Welcome to DuffOS" = "Ti diamo il benvenuto in DuffOS"
+"Which language is DuffOS to speak?" = "Quale lingua deve parlare DuffOS?"
+"Which keyboard do you have?" = "Che tastiera hai?"
+"The field below the list shows what the keys type." = "Il campo sotto l'elenco mostra che cosa scrivono i tasti."
+
+# --- The place --------------------------------------------------------------------
+
+"Where are you?" = "Dove ti trovi?"
+"The clock goes by the place, in summer too." = "L'orologio segue il luogo, anche con l'ora legale."
+"The clock will show this. It can be set in Settings." = "L'orologio segnerà così. Si regola nelle Impostazioni."
+
+# --- The user ---------------------------------------------------------------------
+
+"Who uses this computer?" = "Chi usa questo computer?"
+"With an account your files and settings are behind a password." = "Con un account, file e impostazioni sono dietro una password."
+"I want an account" = "Voglio un account"
+"Your name" = "Il tuo nome"
+"A password is asked for next. The first user is an administrator, who may change the computer." = "Subito dopo viene chiesta una password. Il primo utente è un amministratore, che può modificare il computer."
+"Go on without an account" = "Continua senza account"
+"Everyone who switches it on can use everything on it. Users can be made in Settings at any time." = "Chiunque lo accenda può usare tutto quello che contiene. Gli utenti si possono creare in ogni momento nelle Impostazioni."
+"What is your name? You can also go on without an account." = "Come ti chiami? Puoi anche continuare senza account."
+"The account was not made: {error}." = "L'account non è stato creato: {error}."
+"The account is made. More users are made in Settings, on the page Users." = "L'account è stato creato. Altri utenti si creano nelle Impostazioni, alla pagina Utenti."
+
+# --- The computer -----------------------------------------------------------------
+
+"What is this computer called?" = "Come si chiama questo computer?"
+"By this name it is found on the network." = "Con questo nome lo si trova nella rete."
+"A computer cannot be called that: only letters and digits, and - between them." = "Un computer non può chiamarsi così: solo lettere, cifre e, in mezzo, -."
+
+# --- The look ---------------------------------------------------------------------
+
+"Light or dark?" = "Chiaro o scuro?"
+"Settings has more colours." = "Altri colori sono nelle Impostazioni."
+
+# --- The end ----------------------------------------------------------------------
+
+"DuffOS is ready." = "DuffOS è pronto."
+"Everything can be changed in Settings at any time." = "Tutto si può cambiare in ogni momento nelle Impostazioni."
+"User" = "Utente"
+"without accounts" = "senza account"
+"The Menu at the lower left has all programs." = "Il Menu in basso a sinistra ha tutti i programmi."
+"It could not be written down, so the next start asks again: {error}." = "Non è stato possibile annotarlo, quindi il prossimo avvio lo chiede di nuovo: {error}."

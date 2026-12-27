@@ -234,7 +234,13 @@ fn kind_text(program: bool) -> &'static str {
 /// What the box about the network says where the system uses no adapter: in
 /// English, for `tr`.
 fn no_adapter(network: &net::Status) -> &'static str {
-    if network.safe_mode { t!("off in safe mode") } else { t!("no adapter") }
+    if network.safe_mode {
+        t!("off in safe mode")
+    } else if network.has_failed() {
+        t!("adapter not started")
+    } else {
+        t!("no adapter")
+    }
 }
 
 /// Where the keyboard is.
@@ -605,7 +611,7 @@ impl TaskManager {
 
     /// The box about the network: what was sent, with an arrow up, and
     /// what was received, with an arrow down. In words where the computer
-    /// has no adapter, or nobody has looked for one.
+    /// has no adapter that works, or nobody has looked for one.
     fn paint_network(&self, painter: &mut Painter<'_, '_>, index: i32) {
         let tile = self.tile_rect(index);
         painter.round(tile, theme::RADIUS_PANEL, theme::CHROME);

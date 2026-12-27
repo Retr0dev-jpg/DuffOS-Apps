@@ -13,9 +13,10 @@ extern crate alloc;
 
 use alloc::string::String;
 
+use duffos_sdk::disk::NotTaken;
 use duffos_sdk::files::{self, FsError, path};
 use duffos_sdk::gui::widgets::{self, Dialog};
-use duffos_sdk::lang::{Plain, said, tf, tr};
+use duffos_sdk::lang::{Plain, said, tf, tr, tr_name};
 use duffos_sdk::volumes::{self, Content, Volume};
 use duffos_sdk::{Error, rights};
 
@@ -24,7 +25,7 @@ pub fn is_possible(volume: &Volume) -> bool {
     !volume.is_root
         && volume.progress.is_none()
         && matches!(volume.content, Content::Fat32 | Content::Duff)
-        && (volume.path.is_some() || volume.can_be_opened() && !volume.needs_password())
+        && (volume.path.is_some() || volume.can_be_opened())
 }
 
 /// What is asked before a check. The first button begins it.
@@ -36,11 +37,37 @@ pub fn question(volume: &Volume) -> Dialog {
     )
 }
 
+/// Why a volume does not do what it was asked for.
+pub struct Refused {
+    pub error: FsError,
+    /// The program that has a file on it open, if it is that.
+    pub by: Option<String>,
+}
+
+impl Refused {
+    /// To be made right after the call that has failed, by the same thread.
+    pub fn of(error: Error) -> Self {
+        Self { by: NotTaken::of(error).by, error: files::error(error) }
+    }
+
+    /// The reason for a window, with `in_use` for what is in use without a program that could be
+    /// named.
+    fn explain(&self, in_use: &str) -> String {
+        match (&self.by, self.error) {
+            (Some(program), _) => {
+                tf!("{program} has a file on it open. Close that program and try again.", program = tr_name(program))
+            }
+            (None, FsError::InUse) => in_use.into(),
+            (None, error) => widgets::explain(error).into(),
+        }
+    }
+}
+
 /// Why a check or a repair was not begun.
 pub enum NotBegun {
     /// An administrator was asked, and has said no.
     NotAllowed,
-    Error(FsError),
+    Refused(Refused),
 }
 
 /// Has an open volume looked at, or repaired. A repair may cost files, of everybody: on a
@@ -54,17 +81,14 @@ pub fn begin(volume: &Volume, repairs: bool) -> Result<(), NotBegun> {
     };
     begun.map_err(|error| match error {
         Error::Cancelled => NotBegun::NotAllowed,
-        error => NotBegun::Error(files::error(error)),
+        error => NotBegun::Refused(Refused::of(error)),
     })
 }
 
 /// Says that it was not begun, and why.
-pub fn not_begun(volume: &Volume, error: FsError) -> Dialog {
-    let why = match error {
-        FsError::InUse => tr("The system checks one disk at a time. Try again when it is done with the other one."),
-        error => widgets::explain(error),
-    };
-    Dialog::message(&tf!("{disk} was not checked", disk = volume.title()), why).warning()
+pub fn not_begun(volume: &Volume, why: &Refused) -> Dialog {
+    let why = why.explain(tr("The system checks one disk at a time. Try again when it is done with the other one."));
+    Dialog::message(&tf!("{disk} was not checked", disk = volume.title()), &why).warning()
 }
 
 /// The panel for as long as it goes on ([`Dialog::run_while`]). `words` says who tells what
@@ -123,10 +147,7 @@ pub fn repair_question(volume: &Volume) -> Dialog {
 }
 
 /// Says that a disk cannot be taken out yet, and why.
-pub fn not_ejected(volume: &Volume, error: FsError) -> Dialog {
-    let why = match error {
-        FsError::InUse => tr("A program is at work with something on it. Close that program and try again."),
-        error => widgets::explain(error),
-    };
-    Dialog::message(&tf!("{disk} cannot be taken out yet", disk = volume.title()), why).warning()
+pub fn not_ejected(volume: &Volume, why: &Refused) -> Dialog {
+    let why = why.explain(tr("A program is at work with something on it. Close that program and try again."));
+    Dialog::message(&tf!("{disk} cannot be taken out yet", disk = volume.title()), &why).warning()
 }

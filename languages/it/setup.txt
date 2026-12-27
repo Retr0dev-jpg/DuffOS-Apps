@@ -1,8 +1,6 @@
 # Italian: Install DuffOS. What it says about disks, and the plan, are in the file
 # of the same name of the system.
 
-"This program shows itself in a window, and the system has given it none." = "Questo programma si mostra in una finestra, e il sistema non gliene ha data nessuna."
-
 # --- The buttons ------------------------------------------------------------------
 
 "Next" = "Avanti"
@@ -51,13 +49,28 @@
 "Ready to repair" = "Pronto a riparare"
 # The words beside a box to tick: 70 characters at most.
 "Take my files and settings along" = "Copia anche i miei file e le mie impostazioni"
+"And the accounts of all users, with their files" = "E gli account di tutti gli utenti, con i loro file"
 "Use FAT32, so that other systems can read the files" = "Usa FAT32, così anche altri sistemi possono leggere i file"
+"Encrypt the disk: nobody reads it without its password, you included" = "Cifra il disco: senza la password non lo legge nessuno, nemmeno tu"
+"Encrypt the new partition: nobody reads it without its password" = "Cifra la nuova partizione: senza la password non la legge nessuno"
 "I understand that everything on this disk is erased" = "Ho capito che tutto quello che c'è su questo disco viene cancellato"
 "This disk cannot be written to now: {error}. Close what is using it, go back, and try again." = "Adesso su questo disco non si può scrivere: {error}. Chiudi quello che lo usa, torna indietro e riprova."
 "Erase this disk?" = "Cancellare questo disco?"
 "{disk}: {losses}. All of it is lost. This cannot be undone." = "{disk}: {losses}. Andrà perso tutto. Non si può tornare indietro."
 "{disk}. This cannot be undone." = "{disk}. Non si può tornare indietro."
 "Erase" = "Cancella"
+
+# --- The recovery key of a disk that is to be encrypted ----------------------------
+
+# The headings, and below each a line of 60 characters at 640x480.
+"The recovery key of the disk" = "La chiave di recupero del disco"
+"It opens the disk if the password is forgotten." = "Apre il disco se si dimentica la password."
+"Type the recovery key" = "Scrivi la chiave di recupero"
+"The system asks for the password of the disk next." = "Poi il sistema chiede la password del disco."
+"Write it down, and keep it away from the computer. Whoever has it can read the disk." = "Scrivila su un foglio e tienila lontana dal computer. Chi ce l'ha può leggere il disco."
+"It is shown only now. On the next page you type it, so that it is certain that you have it. If the password and this key are both lost, all files on the disk are lost with them." = "Viene mostrata solo adesso. Nella prossima pagina la scrivi tu, così è certo che ce l'hai. Se si perdono sia la password sia questa chiave, si perdono tutti i file sul disco."
+"Recovery key" = "Chiave di recupero"
+"Small letters are as good as capital ones, and the lines between them can be left out." = "Le minuscole valgono come le maiuscole, e i trattini si possono tralasciare."
 
 # --- While it is done -------------------------------------------------------------
 
@@ -87,4 +100,5 @@
 "{count} files were replaced, and the files that start it are written again." = "Sono stati sostituiti {count} file, e quelli che lo avviano sono stati riscritti."
 "Take out the medium you started the computer from, and restart." = "Togli il supporto da cui hai avviato il computer, e riavvia."
 "From now on the computer starts DuffOS from this disk." = "D'ora in poi il computer avvia DuffOS da questo disco."
+"It asks for the password of the disk first." = "Prima chiede la password del disco."
 "It could not be begun: {error}. Nothing on the disk was changed." = "Non è stato possibile cominciare: {error}. Sul disco non è cambiato niente."

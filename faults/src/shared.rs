@@ -303,8 +303,9 @@ pub fn with_copies() -> i32 {
     verdict(&mine, all())
 }
 
-/// More pages than a copy of me takes.
-const MOST_PAGES: usize = 400;
+/// Pages for what a program takes besides its file and its parts: its stack, its tables, and what
+/// it asks for before it has said its line.
+const OTHER_PAGES: usize = 200;
 
 /// Starts the program at `path` until there is enough memory for it and for what it asks for
 /// itself, and gives back one of `pages` before each further attempt. So the memory runs out at
@@ -350,9 +351,11 @@ pub fn with_full_memory() -> i32 {
     let mut all = || {
         let file = own_file()?;
         write_changed(&file, ALONE, SHARED, NOT_SHARED)?;
+        // More than a copy of me takes: the whole file is in memory while its parts are made of it.
+        let most = 2 * file.len().div_ceil(mem::PAGE_BYTES) + OTHER_PAGES;
         drop(file);
         // What is wanted while there is no memory has to be there before.
-        let (mut pages, mut rest) = (Vec::with_capacity(MOST_PAGES), Vec::with_capacity(MOST_PAGES));
+        let (mut pages, mut rest) = (Vec::with_capacity(most), Vec::with_capacity(most));
         take_pages(&mut pages);
         // A program gets no more than a part of the memory, so several take it.
         loop {

@@ -1,8 +1,6 @@
 //! The page "Language" of Settings: the languages the system has texts in.
 //!
-//! English is in the programs themselves; every other language is a folder of
-//! `/System/Languages`, and calls itself what its file `language.txt` says. A
-//! click puts a language to use everywhere at once, in this window as well.
+//! A click puts a language to use everywhere at once, in this window as well.
 //! Where the keyboard that goes with it is another one than that in use, the
 //! page asks whether to take it too, in the new language already.
 
@@ -11,17 +9,18 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use choices::languages::{self, Offered};
 use duffos_sdk::gui::canvas::Rect;
 use duffos_sdk::gui::font;
 use duffos_sdk::gui::icons::Icon;
 use duffos_sdk::gui::keyboard::KeyEvent;
 use duffos_sdk::gui::keyboard::layout::{Layout, by_id};
-use duffos_sdk::gui::painter::{Painter, text_y};
+use duffos_sdk::gui::painter::Painter;
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::Dialog;
-use duffos_sdk::lang::{ENGLISH, Locale, Moment, files as texts, t, tf, tr};
-use duffos_sdk::registry::system::{self as stored, Settings};
-use duffos_sdk::{appearance, fs, time};
+use duffos_sdk::lang::{Moment, t, tf, tr};
+use duffos_sdk::registry::system::Settings;
+use duffos_sdk::{appearance, time};
 
 use crate::layouts;
 use crate::list::{List, Marks, Spot};
@@ -52,48 +51,9 @@ pub enum Part {
 
 type Place<'a> = page::Place<'a, Part>;
 
-/// A language there are texts in.
-struct Offered {
-    language: stored::Language,
-    locale: Locale,
-}
-
-impl Offered {
-    /// What the language calls itself. A file that lacks the name has the
-    /// English one, and there the tag says more.
-    fn name(&self) -> &str {
-        let nameless = self.language != stored::Language::ENGLISH && self.locale.name() == ENGLISH.name();
-        if nameless { self.language.tag() } else { self.locale.name() }
-    }
-}
-
 pub struct Language {
     offered: Vec<Offered>,
     list: List,
-}
-
-/// The languages there are texts in: English, and the folders that have a file
-/// with the name of a language in them, in the order of these names.
-fn all() -> Vec<Offered> {
-    let entries = fs::list(texts::FOLDER).unwrap_or_default();
-    let mut others: Vec<Offered> = entries
-        .iter()
-        .filter(|entry| entry.is_folder)
-        .filter_map(|entry| {
-            let language = stored::Language::parse(&entry.name).filter(|language| *language != stored::Language::ENGLISH)?;
-            let text = fs::read_to_string(&texts::path(language.tag(), texts::LANGUAGE)).ok()?;
-            let (locale, _) = Locale::parse(&text);
-            Some(Offered { language, locale })
-        })
-        .collect();
-    others.sort_by(|one, other| one.name().cmp(other.name()));
-    let english = Offered {
-        language: stored::Language::ENGLISH,
-        locale: ENGLISH.clone(),
-    };
-    let mut offered = vec![english];
-    offered.extend(others);
-    offered
 }
 
 impl Language {
@@ -163,7 +123,7 @@ impl page::Page for Language {
     }
 
     fn enter(&mut self, place: &mut Place<'_>) {
-        self.offered = all();
+        self.offered = languages::all();
         self.list.cursor = self.chosen_row(place.settings()).unwrap_or(0);
         self.list.show_cursor();
     }
@@ -191,12 +151,7 @@ impl page::Page for Language {
             chosen,
         };
         self.list.paint(painter, &marks, |painter, row, area| {
-            let offered = &self.offered[row];
-            let language = offered.language;
-            let tag_x = area.right() - font::text_width(language.tag());
-            let weight = if Some(row) == chosen { font::Weight::Bold } else { font::Weight::Regular };
-            painter.text_fitted(area.x, text_y(area), offered.name(), tag_x - 12 - area.x, theme::TEXT, weight);
-            painter.text(tag_x, text_y(area), language.tag(), theme::TEXT_MUTED);
+            self.offered[row].paint(painter, area, Some(row) == chosen);
         });
 
         // How the language the keyboard is on writes a date and numbers.

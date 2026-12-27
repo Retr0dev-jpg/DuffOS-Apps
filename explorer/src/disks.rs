@@ -16,7 +16,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
-use check::{Findings, NotBegun};
+use check::{Findings, NotBegun, Refused};
 use duffos_explorer::cards::{Cards, Measures, Way};
 use duffos_explorer::ops::{self, Halt};
 use duffos_explorer::{several, words};
@@ -108,7 +108,7 @@ struct Resting {
 struct Work {
     disk: Volume,
     kind: Kind,
-    asked: Asked<Result<(), FsError>>,
+    asked: Asked<Result<(), Refused>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -119,6 +119,15 @@ enum Kind {
     OpenToCheck,
     /// It is closed, to be taken out.
     Eject,
+}
+
+/// Opens a volume. For one that is encrypted the system asks for the password, and it stays
+/// locked if nobody types it.
+fn opened(id: u32) -> Result<(), Refused> {
+    volumes::open(id).map_err(|error| match error {
+        Error::Cancelled => Refused { error: FsError::Locked, by: None },
+        error => Refused::of(error),
+    })
 }
 
 impl Disks {
@@ -581,7 +590,7 @@ impl View {
     // --- Doing something with a disk --------------------------------------------
 
     /// Sends a thread that has a disk do something, and says so.
-    fn begin(&mut self, disk: Volume, kind: Kind, what: &str, ask: impl Fn() -> Result<(), FsError> + Send + Clone + 'static) {
+    fn begin(&mut self, disk: Volume, kind: Kind, what: &str, ask: impl Fn() -> Result<(), Refused> + Send + Clone + 'static) {
         let poster = self.window.poster();
         let mut asked = Asked::send(ask, move || {
             let _ = poster.post(ANSWERED);
@@ -609,20 +618,20 @@ impl View {
         true
     }
 
-    fn work_is_done(&mut self, disk: Volume, kind: Kind, result: Result<(), FsError>) {
+    fn work_is_done(&mut self, disk: Volume, kind: Kind, result: Result<(), Refused>) {
         self.message.clear();
         self.stale = true;
         let verb = if kind == Kind::Eject { "closed" } else { "opened" };
         match &result {
             Ok(()) => test_line!("explorer", "{verb} {}", disk.name),
-            Err(error) => test_line!("explorer", "{} was not {verb}: {error}", disk.name),
+            Err(why) => test_line!("explorer", "{} was not {verb}: {}", disk.name, why.error),
         }
         if self.in_computer() {
             self.sync();
         }
         let explain = |error| widgets::explain(error);
         match (kind, result) {
-            (_, Err(error)) if error == fs::error(Error::DiskRemoved) => {
+            (_, Err(why)) if why.error == fs::error(Error::DiskRemoved) => {
                 self.message = tf!("The disk {disk} was taken out.", disk = disk.title());
                 self.disks.gone = Some((disk.name, self.message.clone()));
             }
@@ -630,16 +639,18 @@ impl View {
             (Kind::Open, Ok(())) if self.in_computer() => self.go_to(&check::path_of(&disk)),
             (Kind::Open, Ok(())) => {}
             (Kind::OpenToCheck, Ok(())) => self.begin_check(&disk, false),
-            (Kind::Open | Kind::OpenToCheck, Err(error)) => {
+            // Whoever has left the question about its password knows why it is closed.
+            (Kind::Open | Kind::OpenToCheck, Err(Refused { error: FsError::Locked, .. })) => {}
+            (Kind::Open | Kind::OpenToCheck, Err(why)) => {
                 let title = tf!("{disk} was not opened", disk = disk.title());
-                self.tell(&title, explain(error));
+                self.tell(&title, explain(why.error));
             }
             (Kind::Eject, Ok(())) => {
                 self.message = tf!("The disk {disk} was closed.", disk = disk.title());
                 self.disks.gone = Some((disk.name, self.message.clone()));
             }
-            (Kind::Eject, Err(error)) => {
-                self.ask(check::not_ejected(&disk, error));
+            (Kind::Eject, Err(why)) => {
+                self.ask(check::not_ejected(&disk, &why));
             }
         }
     }
@@ -654,11 +665,11 @@ impl View {
             self.say_until_checked(&tf!("{disk} can be opened when the check is over.", disk = disk.title()));
         } else if let Some(folder) = &disk.path {
             self.go_to(folder);
-        } else if !disk.can_be_opened() || disk.needs_password() {
+        } else if !disk.can_be_opened() {
             self.say(&tf!("{disk} cannot be opened: {why}", disk = disk.title(), why = shown(&about(&disk))));
         } else if !self.is_at_work() {
             let (id, what) = (disk.id, tf!("Opening {disk}...", disk = disk.title()));
-            self.begin(disk, Kind::Open, &what, move || volumes::open(id).map_err(fs::error));
+            self.begin(disk, Kind::Open, &what, move || opened(id));
         }
     }
 
@@ -678,7 +689,7 @@ impl View {
             return;
         }
         let (id, what) = (disk.id, tf!("Closing {disk}...", disk = disk.title()));
-        self.begin(disk, Kind::Eject, &what, move || volumes::take_out(id).map_err(fs::error));
+        self.begin(disk, Kind::Eject, &what, move || volumes::take_out(id).map_err(Refused::of));
     }
 
     // --- Looking for damage -------------------------------------------------------
@@ -698,7 +709,7 @@ impl View {
             self.begin_check(&disk, false);
         } else {
             let (id, what) = (disk.id, tf!("Opening {disk}...", disk = disk.title()));
-            self.begin(disk, Kind::OpenToCheck, &what, move || volumes::open(id).map_err(fs::error));
+            self.begin(disk, Kind::OpenToCheck, &what, move || opened(id));
         }
     }
 
@@ -715,9 +726,9 @@ impl View {
                 self.say(tr("No administrator has allowed it."));
                 return;
             }
-            Err(NotBegun::Error(error)) => {
-                test_line!("explorer", "{} was not checked: {error}", disk.name);
-                self.ask(check::not_begun(disk, error));
+            Err(NotBegun::Refused(why)) => {
+                test_line!("explorer", "{} was not checked: {}", disk.name, why.error);
+                self.ask(check::not_begun(disk, &why));
                 return;
             }
             Ok(()) => {}

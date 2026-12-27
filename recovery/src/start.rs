@@ -8,7 +8,8 @@ use core::fmt;
 
 use duffos_fs::block::{BlockError, Partition};
 use duffos_fs::gpt::{self, GptError, Guid};
-use duffos_fs::{FsError, Metadata, VolumeKind, probe};
+use duffos_fs::probe::{self, Content};
+use duffos_fs::{FsError, Metadata, VolumeKind};
 use duffos_sdk::boot::{self, Firmware, Info, SecureBoot, Variables};
 use duffos_sdk::disk::{self, OpenDisk};
 use duffos_sdk::lang::{Said, Say, Speaker, say};
@@ -105,7 +106,11 @@ fn put_in_order(info: &Info) -> Result<Mended, Trouble> {
     let table = gpt::read(&mut disk)?;
     let volume = table.partitions.iter().find(|partition| partition.unique_guid == root.guid).ok_or(Trouble::NotKnown)?;
     let declared = if volume.type_guid == Guid::DUFFOS_DATA { VolumeKind::Duff } else { VolumeKind::Fat32 };
-    let kind = probe::kind_to_open(&mut Partition::new(disk, volume.first_lba, volume.sectors())?, declared);
+    let mut volume = Partition::new(disk, volume.first_lba, volume.sectors())?;
+    // What is in an encrypted one cannot be seen here, and makes no difference: only a system
+    // that can open it may be named beside this one.
+    let is_encrypted = probe::look(&mut volume)? == Content::Encrypted;
+    let kind = probe::kind_to_open(&mut volume, declared);
 
     let mut disk = OpenDisk::new(numbered(info.disk.ok_or(Trouble::NotKnown)?)?);
     let table = gpt::read(&mut disk)?;
@@ -121,6 +126,7 @@ fn put_in_order(info: &Info) -> Result<Mended, Trouble> {
         version: &version,
         root: root.guid,
         kind,
+        is_encrypted,
         signed_only: info.secure_boot == SecureBoot::On,
     };
     // Some computers have no variables to use while a system runs. Then the boot manager

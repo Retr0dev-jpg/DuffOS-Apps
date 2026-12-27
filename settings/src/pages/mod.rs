@@ -42,6 +42,9 @@ pages! {
     printers::PrintersPage,
     system::System,
     start::Start,
+    pointer::Pointer,
     permissions::Permissions,
     users::Users,
+    encryption::Encryption,
+    bluetooth::BluetoothPage,
 }

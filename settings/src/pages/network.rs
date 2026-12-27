@@ -18,6 +18,9 @@
 //! place of the lease; about the name and the clock beside the heading
 //! "This computer".
 //!
+//! In a window that is too low for the three groups the page scrolls, and the part
+//! the keyboard comes to is brought into view.
+//!
 //! Like every setting, these are values of the registry, in the branch
 //! `system/network` (`duffos_registry::network` names them and says how
 //! they are read). The kernel reads them again a moment after a change and
@@ -37,9 +40,9 @@ use duffos_sdk::gui::icons::Icon;
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
-use duffos_sdk::gui::widgets::{self, Look, TextField, Touch};
-use duffos_sdk::lang::{Plain, Say, Word, english, said, shown, t, tf, tr};
-use duffos_sdk::net::{self, Clock, Ipv4, MAX_COMPUTER_NAME, Manual, Source, State, Status, Zone, mask_of, words};
+use duffos_sdk::gui::widgets::{self, Look, Scrollbar, TextField, Touch};
+use duffos_sdk::lang::{Plain, Said, Say, Word, english, said, shown, t, tf, tr};
+use duffos_sdk::net::{self, Clock, Ipv4, MAX_COMPUTER_NAME, Manual, Source, State, Status, Unused, Zone, mask_of, words};
 use duffos_sdk::registry::network::{self as stored, Address, Network};
 use duffos_sdk::registry::system::Settings;
 use duffos_sdk::registry::{self, Value};
@@ -77,6 +80,13 @@ const ACTION_ROW: i32 = 36;
 const LINE_SPACE: i32 = 2;
 /// Height of the row of the switch for the time, which has two lines.
 const TIME_ROW: i32 = 44;
+/// Height of the three groups together.
+const HEIGHT: i32 = HEADING + FACTS * FACT_ROW + GAP + HEADING + 3 * ROW + ACTION_ROW + GAP + HEADING + ROW + TIME_ROW;
+/// How far a row of a switch reaches to both sides of the page.
+const EDGE: i32 = 8;
+/// How far the page reaches into the empty edge of the window below it: that much, and
+/// nothing has to be scrolled at the size the window opens with.
+const BELOW: i32 = 10;
 /// Width of a field for an address: fifteen characters and the room
 /// around them.
 const ADDRESS_FIELD: i32 = 138;
@@ -119,21 +129,27 @@ struct Shown {
     time: String,
 }
 
-/// The state of the network in a few words, small letter first, in English.
-fn state_words(status: &Status) -> &'static str {
-    match status.state {
+/// The state of the network in a few words, small letter first. If there is an adapter that is
+/// not used it is the reason, and `adapter` of the status is its name.
+fn state_words(status: &Status) -> Said {
+    let words = match status.state {
         State::Connected => t!("connected"),
         State::NoAddress if status.released => t!("no address: it was given back"),
         State::NoAddress if status.automatic => t!("no address yet: asking a DHCP server"),
         State::NoAddress => t!("no address yet"),
         State::NoCable => t!("the cable is out"),
         State::NoAdapter if status.safe_mode => t!("not started in safe mode"),
-        State::NoAdapter => t!("no network adapter that DuffOS knows"),
-    }
+        State::NoAdapter => match status.unused {
+            Some(Unused::NoDriver) => return said!("not used: {why}", why = Word(Unused::NoDriver.words())),
+            Some(why) => return said!("not started: {why}", why = Word(why.words())),
+            None => t!("no network adapter that DuffOS knows"),
+        },
+    };
+    Said::of(&Word(words))
 }
 
-/// What stands in the place of the adapter where the system uses none. A
-/// laptop without a socket for a cable is told why: it does have an adapter.
+/// What stands in the place of the adapter where the computer has none for a cable. A
+/// laptop without a socket for one is told why: it does have an adapter.
 /// In safe mode nobody has looked for one. In English.
 fn no_adapter(status: &Status) -> &'static str {
     if status.safe_mode {
@@ -192,6 +208,8 @@ pub enum Control {
     SetName,
     /// The switch: the clock is set from the network.
     Time,
+    /// The scroll bar, under the pointer.
+    Bar,
 }
 
 type Place<'a> = page::Place<'a, Control>;
@@ -219,6 +237,15 @@ pub struct NetworkPage {
     /// And the group it is about, where it is said.
     about: About,
     /// The part of the window the page has.
+    view: Rect,
+    /// How far the page is scrolled down, in pixels.
+    top: i32,
+    /// What the keyboard has come to, or the user types into: it is brought into view
+    /// when the page is drawn next.
+    follow: Option<Control>,
+    bar: Scrollbar,
+    /// Where the three groups are in the window: as wide as [`Self::view`], and above it with what is
+    /// scrolled away.
     content: Rect,
 }
 
@@ -355,8 +382,8 @@ impl NetworkPage {
         let text = |address: Option<Ipv4>| address.map_or_else(none, |address| address.to_string());
         let has_adapter = status.state != State::NoAdapter;
         let state = match status.state {
-            State::Connected if status.link.up => format!("{} ({})", tr(state_words(status)), shown(&status.link)),
-            _ => String::from(tr(state_words(status))),
+            State::Connected if status.link.up => format!("{} ({})", shown(&state_words(status)), shown(&status.link)),
+            _ => shown(&state_words(status)).to_string(),
         };
         let servers = status.dns.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
         let (lease, from) = match (status.source, status.lease) {
@@ -375,11 +402,7 @@ impl NetworkPage {
         };
         Shown {
             state,
-            adapter: if has_adapter && !status.adapter.is_empty() {
-                status.adapter.clone()
-            } else {
-                String::from(tr(no_adapter(status)))
-            },
+            adapter: if !status.adapter.is_empty() { status.adapter.clone() } else { String::from(tr(no_adapter(status))) },
             mac: if has_adapter { status.mac.to_string() } else { none() },
             address: text(status.address),
             mask: if status.address.is_some() { status.mask().to_string() } else { String::from(tr("none|adapter")) },
@@ -444,7 +467,7 @@ impl NetworkPage {
         };
         match control {
             Control::Renew => button(RENEW),
-            Control::Automatic => Rect::new(content.x - 8, self.switch_top(), content.w + 16, ROW - 2),
+            Control::Automatic => Rect::new(content.x - EDGE, self.switch_top(), content.w + 2 * EDGE, ROW - 2),
             Control::Address => field(0, 0),
             Control::Mask => field(1, 0),
             Control::Gateway => field(0, 1),
@@ -460,8 +483,17 @@ impl NetworkPage {
                 let name = self.rect_of(Control::Name);
                 Rect::new(name.right() + 8, name.y, widgets::button_width(tr(SET)), height)
             }
-            Control::Time => Rect::new(content.x - 8, self.name_top() + ROW, content.w + 16, TIME_ROW - 4),
+            Control::Time => Rect::new(content.x - EDGE, self.name_top() + ROW, content.w + 2 * EDGE, TIME_ROW - 4),
+            // It stands in the empty edge of the window, and takes no room away.
+            Control::Bar => Rect::new(self.view.right() + EDGE - 2, self.view.y, theme::SCROLLBAR, self.view.h),
         }
+    }
+
+    /// Scrolls the page to so many pixels from its top, as far as there is something below.
+    fn scroll_to(&mut self, top: i32) {
+        self.top = top.clamp(0, (HEIGHT - self.view.h).max(0));
+        self.content = Rect::new(self.view.x, self.view.y - self.top, self.view.w, HEIGHT);
+        self.bar.set(self.rect_of(Control::Bar), HEIGHT as usize, self.view.h.max(0) as usize, self.top as usize);
     }
 
     /// What can be used now, in the order of Tab: from the top down, as the
@@ -721,172 +753,9 @@ impl NetworkPage {
             painter.text_fitted(x, y, &self.said, content.right() - x, color, Weight::Regular);
         }
     }
-}
 
-impl Page for NetworkPage {
-    type Part = Control;
-
-    fn new(_: &Settings) -> Self {
-        let mut page = Self {
-            status: net::status(),
-            stored: stored_network(),
-            automatic: true,
-            address: TextField::new("192.168.1.50"),
-            mask: TextField::new("255.255.255.0"),
-            gateway: TextField::new(""),
-            dns: TextField::new(""),
-            name: TextField::new("duffos"),
-            said: String::new(),
-            wrong: false,
-            about: About::Address,
-            content: Rect::new(0, 0, 0, 0),
-        };
-        page.take_stored();
-        page
-    }
-
-    fn title(&self) -> &'static str {
-        t!("Network")
-    }
-
-    fn icon(&self) -> Icon {
-        Icon::Network
-    }
-
-    fn about(&self) -> &'static str {
-        t!("The cable, the address, the name of the computer.")
-    }
-
-    fn enter(&mut self, _: &mut Place<'_>) {
-        self.said.clear();
-        self.wrong = false;
-        // What the empty fields say is in the language in use.
-        self.gateway = TextField::new(tr("none"));
-        self.dns = TextField::new(tr("none"));
-        self.look();
-        self.take_stored();
-        self.set_focus(None, false);
-    }
-
-    fn read(&mut self, _: &mut Place<'_>) {
-        self.look();
-    }
-
-    fn every_ms(&self) -> Option<u64> {
-        Some(REFRESH_MS)
-    }
-
-    fn tick(&mut self, _: &mut Place<'_>) -> bool {
-        self.look()
-    }
-
-    fn stops(&self, _: &Place<'_>) -> Vec<Control> {
-        self.controls()
-    }
-
-    fn part_at(&self, _: &Place<'_>, x: i32, y: i32) -> Option<Control> {
-        self.controls().into_iter().find(|&control| self.rect_of(control).contains(x, y))
-    }
-
-    /// Tells the page which part of the window it has, and the fields
-    /// where they are.
-    fn arrange(&mut self, place: &mut Place<'_>) {
-        self.content = place.area();
-        for control in FIELDS {
-            let rect = self.rect_of(control);
-            if let Some(field) = self.field_mut(control) {
-                field.place(rect);
-            }
-        }
-        // The field the keyboard is on shows it, and no other does.
-        self.set_focus(place.keyboard_on(), false);
-    }
-
-    /// A field the keyboard comes to has its text selected: typing
-    /// replaces it.
-    fn come_to(&mut self, control: Control) {
-        self.set_focus(Some(control), true);
-    }
-
-    fn is_button(&self, control: Control) -> bool {
-        matches!(control, Control::Renew | Control::Apply | Control::SetName)
-    }
-
-    fn act(&mut self, place: &mut Place<'_>, control: Control) {
-        match control {
-            Control::Renew => self.renew(place),
-            Control::Automatic => self.flip_automatic(),
-            Control::Address | Control::Mask | Control::Gateway | Control::Dns | Control::Apply => self.apply(),
-            Control::Name | Control::SetName => self.set_name(),
-            Control::Time => self.flip_time(),
-        }
-        // What the keyboard was on may be gone: the fields of an address
-        // by hand, or the button that renews.
-        if place.focus().is_some_and(|control| !self.controls().contains(&control)) {
-            place.focus_on(Control::Automatic);
-        }
-        place.redraw();
-    }
-
-    fn key(&mut self, place: &mut Place<'_>, control: Control, key: KeyEvent) {
-        match key.key {
-            Key::Enter => self.act(place, control),
-            Key::Character(' ') if !Self::is_field(control) => self.act(place, control),
-            // Up, Down and Escape are not for a field of one line.
-            Key::Up | Key::Down | Key::Escape => {}
-            _ => {
-                if let Some(field) = self.field_mut(control) {
-                    let _ = field.key(&key);
-                    place.redraw();
-                }
-            }
-        }
-    }
-
-    fn press(&mut self, place: &mut Place<'_>, control: Control, press: Press) {
-        place.focus_on(control);
-        match control {
-            // A switch turns when the button goes down, like the switches
-            // of the other pages.
-            Control::Automatic | Control::Time => self.act(place, control),
-            _ if Self::is_field(control) => {
-                self.set_focus(Some(control), false);
-                if let Some(field) = self.field_mut(control) {
-                    field.press(press.x, press.clicks, press.shift);
-                }
-            }
-            // A button acts when it is let go.
-            _ => {}
-        }
-    }
-
-    /// The pointer moved with the button held: a field may be selecting
-    /// text with it.
-    fn drag(&mut self, place: &mut Place<'_>, x: i32, _: i32) -> bool {
-        let mut selecting = false;
-        for control in FIELDS {
-            if let Some(field) = self.field_mut(control)
-                && field.is_selecting()
-            {
-                field.drag(x);
-                selecting = true;
-            }
-        }
-        if selecting {
-            place.redraw();
-        }
-        selecting
-    }
-
-    fn release(&mut self) {
-        for control in FIELDS {
-            if let Some(field) = self.field_mut(control) {
-                field.release();
-            }
-        }
-    }
-
-    fn paint(&self, painter: &mut Painter<'_, '_>, place: &Place<'_>) {
+    /// The three groups, wherever they are now.
+    fn paint_groups(&self, painter: &mut Painter<'_, '_>, place: &Place<'_>) {
         let content = self.content;
         let touch = |control: Control| place.touch(control);
         let shown = self.shown_of(&self.status);
@@ -894,10 +763,21 @@ impl Page for NetworkPage {
         // Connection.
         self.paint_heading(painter, content.y, tr("Connection"), About::Address);
         let facts = [(tr("State"), &shown.state), (tr("Adapter"), &shown.adapter), (tr("MAC"), &shown.mac)];
-        for (row, (name, value)) in facts.into_iter().enumerate() {
-            let y = content.y + HEADING + row as i32 * FACT_ROW;
+        // Why an adapter is not used may need two lines, and such an adapter has no address of its own.
+        let is_unused = self.status.unused.is_some();
+        let count = if is_unused { 2 } else { facts.len() };
+        let room = content.w - VALUE;
+        let mut y = content.y + HEADING;
+        for (row, (name, value)) in facts.into_iter().take(count).enumerate() {
             painter.text(content.x, y, name, theme::TEXT_MUTED);
-            painter.text_fitted(content.x + VALUE, y, value, content.right() - (content.x + VALUE), theme::TEXT, Weight::Regular);
+            if row == 0 && is_unused && font::text_width(value) > room {
+                let place = Rect::new(content.x + VALUE, y, room, 2 * font::CELL_H as i32 + LINE_SPACE);
+                paint_lines(painter, place, value, theme::TEXT);
+                y += FACT_ROW;
+            } else {
+                painter.text_fitted(content.x + VALUE, y, value, room, theme::TEXT, Weight::Regular);
+            }
+            y += FACT_ROW;
         }
 
         // Address: the switch, then the four values, as words or as fields
@@ -982,6 +862,227 @@ impl Page for NetworkPage {
             touch(Control::Time),
         );
     }
+}
+
+impl Page for NetworkPage {
+    type Part = Control;
+
+    fn new(_: &Settings) -> Self {
+        let mut page = Self {
+            status: net::status(),
+            stored: stored_network(),
+            automatic: true,
+            address: TextField::new("192.168.1.50"),
+            mask: TextField::new("255.255.255.0"),
+            gateway: TextField::new(""),
+            dns: TextField::new(""),
+            name: TextField::new("duffos"),
+            said: String::new(),
+            wrong: false,
+            about: About::Address,
+            view: Rect::new(0, 0, 0, 0),
+            top: 0,
+            follow: None,
+            bar: Scrollbar::new(true),
+            content: Rect::new(0, 0, 0, 0),
+        };
+        page.take_stored();
+        page
+    }
+
+    fn title(&self) -> &'static str {
+        t!("Network")
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::Network
+    }
+
+    fn about(&self) -> &'static str {
+        t!("The cable, the address, the name of the computer.")
+    }
+
+    fn enter(&mut self, _: &mut Place<'_>) {
+        self.said.clear();
+        self.wrong = false;
+        // What the empty fields say is in the language in use.
+        self.gateway = TextField::new(tr("none"));
+        self.dns = TextField::new(tr("none"));
+        self.look();
+        self.take_stored();
+        self.set_focus(None, false);
+        (self.top, self.follow) = (0, None);
+    }
+
+    fn read(&mut self, _: &mut Place<'_>) {
+        self.look();
+    }
+
+    fn every_ms(&self) -> Option<u64> {
+        Some(REFRESH_MS)
+    }
+
+    fn tick(&mut self, _: &mut Place<'_>) -> bool {
+        self.look()
+    }
+
+    fn stops(&self, _: &Place<'_>) -> Vec<Control> {
+        self.controls()
+    }
+
+    fn part_at(&self, _: &Place<'_>, x: i32, y: i32) -> Option<Control> {
+        if self.bar.contains(x, y) {
+            return Some(Control::Bar);
+        }
+        // What is scrolled away is not there for the pointer.
+        let in_view = (self.view.y..self.view.bottom()).contains(&y);
+        self.controls().into_iter().find(|&control| in_view && self.rect_of(control).contains(x, y))
+    }
+
+    /// Tells the page which part of the window it has, and the fields
+    /// where they are.
+    fn arrange(&mut self, place: &mut Place<'_>) {
+        let area = place.area();
+        self.view = Rect::new(area.x, area.y, area.w, area.h + BELOW);
+        self.scroll_to(self.top);
+        if let Some(control) = self.follow.take() {
+            let rect = self.rect_of(control);
+            // What is said about the field is in the rows below it.
+            let below = (rect.bottom() + ROW).min(self.content.bottom()) - self.view.bottom();
+            let above = (rect.y - HEADING - self.view.y).min(0);
+            self.scroll_to(self.top + if below > 0 { below } else { above });
+        }
+        for control in FIELDS {
+            let rect = self.rect_of(control);
+            if let Some(field) = self.field_mut(control) {
+                field.place(rect);
+            }
+        }
+        // The field the keyboard is on shows it, and no other does.
+        self.set_focus(place.keyboard_on(), false);
+    }
+
+    /// A field the keyboard comes to has its text selected: typing
+    /// replaces it.
+    fn come_to(&mut self, control: Control) {
+        self.set_focus(Some(control), true);
+        self.follow = Some(control);
+    }
+
+    fn is_button(&self, control: Control) -> bool {
+        matches!(control, Control::Renew | Control::Apply | Control::SetName)
+    }
+
+    fn act(&mut self, place: &mut Place<'_>, control: Control) {
+        match control {
+            Control::Renew => self.renew(place),
+            Control::Automatic => self.flip_automatic(),
+            Control::Address | Control::Mask | Control::Gateway | Control::Dns | Control::Apply => self.apply(),
+            Control::Name | Control::SetName => self.set_name(),
+            Control::Time => self.flip_time(),
+            Control::Bar => {}
+        }
+        // What the keyboard was on may be gone: the fields of an address
+        // by hand, or the button that renews.
+        if place.focus().is_some_and(|control| !self.controls().contains(&control)) {
+            place.focus_on(Control::Automatic);
+        }
+        place.redraw();
+    }
+
+    fn key(&mut self, place: &mut Place<'_>, control: Control, key: KeyEvent) {
+        self.follow = Some(control);
+        match key.key {
+            Key::Enter => self.act(place, control),
+            Key::Character(' ') if !Self::is_field(control) => self.act(place, control),
+            // Up, Down and Escape are not for a field of one line.
+            Key::Up | Key::Down | Key::Escape => {}
+            _ => {
+                if let Some(field) = self.field_mut(control) {
+                    let _ = field.key(&key);
+                    place.redraw();
+                }
+            }
+        }
+    }
+
+    fn press(&mut self, place: &mut Place<'_>, control: Control, press: Press) {
+        if control == Control::Bar {
+            if let Some(top) = self.bar.press(press.x, press.y) {
+                self.scroll_to(top as i32);
+                place.redraw();
+            }
+            return;
+        }
+        place.focus_on(control);
+        match control {
+            // A switch turns when the button goes down, like the switches
+            // of the other pages.
+            Control::Automatic | Control::Time => self.act(place, control),
+            _ if Self::is_field(control) => {
+                self.set_focus(Some(control), false);
+                if let Some(field) = self.field_mut(control) {
+                    field.press(press.x, press.clicks, press.shift);
+                }
+            }
+            // A button acts when it is let go.
+            _ => {}
+        }
+    }
+
+    /// The pointer moved with the button held: it may hold the scroll bar, or a field
+    /// may be selecting text with it.
+    fn drag(&mut self, place: &mut Place<'_>, x: i32, y: i32) -> bool {
+        if self.bar.dragging() {
+            if let Some(top) = self.bar.drag(x, y) {
+                self.scroll_to(top as i32);
+                place.redraw();
+            }
+            return true;
+        }
+        let mut selecting = false;
+        for control in FIELDS {
+            if let Some(field) = self.field_mut(control)
+                && field.is_selecting()
+            {
+                field.drag(x);
+                selecting = true;
+            }
+        }
+        if selecting {
+            place.redraw();
+        }
+        selecting
+    }
+
+    fn release(&mut self) {
+        self.bar.release();
+        for control in FIELDS {
+            if let Some(field) = self.field_mut(control) {
+                field.release();
+            }
+        }
+    }
+
+    fn wheel(&mut self, place: &mut Place<'_>, _: i32, _: i32, rows: isize) {
+        let before = self.top;
+        self.scroll_to(self.top + rows as i32 * ROW);
+        if self.top != before {
+            place.redraw();
+        }
+    }
+
+    fn paint(&self, painter: &mut Painter<'_, '_>, place: &Place<'_>) {
+        if !self.bar.needed() {
+            self.paint_groups(painter, place);
+            return;
+        }
+        self.bar.paint(painter, place.is_over(Control::Bar));
+        // Nothing is painted over what stands above the page.
+        let part = Rect::new(self.view.x - EDGE, self.view.y, self.view.w + 2 * EDGE - 2, self.view.h);
+        let mut part_canvas = painter.canvas().region(part);
+        self.paint_groups(&mut Painter::with_origin(&mut part_canvas, part.x, part.y), place);
+    }
 
     /// (The words are those of the page before its groups, which the
     /// scenarios wait for.)
@@ -998,7 +1099,7 @@ impl Page for NetworkPage {
             status.gateway.map_or_else(none, |gateway| gateway.to_string()),
             if servers.is_empty() { none() } else { servers }
         );
-        let adapter = if status.state != State::NoAdapter { status.adapter_words() } else { String::from(english(no_adapter(status))) };
+        let adapter = if !status.adapter.is_empty() { status.adapter_words() } else { String::from(english(no_adapter(status))) };
         let address = match self.stored.address {
             Address::Automatic => String::from("from a DHCP server"),
             Address::Manual(manual) => format!(

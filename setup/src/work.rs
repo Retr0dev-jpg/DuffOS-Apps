@@ -13,9 +13,9 @@ use duffos_sdk::gui::window::Poster;
 use duffos_sdk::lang::{ENGLISH, Said};
 use duffos_sdk::system::{self, LogLevel};
 use duffos_sdk::{Error, random, test_line, users};
-use duffos_setup::{Done, Entry, Failed, Plan, Repaired, Step, Tools, Way, Why, install};
+use duffos_setup::{Done, Entry, Failed, Lock, Plan, Repaired, Source, Step, Tools, Way, Why, install};
 
-use crate::computer::ThisSystem;
+use crate::people::Whose;
 
 /// An installation that is under way.
 pub type Running = work::Running<Step, Result<Done, Failed>>;
@@ -61,9 +61,17 @@ fn log(level: LogLevel, text: &str) {
     let _ = system::write_log(level, text);
 }
 
-/// Begins to do what the plan says. `disk` has the claims for it; they go back when
-/// the installation is over. The window of `poster` hears of every step.
-pub fn start(plan: Plan, mut disk: OpenDisk, number: u32, poster: Poster) -> Result<Running, Error> {
+/// Begins to do what the plan says, which was made for the files and settings of `whose`.
+/// `disk` has the claims for it; they go back when the installation is over. A volume that the
+/// plan says is encrypted has this `lock`. The window of `poster` hears of every step.
+pub fn start(
+    plan: Plan,
+    whose: Whose,
+    lock: Option<Lock>,
+    mut disk: OpenDisk,
+    number: u32,
+    poster: Poster,
+) -> Result<Running, Error> {
     let job = match plan.way() {
         Way::Repair(_) => Job::Repair,
         Way::Bring(_) => Job::Bring,
@@ -75,15 +83,17 @@ pub fn start(plan: Plan, mut disk: OpenDisk, number: u32, poster: Poster) -> Res
         Job::Bring => Step::Boot,
     };
     Running::start("installing", poster, first, job == Job::Install, move |progress| {
-        let result = carry_out(&plan, &mut disk, number, job, progress);
-        // Whoever looks at the disk next finds it free.
-        drop(disk);
+        let result = whose.of_this_system(|system| carry_out(&plan, lock.as_ref(), system, &mut disk, number, job, progress));
+        // Whoever looks at the disk next finds it free, and its key is known to nobody here.
+        drop((disk, lock));
         result
     })
 }
 
 fn carry_out(
     plan: &Plan,
+    lock: Option<&Lock>,
+    system: &mut dyn Source,
     disk: &mut OpenDisk,
     number: u32,
     job: Job,
@@ -103,7 +113,7 @@ fn carry_out(
             format!("Repairing DuffOS {version} on disk {number} (partition {part}), and bringing version {newer}")
         }
     };
-    log(LogLevel::Info, &begins);
+    log(LogLevel::Info, &if lock.is_some() { format!("{begins}, encrypted") } else { begins });
     let mut before: Option<Step> = None;
     let mut has_copied = false;
     let mut say = |step: Step, done: u64, all: u64| {
@@ -127,7 +137,7 @@ fn carry_out(
     let result = install(
         disk,
         plan,
-        &mut ThisSystem,
+        system,
         &mut Tools {
             volumes: &mut volumes(),
             random: &mut || {
@@ -136,6 +146,7 @@ fn carry_out(
                 let _ = random::fill(&mut bytes);
                 bytes
             },
+            lock,
             firmware: firmware.as_mut().map(|firmware| firmware as &mut dyn Variables),
             say: &mut say,
             stop: &mut || progress.is_to_stop(),
@@ -157,13 +168,14 @@ fn finished(step: Step, number: u32, job: Job) -> Option<String> {
     })
 }
 
-/// Names everything that a volume has lost. The window has room for a few of them only.
+/// Names everything that a volume has lost, but for the files of users ([`in_log`]). The window
+/// has room for a few of them only.
 fn tell_what_is_lost(repaired: &Repaired, number: u32) {
     let Repaired { damage, damaged, renamed, recovered_in } = repaired;
     log(LogLevel::Warn, &format!("The volume of DuffOS on disk {number} was damaged ({damage}); it is repaired"));
     for (places, what) in [(damaged, "is damaged, or something in it is gone"), (renamed, "has this name now")] {
         for path in &places.paths {
-            log(LogLevel::Warn, &format!("Repaired: {path} {what}"));
+            log(LogLevel::Warn, &format!("Repaired: {} {what}", in_log(path)));
         }
         if places.more > 0 {
             log(LogLevel::Warn, &format!("Repaired: {} more, each {what}", places.more));
@@ -209,15 +221,17 @@ fn tell_the_log(result: &Result<Done, Failed>, version: &str, number: u32, job: 
     }
 }
 
-/// The same for the log, which everybody can read: on a computer with accounts what the files of
-/// a user are called is his own affair.
+/// The same for the log.
 fn without_name(failed: &Failed) -> Failed {
     let mut failed = failed.clone();
-    if let Why::From(path, _) | Why::To(path, _) | Why::Differs(path) = &mut failed.why
-        && users::has_accounts()
-        && is_private(path)
-    {
-        *path = String::from("a file of a user");
+    if let Why::From(path, _) | Why::To(path, _) | Why::Differs(path) = &mut failed.why {
+        *path = String::from(in_log(path));
     }
     failed
+}
+
+/// What the log calls a file, which everybody can read: on a computer with accounts what the files
+/// of a user are called is his own affair.
+fn in_log(path: &str) -> &str {
+    if users::has_accounts() && is_private(path) { "a file of a user" } else { path }
 }

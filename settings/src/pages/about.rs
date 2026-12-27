@@ -2,8 +2,8 @@
 //!
 //! There are two things to set on it: how many of its processors the system
 //! uses, and whether it moves memory to the disk. Only the start can do something
-//! with that, so it holds from the next one on. And there is one thing that whoever trusts a system with secrets
-//! has a right to know: whose cryptography it is, and who has looked at it.
+//! with that, so it holds from the next one on. And there are two things that whoever uses a system has a right
+//! to know: whose cryptography it is, and who has looked at it; and what in it others have written, under which licences.
 
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -17,6 +17,7 @@ use duffos_sdk::gui::painter::Painter;
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Choice, Chooser, Look};
 use duffos_sdk::lang::{locale, shown, t, tf, tr};
+use duffos_sdk::programs::{LICENCES, NOTEPAD};
 use duffos_sdk::registry::system::Settings;
 use duffos_sdk::boot::{self, SecureBoot};
 use duffos_sdk::{files as fs, system, time};
@@ -33,6 +34,8 @@ const REFRESH_MS: u64 = 2000;
 const PROCESSORS: &str = t!("Processors...");
 /// The button that asks whether memory is to be moved to the disk.
 const SWAP: &str = t!("Swap...");
+/// The button that shows the licences of what others have written in the system.
+const READ_LICENCES: &str = t!("Licences...");
 /// Height of the name of the system with its picture.
 const HEAD: i32 = icons::HUGE as i32 + 20;
 /// Height of a fact where there is room, and where there is less.
@@ -53,6 +56,8 @@ pub enum Part {
     Processors,
     /// The button that asks whether memory is to be moved to the disk.
     Swap,
+    /// The button that shows the licences of what others have written.
+    Licences,
 }
 
 impl Part {
@@ -60,6 +65,7 @@ impl Part {
         match self {
             Part::Processors => tr(PROCESSORS),
             Part::Swap => tr(SWAP),
+            Part::Licences => tr(READ_LICENCES),
         }
     }
 }
@@ -220,11 +226,11 @@ impl About {
 
     // --- The buttons ------------------------------------------------------------
 
-    /// Those there are something to choose with.
+    /// Those there are: with some there is something to choose, on computers that have it.
     fn buttons(&self) -> impl Iterator<Item = Part> + use<> {
         // With one processor there is nothing to choose.
         let processors = (self.present > 1).then_some(Part::Processors);
-        processors.into_iter().chain(self.offers_swap.then_some(Part::Swap))
+        processors.into_iter().chain(self.offers_swap.then_some(Part::Swap)).chain([Part::Licences])
     }
 
     /// The buttons and where they are: next to each other, at the bottom.
@@ -358,6 +364,8 @@ impl Page for About {
         match part {
             Part::Processors => self.choose_processors(place),
             Part::Swap => self.choose_swap(place),
+            // They count in the words they were written in, so there is nothing for this program to do with them.
+            Part::Licences => place.start(self, NOTEPAD, Some(LICENCES)),
         }
     }
 }

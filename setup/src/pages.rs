@@ -27,12 +27,23 @@ const ROW: i32 = 46;
 const SIZE_LINE: i32 = 26;
 /// Blank space between two of the choices.
 const CHOICE_GAP: i32 = 2;
+/// The height of the letters of the recovery key.
+const KEY_HEIGHT: usize = 32;
 /// Where the words of a choice begin, behind its mark.
 const CHOICE_INSET: i32 = 26;
 /// What the boxes say on the page with the plan.
 pub const ALONG: &str = t!("Take my files and settings along");
+pub const OTHERS: &str = t!("And the accounts of all users, with their files");
 pub const FAT32: &str = t!("Use FAT32, so that other systems can read the files");
+const ENCRYPTED: &str = t!("Encrypt the disk: nobody reads it without its password, you included");
+/// The same where other systems stay on the disk, which are not encrypted.
+const ENCRYPTED_BESIDE: &str = t!("Encrypt the new partition: nobody reads it without its password");
 pub const AGREE: &str = t!("I understand that everything on this disk is erased");
+
+/// What the box says that encrypts: where the disk is not erased, others stay readable on it.
+pub fn encrypted_words(way: Way) -> &'static str {
+    if way == Way::Erase { ENCRYPTED } else { ENCRYPTED_BESIDE }
+}
 
 /// Where the parts are with which a size is chosen.
 pub struct SizeLine {
@@ -129,14 +140,17 @@ impl App {
                 let can = self.ways.as_ref().is_some_and(|ways| ways.way().is_some());
                 Vec::from([(tr("Next"), can), (tr("Back"), true), (tr("Cancel"), true)])
             }
-            Page::Ready => {
+            Page::Ready | Page::KeyBack => {
                 let action = match self.ready.as_ref().map(|ready| ready.way) {
+                    // There are two more pages.
+                    _ if self.page == Page::Ready && self.is_to_be_encrypted() => tr("Next"),
                     Some(Way::Erase) => tr("Erase and install"),
                     Some(Way::Repair(_) | Way::Bring(_)) => tr("Repair"),
                     _ => tr("Install"),
                 };
                 Vec::from([(action, self.can_begin()), (tr("Back"), true), (tr("Cancel"), true)])
             }
+            Page::Key => Vec::from([(tr("Next"), true), (tr("Back"), true), (tr("Cancel"), true)]),
             Page::Working => {
                 let can = self.running.as_ref().is_some_and(Running::may_stop);
                 Vec::from([(tr("Cancel"), can)])
@@ -146,6 +160,11 @@ impl App {
                 None => Vec::new(),
             },
         }
+    }
+
+    /// Whether the plan is one for a disk that is encrypted.
+    fn is_to_be_encrypted(&self) -> bool {
+        self.encrypted_bytes().is_some()
     }
 
     fn button_rects(&self, bounds: Rect) -> Vec<Rect> {
@@ -253,7 +272,7 @@ impl App {
                 let (lines, rows) = self.plan_lines(bounds);
                 (self.words_rect(bounds), lines.len(), rows)
             }
-            Page::Looking | Page::Working | Page::End => (Rect::new(0, 0, 0, 0), 0, 0),
+            Page::Looking | Page::Key | Page::KeyBack | Page::Working | Page::End => (Rect::new(0, 0, 0, 0), 0, 0),
         }
     }
 
@@ -283,12 +302,18 @@ impl App {
         let Some(ready) = &self.ready else {
             return Vec::new();
         };
-        let about_new = [(Stop::Along, ALONG, self.boxes.along), (Stop::Fat32, FAT32, self.boxes.fat32)];
-        let boxes = match ready.way {
-            Way::Repair(_) | Way::Bring(_) => Vec::new(),
-            Way::Beside(_) => Vec::from(about_new),
-            Way::Erase => [&about_new[..], &[(Stop::Agree, AGREE, ready.agreed)]].concat(),
-        };
+        let mut boxes = Vec::new();
+        if !ready.way.is_repair() {
+            boxes.push((Stop::Along, ALONG, self.boxes.along));
+            if self.boxes.along && self.computer.as_ref().is_some_and(|computer| computer.all.is_some()) {
+                boxes.push((Stop::Others, OTHERS, self.boxes.others));
+            }
+            boxes.push((Stop::Fat32, FAT32, self.boxes.fat32));
+            boxes.push((Stop::Encrypted, encrypted_words(ready.way), self.boxes.encrypted));
+        }
+        if ready.way == Way::Erase {
+            boxes.push((Stop::Agree, AGREE, ready.agreed));
+        }
         let content = self.content(bounds);
         let top = content.bottom() + 4 - boxes.len() as i32 * (widgets::TICK_LINE + 4);
         let place = |(row, (stop, words, ticked)): (usize, (Stop, &'static str, bool))| {
@@ -297,6 +322,14 @@ impl App {
             (stop, words, ticked, Rect::new(content.x, y, width, widgets::TICK_LINE))
         };
         boxes.into_iter().enumerate().map(place).collect()
+    }
+
+    /// Where the recovery key is typed.
+    fn field_rect(&self, bounds: Rect) -> Rect {
+        let content = self.content(bounds);
+        // Room for all of it: 47 signs.
+        let width = (48 * font::CELL_W as i32 + 2 * theme::PADDING).min(content.w);
+        Rect::new(content.x, content.y + LINE + 4, width, theme::CONTROL_HEIGHT)
     }
 
     /// Where the sentences of the plan are.
@@ -361,6 +394,7 @@ impl App {
                 stops.push((Stop::Words, self.words_rect(bounds)));
                 stops.extend(self.ticks(bounds).into_iter().map(|(stop, .., rect)| (stop, rect)));
             }
+            Page::KeyBack => stops.push((Stop::Typed, self.field_rect(bounds))),
             _ => {}
         }
         for (index, (rect, (_, can))) in self.button_rects(bounds).into_iter().zip(self.buttons()).enumerate() {
@@ -410,6 +444,8 @@ impl App {
                 (tr("Ready to repair"), about_chosen())
             }
             Page::Ready => (tr("Ready to install"), about_chosen()),
+            Page::Key => (tr("The recovery key of the disk"), tr("It opens the disk if the password is forgotten.").into()),
+            Page::KeyBack => (tr("Type the recovery key"), tr("The system asks for the password of the disk next.").into()),
             Page::Working if self.is_repair => (tr("Repairing DuffOS"), about_chosen()),
             Page::Working => (tr("Installing DuffOS"), about_chosen()),
             Page::End => (self.outcome.as_ref().map_or("", |outcome| self.heading_of(outcome)), about_chosen()),
@@ -420,6 +456,8 @@ impl App {
             Page::Where => self.paint_disks(&mut painter, bounds),
             Page::How => self.paint_ways(&mut painter, bounds),
             Page::Ready => self.paint_plan(&mut painter, bounds),
+            Page::Key => self.paint_key(&mut painter, bounds),
+            Page::KeyBack => self.paint_key_back(&mut painter, bounds),
             Page::Working => self.paint_progress(&mut painter, bounds),
             Page::End => self.paint_end(&mut painter, bounds),
         }
@@ -545,6 +583,36 @@ impl App {
         }
     }
 
+    /// The recovery key in large letters, in two lines.
+    fn paint_key(&self, painter: &mut Painter<'_, '_>, bounds: Rect) {
+        let content = self.content(bounds);
+        let words = tr("Write it down, and keep it away from the computer. Whoever has it can read the disk.");
+        let mut y = picture::paragraph(painter, content, words, theme::TEXT) + 16;
+        let halves = self.key.as_ref().and_then(|key| key.split_at_checked(key.len().div_ceil(2)));
+        for half in halves.map(<[&str; 2]>::from).into_iter().flatten() {
+            painter.tall_text(content.x, y, half, KEY_HEIGHT, theme::TEXT);
+            y += KEY_HEIGHT as i32 + 8;
+        }
+        let rest = Rect::new(content.x, y + 8, content.w, content.bottom() - y - 8);
+        let words = tr("It is shown only now. On the next page you type it, so that it is certain that you have it. If the password and this key are both lost, all files on the disk are lost with them.");
+        picture::paragraph(painter, rest, words, theme::TEXT_MUTED);
+    }
+
+    fn paint_key_back(&self, painter: &mut Painter<'_, '_>, bounds: Rect) {
+        let content = self.content(bounds);
+        painter.text(content.x, content.y, tr("Recovery key"), theme::TEXT);
+        self.typed.paint(painter);
+        let y = self.field_rect(bounds).bottom() + 10;
+        let rest = Rect::new(content.x, y, content.w, content.bottom() - y);
+        match &self.wrong {
+            Some(why) => picture::paragraph(painter, rest, why, theme::DANGER),
+            None => {
+                let words = tr("Small letters are as good as capital ones, and the lines between them can be left out.");
+                picture::paragraph(painter, rest, words, theme::TEXT_MUTED)
+            }
+        };
+    }
+
     fn paint_progress(&self, painter: &mut Painter<'_, '_>, bounds: Rect) {
         let content = self.content(bounds);
         let Some(running) = &self.running else {
@@ -571,6 +639,8 @@ impl App {
 
     pub fn draw(&mut self) {
         self.place_scrollbar();
+        self.typed.set_focused(self.focus == Stop::Typed);
+        self.typed.place(self.field_rect(self.bounds()));
         self.window.set_title(tr("Install DuffOS"));
         self.window.draw(|canvas| {
             self.paint(canvas);

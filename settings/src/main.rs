@@ -28,7 +28,6 @@ extern crate alloc;
 
 mod frame;
 mod layouts;
-mod list;
 mod page;
 mod pages;
 mod switch;
@@ -39,6 +38,8 @@ use alloc::rc::Rc;
 use alloc::vec::Vec;
 use core::mem;
 
+// The list that several pages have.
+use choices::list;
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
 use duffos_sdk::lang::tr;
@@ -83,7 +84,7 @@ impl SettingsWindow {
         let mut frame = Frame::new(window);
         let pages = pages::all(frame.settings());
         for page in &pages {
-            frame.list(page.title(), page.icon());
+            frame.list(page.title(), page.name_in_list(), page.icon());
         }
         Self {
             frame,

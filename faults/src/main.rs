@@ -3,12 +3,14 @@
 //! Each of its modes is one thing: reading memory of the kernel, dividing
 //! by zero, never ending. The system is expected to end the program, to
 //! say in the log what it did, and to go on as if nothing had happened; or,
-//! where a system call is asked something impossible, to refuse. Six modes do
+//! where a system call is asked something impossible, to refuse. Eight modes do
 //! what a program may do: `vector` and `registers`, where the system is expected to
 //! keep others out of its registers, `places`, where it is expected to load the
 //! program somewhere else each time, `shared` and `libraries`, where its copies have the
-//! same pages for its code and for that of a library, and `pattern`, where its memory is
-//! expected to stay as it is although there is more of it than the computer has.
+//! same pages for its code and for that of a library, `pattern`, where its memory is
+//! expected to stay as it is although there is more of it than the computer has,
+//! `files`, with files that stay open, `pipes`, with programs that hand something to each
+//! other, and `asks`, which wants to know something from you.
 //!
 //! ```text
 //! faults.app                 lists the modes
@@ -22,6 +24,14 @@
 //!                            free
 //! faults.app reach <file>    tries every way to a file that is not its to
 //!                            use, or to a folder
+//! faults.app files <dir>     does everything with open files there is to do, in
+//!                            a folder of its own in this one
+//! faults.app files keeps <file>
+//!                            keeps a file open and reads it until it is ended,
+//!                            and says when it may and when it may not
+//! faults.app asks <n>        asks you for names, for n seconds at the most
+//! faults.app pipes window    waits for a pipe behind a window of its own, until you
+//!                            press Ctrl+C there, once more, and close it
 //! faults.app prompt <words>  has the prompt run these words as a command
 //! faults.app together <file> <program>...
 //!                            starts these programs at once, each with the
@@ -38,12 +48,30 @@
 //!                            lies beside them
 //! faults.app makes <folder>  makes this folder and a file in it, and says what it may
 //!                            do with both
-//! faults.app with <program> <words>...
+//! faults.app with [<name>=<value>...] <program> <words>...
 //!                            starts the program with these words, and says what
-//!                            that says
+//!                            that says. It gets the variables in front of it in
+//!                            its environment
 //! faults.app choose open|save|folder [<folder>]
 //!                            lets the user choose something, and says what it may
 //!                            do with that
+//! faults.app again <what> <n>
+//!                            does something n times that every program may do: opens and
+//!                            closes a window (windows), starts a program (programs), or a file
+//!                            that is none (failures), leaves a file open (open), or does what it
+//!                            may not (refusals), these two also by another one each time
+//!                            (files, refused)
+//! faults.app leaves <file> <n>
+//!                            opens the file n times so that it goes when it is closed, which
+//!                            it does not on a volume that can only be read
+//! faults.app long <KiB> <n> <sign>
+//!                            hands so much over in one piece, n times, as soon as there is
+//!                            something at <sign>
+//! faults.app wide <file>     makes a copy of itself there, whose note names a window that is
+//!                            larger than the screen
+//! faults.app hands-on <file>...
+//!                            starts itself with these files, and the copy asks about the first of
+//!                            them until it is there
 //! ```
 //!
 //! What is named so the user has pointed at, and that is a permission. To have the
@@ -54,15 +82,18 @@
 
 extern crate alloc;
 
+mod again;
 mod edges;
 mod general;
 mod given;
+mod handles;
 mod hold;
 mod level;
 mod libraries;
 mod notices;
 mod pattern;
 mod permissions;
+mod pipes;
 mod places;
 mod reach;
 mod registers;
@@ -104,7 +135,7 @@ const KERNEL_LOW: usize = 0x10_0000;
 /// and returns the code to end with if it was a call that is refused.
 type Mode = fn() -> i32;
 
-const MODES: [(&str, &str, Mode); 56] = [
+const MODES: [(&str, &str, Mode); 59] = [
     ("read-kernel", "reads memory of the kernel", read_kernel),
     ("write-kernel", "writes to memory of the kernel", write_kernel),
     ("jump-kernel", "jumps to an address of the kernel", jump_kernel),
@@ -156,6 +187,9 @@ const MODES: [(&str, &str, Mode); 56] = [
     ("choosers", "asks for panels that cannot be, and says itself what the user chooses", given::chooses_for_the_user),
     ("choose-busy", "lets you choose a name in front of a window where something happens all the time", given::chooses_while_it_is_busy),
     ("registry", "changes keys of the registry that are not its own", registry_keys),
+    ("files", "opens files and uses them in every way there is", handles::in_every_way),
+    ("pipes", "joins itself to copies of itself in every way, and waits for everything there is", pipes::in_every_way),
+    ("asks", "asks you for names until you press Ctrl+D", pipes::asks),
     ("replace", "puts files in the place of others, its own and the system's", replace),
     ("sound", "asks for sounds that cannot be", sound::asks_for_the_impossible),
     ("usb", "asks for devices on the USB, and for what a program does with one", usb::asks_for_what_it_must_not_have),
@@ -785,7 +819,7 @@ fn damaged(folder: &str) -> i32 {
 
 /// The package the wrong ones are made of: a good one, which the system
 /// carries as a sample.
-const GOOD_PACKAGE: &str = "/samples/clock-2.0.0.duff";
+const GOOD_PACKAGE: &str = "/samples/clock-2.2.0.duff";
 /// The length of the file that makes a package take a while to install.
 const LONG_BYTES: usize = 8 * 1024 * 1024;
 
@@ -937,9 +971,18 @@ fn main() -> i32 {
         // So many kilobytes, and not everything.
         ["hold", kilobytes] => kilobytes.parse().map_or(2, hold::holds),
         ["reach", path] => reach::everything(given::path_in(path)),
+        ["files", folder] => handles::in_every_way_in(folder),
+        ["files", "keeps", path] => handles::keeps(path),
+        // The copies that `files` starts.
+        ["files", "other", path, number] => handles::other(path, number),
+        ["files", "writes", path] => handles::writes_on(path),
+        // The copies that `pipes` starts.
+        ["pipes", "says", "another"] => pipes::another_says(),
+        ["pipes", what] => pipes::one_of_them(what),
+        ["asks", seconds] => pipes::asks_for(seconds),
         ["given", files @ ..] => given::look_at_all(files),
         ["makes", folder] => given::makes_a_folder(folder),
-        ["with", program, words @ ..] => given::starts_with(program, words),
+        ["with", words @ ..] => given::starts_with(words),
         ["choose", what] => given::lets_choose(what, ""),
         ["choose", what, folder] => given::lets_choose(what, folder),
         ["prompt", commands] => permissions::has_the_prompt_do(commands),
@@ -947,6 +990,13 @@ fn main() -> i32 {
         ["too-early", file, program] => permissions::ends_too_early(file, program),
         ["reads-again", file] => permissions::reads_on(given::path_in(file)),
         ["pattern", mib, rounds] => pattern::fills_and_checks(mib, rounds),
+        ["again", what, times] => again::does(what, times),
+        ["leaves", path, times] => again::leaves(path, times),
+        ["long", kilobytes, times, sign] => again::hands_over(kilobytes, times, sign),
+        ["wide", path] => again::is_wide(path),
+        ["hands-on", files @ ..] => again::hands_on(files),
+        // The copy that this starts.
+        ["uses", files @ ..] => again::uses(files),
         // The copy that `vector` starts.
         ["vector", "other"] => registers::keep_others(),
         // One of those that `places` starts.
@@ -976,12 +1026,21 @@ fn main() -> i32 {
             println!("  {:<13} writes packages that are wrong into a folder", "packages <dir>");
             println!("  {:<13} writes a file that leaves n KiB of the volume free", "fill <file> <n>");
             println!("  {:<13} tries every way to a file that is not its to use", "reach <file>");
+            println!("  {:<13} the same as files, in another folder than /tmp", "files <dir>");
             println!("  {:<13} keeps n KiB of memory until somebody ends it", "hold <n>");
             println!("  {:<13} has the prompt run these words as a command", "prompt <words>");
             println!("  together <file> <program>...   starts these programs at once, each with the file");
             println!("  too-early <file> <program>     starts the program so, and ends it after a while");
             println!("  reads-again <file>             reads it until it is ended, and says when it may not");
+            println!("  files keeps <file>             the same with a file that stays open");
             println!("  {:<13} fills memory with numbers, and looks n times whether they stay", "pattern <MiB> <n>");
+            println!("  again <what> <n>               does what has a line in the log n times: windows, programs, failures, open, files, refusals, refused");
+            println!("  leaves <file> <n>              opens it n times so that it goes when it is closed, also where nothing can be written");
+            println!("  long <KiB> <n> <sign>          hands so much over n times, once there is something at the sign");
+            println!("  wide <file>                    makes a copy of itself there whose note names a window of 2000x1200");
+            println!("  hands-on <file>...             has a copy of itself ask about the first of these files until it is there");
+            println!("  {:<13} asks you for names, for n seconds at the most", "asks <n>");
+            println!("  {:<13} waits behind a window: press Ctrl+C there, once more, and close it", "pipes window");
             println!("  given <file>...                says what it may do with these files");
             println!("  makes <folder>                 makes the folder and a file in it, and says what it may do with both");
             println!("  with <program> <words>...      starts the program so, and says what that says");

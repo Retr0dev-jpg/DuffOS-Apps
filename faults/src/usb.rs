@@ -35,6 +35,7 @@ pub fn asks_for_what_it_must_not_have() -> i32 {
         let taken = [device.device.into(), device.interface.into(), 0, 0, 0, 0];
         all &= refused("an interface", call::USB_OPEN, taken, Error::NotAllowed);
     }
+    // Who may have which device depends on what it is, so one that is not there comes first. The list says as much.
     all &= refused("an interface of a device that never was", call::USB_OPEN, [9999, 0, 0, 0, 0, 0], Error::NoSuchDevice);
     // What somebody else has taken has small numbers.
     for handle in [0, 1, 2, u64::MAX] {
@@ -43,6 +44,7 @@ pub fn asks_for_what_it_must_not_have() -> i32 {
         all &= refused("another setting", call::USB_SETTING, [handle, 0, 0, 0, 0, 0], Error::BadHandle);
         all &= refused("a request", call::USB_CONTROL, [handle, A_DESCRIPTOR, at, 18, 10, 0], Error::BadHandle);
         all &= refused("reading", call::USB_TRANSFER, [handle, 0x82, at, 64, 10, 0], Error::BadHandle);
+        all &= refused("the packets of a camera", call::USB_STREAM, [handle, 0x81, at, 64, 10, 0], Error::BadHandle);
     }
     println!("faults: {}", if all { "every one was refused, and I am still here." } else { "NOT EVERY ONE WAS REFUSED AS EXPECTED." });
     if all { 0 } else { 3 }
