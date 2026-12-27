@@ -50,11 +50,16 @@ impl Licences {
     /// it is.
     fn arrange(&mut self) {
         let (width, _) = self.window.size();
-        let columns = ((width as i32 - 2 * EDGE - theme::SCROLLBAR) / CELL_W as i32).clamp(1, COLUMNS);
+        let columns = ((width as i32 - 2 * EDGE - theme::SCROLLBAR) / CELL_W as i32).clamp(1, COLUMNS) as usize;
         let before = mem::take(&mut self.lines).len().max(1);
         let about = tr("The PDF Viewer and the rest of DuffOS have parts that others have written. These are their licences.");
-        for text in [about, "", &self.text] {
-            self.lines.extend(wrap(text, columns as usize));
+        for line in [about, ""].into_iter().chain(self.text.lines()) {
+            // Some of it stands in columns. A line that fits keeps its blanks.
+            if line.chars().count() <= columns {
+                self.lines.push(line.into());
+            } else {
+                self.lines.extend(wrap(line, columns));
+            }
         }
         self.move_to((self.first * self.lines.len() / before) as isize);
     }
