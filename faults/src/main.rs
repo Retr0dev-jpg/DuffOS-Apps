@@ -104,7 +104,7 @@ const KERNEL_LOW: usize = 0x10_0000;
 /// and returns the code to end with if it was a call that is refused.
 type Mode = fn() -> i32;
 
-const MODES: [(&str, &str, Mode); 55] = [
+const MODES: [(&str, &str, Mode); 56] = [
     ("read-kernel", "reads memory of the kernel", read_kernel),
     ("write-kernel", "writes to memory of the kernel", write_kernel),
     ("jump-kernel", "jumps to an address of the kernel", jump_kernel),
@@ -152,6 +152,7 @@ const MODES: [(&str, &str, Mode); 55] = [
     ("hand-on", "puts files on the clipboard, for programs that may do more with them", windows::hands_files_on),
     ("take", "reads files on the clipboard that nobody has pasted yet", windows::takes_before_it_is_pasted),
     ("permissions", "does something with each permission it asks for, and more", permissions::uses_each),
+    ("starts-later", "wants something of its own to be started by the next prompt and by the desktop", permissions::has_itself_started),
     ("choosers", "asks for panels that cannot be, and says itself what the user chooses", given::chooses_for_the_user),
     ("choose-busy", "lets you choose a name in front of a window where something happens all the time", given::chooses_while_it_is_busy),
     ("registry", "changes keys of the registry that are not its own", registry_keys),
