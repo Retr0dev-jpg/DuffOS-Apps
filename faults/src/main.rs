@@ -48,9 +48,10 @@
 //!                            lies beside them
 //! faults.app makes <folder>  makes this folder and a file in it, and says what it may
 //!                            do with both
-//! faults.app with <program> <words>...
+//! faults.app with [<name>=<value>...] <program> <words>...
 //!                            starts the program with these words, and says what
-//!                            that says
+//!                            that says. It gets the variables in front of it in
+//!                            its environment
 //! faults.app choose open|save|folder [<folder>]
 //!                            lets the user choose something, and says what it may
 //!                            do with that
@@ -976,7 +977,7 @@ fn main() -> i32 {
         ["asks", seconds] => pipes::asks_for(seconds),
         ["given", files @ ..] => given::look_at_all(files),
         ["makes", folder] => given::makes_a_folder(folder),
-        ["with", program, words @ ..] => given::starts_with(program, words),
+        ["with", words @ ..] => given::starts_with(words),
         ["choose", what] => given::lets_choose(what, ""),
         ["choose", what, folder] => given::lets_choose(what, folder),
         ["prompt", commands] => permissions::has_the_prompt_do(commands),
