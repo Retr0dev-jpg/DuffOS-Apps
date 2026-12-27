@@ -33,6 +33,7 @@ use duffos_sdk::lang::{self, Said, said, tf, tr};
 use duffos_sdk::programs;
 use duffos_sdk::volumes::{self, Asked, Volume};
 use duffos_sdk::{Error, test_line, time};
+use files::work::{self, Task};
 use files::{Asking, act};
 
 use super::{CHECK, COMPUTER, Drag, EJECT, HUGE, Layout, OPEN, PROPERTIES, SMALL, Target, View};
@@ -813,14 +814,17 @@ impl View {
             facts.push((tr("State"), shown(&remark)));
         }
         if let Some(folder) = disk.path.as_deref().filter(|_| disk.progress.is_none()) {
-            let counted = self
-                .busy(tr("Counting..."), &mut Asking::nobody(), |files, go_on| ops::measure_while(files, folder, go_on));
-            match counted {
+            let whole = String::from(folder);
+            let counted = self.busy(tr("Counting..."), &Task::new(work::Kind::Count, &[]), Asking::nobody(), move |files, go_on| {
+                ops::measure_while(files, &whole, go_on)
+            });
+            match counted.result {
+                // The user does not want to wait for that.
+                _ if counted.was_stopped => {}
                 Ok(measure) => facts.push((tr("Contains"), several::contents(measure))),
                 // The homes of the others are on it as well, and how much is in there is their affair.
                 Err(Halt::Error(FsError::NotAllowed(_))) => {}
                 Err(Halt::Error(error)) => facts.push((tr("Contains"), widgets::explain(error).into())),
-                // The user does not want to wait for that.
                 Err(Halt::Stopped) => {}
             }
         }

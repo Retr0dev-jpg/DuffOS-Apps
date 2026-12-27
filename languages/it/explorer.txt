@@ -81,9 +81,6 @@
 
 # --- What takes a while, and questions --------------------------------------------
 
-"Deleting {what}..." = "Eliminazione di {what}..."
-"Emptying the Recycle Bin..." = "Svuotamento del Cestino..."
-"Counting..." = "Conteggio in corso..."
 "Nothing to show" = "Nulla da mostrare"
 
 # Where something is: "There is already something called a.txt in this folder."
@@ -106,6 +103,6 @@
 
 "Rights..." = "Permessi..."
 "Rights" = "Permessi"
-"Changing the rights..." = "Cambio i permessi..."
 "The rights of {name} are changed" = "I permessi di {name} sono cambiati"
+"Stopped: the rights are changed only for a part of {name}." = "Interrotto: i permessi sono cambiati solo per una parte di {name}."
 "The rights of {name} cannot be changed" = "I permessi di {name} non si possono cambiare"

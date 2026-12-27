@@ -78,7 +78,6 @@
 "Repairing DuffOS" = "Riparazione di DuffOS"
 "Do not turn the computer off." = "Non spegnere il computer."
 "You can go on working in other windows meanwhile." = "Intanto puoi continuare a lavorare in altre finestre."
-"Stopping..." = "Interruzione in corso..."
 "Stop the installation?" = "Interrompere l'installazione?"
 "Nothing on the disk was changed yet." = "Sul disco non è ancora cambiato niente."
 "What was on the disk is gone already. The computer cannot start from it until DuffOS is installed." = "Quello che c'era sul disco non c'è già più. Il computer non può avviarsi da questo disco finché DuffOS non è installato."

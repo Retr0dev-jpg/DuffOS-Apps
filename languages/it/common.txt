@@ -133,6 +133,34 @@
 "The one thing before it was moved." = "Prima di questo è stato spostato 1 elemento."
 "The {count} things before it were copied." = "Prima di questo sono stati copiati {count} elementi."
 "The {count} things before it were moved." = "Prima di questo sono stati spostati {count} elementi."
+"All of {name} has arrived, but it could not be taken away where it was, or not all of it. {why}" = "{name} è arrivato per intero, ma non si è potuto togliere da dov'era, o non del tutto. {why}"
+
+# --- Work with files that takes a while ---------------------------------------------
+
+# What is done, in a small window of its own.
+"Copying {what}..." = "Copia di {what}..."
+"Moving {what}..." = "Spostamento di {what}..."
+"Moving {what} to the Recycle Bin..." = "Spostamento di {what} nel Cestino..."
+"Deleting {what}..." = "Eliminazione di {what}..."
+"Emptying the Recycle Bin..." = "Svuotamento del Cestino..."
+"Counting..." = "Conteggio in corso..."
+"Changing the rights..." = "Cambio i permessi..."
+"{done} of {total}" = "{done} di {total}"
+"Stopping..." = "Interruzione in corso..."
+"It has arrived, and is taken away where it was." = "È arrivato, e ora viene tolto da dov'era."
+# What is left when the user has stopped it.
+"Stopped: {name} is still where it was." = "Interrotto: {name} è ancora dov'era."
+"Stopped: {name} was not copied." = "Interrotto: {name} non è stato copiato."
+"Stopped: everything is still where it was." = "Interrotto: tutto è ancora dov'era."
+"Stopped: nothing was copied." = "Interrotto: non è stato copiato nulla."
+"Stopped: {done} of {count} things were moved, the others are still where they were." = "Interrotto: elementi spostati {done} su {count}, gli altri sono ancora dov'erano."
+"Stopped: {done} of {count} things were copied." = "Interrotto: elementi copiati {done} su {count}."
+"Stopped: a part of {name} may be gone already." = "Interrotto: una parte di {name} potrebbe essere già stata eliminata."
+"Stopped: {done} of {count} things were deleted, and maybe a part of {name}." = "Interrotto: elementi eliminati {done} su {count}, e forse una parte di {name}."
+"Stopped: {done} of {count} things were deleted, the others are still there." = "Interrotto: elementi eliminati {done} su {count}, gli altri ci sono ancora."
+"Stopped: 1 thing is gone, the others are still in the Recycle Bin." = "Interrotto: 1 elemento è stato eliminato, gli altri sono ancora nel Cestino."
+"Stopped: {count} things are gone, the others are still in the Recycle Bin." = "Interrotto: {count} elementi sono stati eliminati, gli altri sono ancora nel Cestino."
+"Stopped: {done} of {count} things are in the Recycle Bin, the others are still where they were." = "Interrotto: elementi nel Cestino {done} su {count}, gli altri sono ancora dov'erano."
 "What lies there does not go to the Recycle Bin." = "Quello che si trova lì non va nel Cestino."
 "It is not in the Recycle Bin." = "Non è nel Cestino."
 

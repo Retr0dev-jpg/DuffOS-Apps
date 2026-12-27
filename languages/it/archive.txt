@@ -47,7 +47,6 @@
 
 "Compressing to {name}" = "Compressione in {name}"
 "Extracting {name}" = "Estrazione di {name}"
-"{done} of {total}" = "{done} di {total}"
 "1 file extracted into {folder}." = "1 file estratto in {folder}."
 "{count} files extracted into {folder}." = "{count} file estratti in {folder}."
 "1 file put into {name}." = "1 file messo in {name}."

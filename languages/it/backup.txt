@@ -90,7 +90,6 @@
 "From the backup of {time}" = "Dal backup del {time}"
 "Looking for what there is to do..." = "Ricerca di che cosa c'è da fare..."
 "{done} of {all}" = "{done} di {all}"
-"Stopping..." = "Interruzione in corso..."
 "You can go on working in other windows meanwhile." = "Intanto puoi continuare a lavorare in altre finestre."
 "Stop it?" = "Interrompere?"
 "Stop|button" = "Interrompi"
