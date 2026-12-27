@@ -523,9 +523,8 @@
 # The two headings.
 "Mouse" = "Mouse"
 "Touchpad" = "Touchpad"
-# At the two ends of a slider.
+# At the two ends of a slider. What stands at the other one is in common.txt.
 "Slow" = "Lento"
-"Fast" = "Veloce"
 # The switches. The lines below them have room for 39 characters in English and 40
 # in Italian at 640x480.
 "Left-handed: swap the two buttons" = "Mancini: scambia i due pulsanti"
