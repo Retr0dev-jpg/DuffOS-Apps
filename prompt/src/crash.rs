@@ -69,6 +69,8 @@
 //!   them, speed or power that is saved,
 //! * `crash idle`: how often the timers of all processors interrupt in a second while this
 //!   program waits, and whether the clock goes on meanwhile as the time-stamp counter does,
+//! * `crash waits`: several threads wait for times of all lengths, and work for a moment in
+//!   between: how many of the waits were too long,
 //! * `crash shares` and `crash shares work`: how the processors were shared out among the
 //!   programs for three seconds, in which this one sleeps or computes,
 //! * `crash shares most`: which program had the most of the processors in each second of the
@@ -122,6 +124,15 @@ const END_MS: u64 = 5000;
 
 /// For how long `crash idle` waits, in seconds.
 const IDLE_S: u64 = 10;
+/// How many threads `crash waits` has, for how long they go on, and for how long each of them
+/// works between two waits, in milliseconds.
+const WAITERS: u64 = 4;
+const WAITS_MS: u64 = 10_000;
+const WORKS_MS: u64 = 3;
+/// The longest of those waits, and how late is too late: a wait takes two ticks more than was
+/// asked for, and somebody else may have the processor.
+const LONGEST_WAIT_MS: u64 = 500;
+const LATE_MS: u64 = 100;
 /// For how long `crash shares` looks, in milliseconds.
 const SHARES_MS: u64 = 3000;
 /// How many times `crash shares most` looks, and for how long each time, in milliseconds.
@@ -151,13 +162,18 @@ fn refused(session: &mut Session, command: &str, error: Error) {
     session.print(&format!("{command}: {}\n", error.message()));
 }
 
-/// Waits, and says what the timers and the clock have done meanwhile.
-fn waits(session: &mut Session) -> Result<(), Error> {
-    let look = || Ok::<_, Error>((test::timer_interrupts()?, time::uptime_ms(), test::counter_ms()?));
-    // For some seconds after the start nobody knows yet how fast the counter is.
+/// For some seconds after the start nobody knows yet how fast the time-stamp counter is.
+fn until_the_counter_is_known() -> Result<(), Error> {
     while test::counter_ms() == Err(Error::Busy) {
         time::sleep_ms(200)?;
     }
+    Ok(())
+}
+
+/// Waits, and says what the timers and the clock have done meanwhile.
+fn waits(session: &mut Session) -> Result<(), Error> {
+    let look = || Ok::<_, Error>((test::timer_interrupts()?, time::uptime_ms(), test::counter_ms()?));
+    until_the_counter_is_known()?;
     let before = look()?;
     time::sleep_ms(IDLE_S * 1000)?;
     let after = look()?;
@@ -166,6 +182,57 @@ fn waits(session: &mut Session) -> Result<(), Error> {
         (after.0 - before.0).div_ceil(IDLE_S),
         after.1 - before.1,
         after.2 - before.2
+    ));
+    Ok(())
+}
+
+/// How the waits of [`WAITERS`] went: how many there were, how many of them were too long by more
+/// than [`LATE_MS`], and by how much the worst was.
+#[derive(Clone, Copy, Default)]
+struct Waited {
+    count: u64,
+    late: u64,
+    worst_ms: u64,
+}
+
+/// Several threads wait again and again, each for another time, and work for a moment in between.
+/// So now nobody has anything to do, and now one processor has while the others rest. How long
+/// each wait was is asked of the time-stamp counter: the clock may be the one that is wrong.
+fn wait_in_turns(session: &mut Session) -> Result<(), Error> {
+    until_the_counter_is_known()?;
+    let end = test::counter_ms()? + WAITS_MS;
+    let wait = move |number: u64| -> Result<Waited, Error> {
+        let mut waited = Waited::default();
+        let mut wanted = 10 + 40 * number;
+        loop {
+            let began = test::counter_ms()?;
+            if began >= end {
+                return Ok(waited);
+            }
+            time::sleep_ms(wanted)?;
+            let ended = test::counter_ms()?;
+            let late = (ended - began).saturating_sub(wanted);
+            waited.count += 1;
+            waited.late += u64::from(late > LATE_MS);
+            waited.worst_ms = waited.worst_ms.max(late);
+            while test::counter_ms()? < ended + WORKS_MS {
+                core::hint::spin_loop();
+            }
+            // As good as any other, and never the same for two of them for long.
+            wanted = 10 + (wanted * 71 + 13 * number + 7) % (LONGEST_WAIT_MS - 10);
+        }
+    };
+    let threads: Vec<_> = (0..WAITERS).map(|number| thread::spawn("waits", move || wait(number))).collect();
+    let mut all = Waited::default();
+    for thread in threads {
+        let waited = thread?.join()?;
+        all.count += waited.count;
+        all.late += waited.late;
+        all.worst_ms = all.worst_ms.max(waited.worst_ms);
+    }
+    session.print(&format!(
+        "{} waits of {WAITERS} threads: {} were more than {LATE_MS} ms too long, the worst {} ms.\n",
+        all.count, all.late, all.worst_ms
     ));
     Ok(())
 }
@@ -327,6 +394,11 @@ pub fn command(line: &str, session: &mut Session) -> bool {
         },
         "crash idle" => {
             if let Err(error) = waits(session) {
+                refused(session, line, error);
+            }
+        }
+        "crash waits" => {
+            if let Err(error) = wait_in_turns(session) {
                 refused(session, line, error);
             }
         }
