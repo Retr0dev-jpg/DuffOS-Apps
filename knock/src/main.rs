@@ -12,6 +12,11 @@
 //! knock.app hold <machine> <port>           connects and stays connected
 //!                                           until the other side ends it,
 //!                                           or Ctrl+C
+//! knock.app all <machine> <port> <own port> sends each line that you type as a
+//!                                           datagram and shows what answers,
+//!                                           and answers whoever connects to
+//!                                           the port of its own, all at the
+//!                                           same time, until Ctrl+D
 //! knock.app page <address> [<file>]         fetches a page from the web and
 //!                                           shows it, 64 KB at the most, or
 //!                                           writes it to a file, and says how
@@ -44,9 +49,10 @@ use alloc::vec::Vec;
 use core::hint::black_box;
 
 use duffos_sdk::net::{self, Ipv4, Tcp, Udp};
+use duffos_sdk::poll::{self, FOREVER, Wait};
 use duffos_sdk::time::{self, Date};
 use duffos_sdk::web::{self, Connection, Options, Wire};
-use duffos_sdk::{Error, env, mem, print, println, random};
+use duffos_sdk::{Error, env, io, mem, print, println, random};
 
 duffos_sdk::program! {
     main: main,
@@ -287,6 +293,53 @@ fn hold(machine: &str, port: &str) -> i32 {
     }
 }
 
+/// Waits for a machine that connects, for datagrams and for what is typed, whatever comes first.
+fn all(machine: &str, port: &str, own: &str) -> i32 {
+    let (Some(address), Some(port), Some(own)) = (address_of(machine), port_of(port), port_of(own)) else {
+        return 1;
+    };
+    match all_at_once(address, port, own) {
+        Ok(()) => 0,
+        Err(error) => {
+            println!("knock: {}", words(error));
+            1
+        }
+    }
+}
+
+fn all_at_once(address: Ipv4, port: u16, own: u16) -> Result<(), Error> {
+    let (mut door, mut letters, input) = (Tcp::open()?, Udp::open()?, io::stdin());
+    door.listen(own)?;
+    letters.bind(0)?;
+    println!("knock: listening on port {own}, and to you");
+    let mut piece = [0u8; LINE];
+    loop {
+        let mut things = [Wait::to_read(&door), Wait::to_read(&letters), Wait::to_read(&input)];
+        poll::wait(&mut things, FOREVER)?;
+        let [has_a_guest, has_a_letter, has_input] = things.map(|thing| thing.can_read());
+        if has_a_guest {
+            let (from, from_port) = door.accept(0)?;
+            let heard = line_of(&read_line(&mut door, ANSWER_MS)?);
+            println!("knock: {from}:{from_port} said: {heard}");
+            door.send_all(format!("knock heard: {heard}\n").as_bytes(), ANSWER_MS)?;
+            // The next one who comes gets a socket of his own. This one ends its connection in good order.
+            door = Tcp::open()?;
+            door.listen(own)?;
+        }
+        if has_a_letter {
+            let (count, from, from_port) = letters.receive_from(&mut piece, 0)?;
+            println!("knock: {from}:{from_port} answered over UDP: {}", line_of(&piece[..count]));
+        }
+        if has_input {
+            let Some(line) = input.read_line()? else {
+                println!("knock: that was all");
+                return Ok(());
+            };
+            letters.send_to(line.as_bytes(), address, port, ANSWER_MS)?;
+        }
+    }
+}
+
 /// Fetches a page and shows it.
 fn page(address: &str) -> i32 {
     match web::to_memory(address, &Options::up_to(PAGE_BYTES), &mut |_| true) {
@@ -439,6 +492,7 @@ fn main() -> i32 {
         ["udp", machine, port, said @ ..] if !said.is_empty() => udp(machine, port, said),
         ["listen", port] => listen(port),
         ["hold", machine, port] => hold(machine, port),
+        ["all", machine, port, own] => all(machine, port, own),
         ["page", address] => page(address),
         ["page", address, file] => page_to_file(address, file),
         ["two", first, second] => two([first, second]),
@@ -452,6 +506,7 @@ fn main() -> i32 {
             println!("  udp <machine> <port> <words>   the same with one datagram");
             println!("  listen <port>                  wait for a machine to connect and answer it");
             println!("  hold <machine> <port>          connect and stay connected");
+            println!("  all <machine> <port> <own>     send what you type, and answer who connects, at once");
             println!("  page <address> [<file>]        fetch a page from the web, to show it or into a file");
             println!("  two <machine> <machine>        fetch from two at once, over encrypted connections");
             println!("  crash <machine> <port>         connect, then do what a program may not do");
