@@ -211,33 +211,37 @@ fn built_file(folder: &Path, program: &Listed) -> PathBuf {
 }
 
 /// Builds these programs for DuffOS: Cargo is called once for each target
-/// that one of them needs.
+/// that one of them needs, and once for each that is packed. That one is built by itself, because
+/// it would be another one together with others, and what is published under a number is
+/// always the same.
 fn build_programs(folder: &Path, programs: &[&Listed]) -> Result<()> {
-    let of = |target: &str| programs.iter().filter(|program| program.target() == target).collect::<Vec<_>>();
+    let of = |target: &str| programs.iter().copied().filter(|program| program.target() == target).collect::<Vec<_>>();
     let wanted = [TARGET_PLAIN, TARGET_FLOAT].map(|target| (target, of(target)));
     let wanted = || wanted.iter().filter(|(_, programs)| !programs.is_empty());
     for (target, _) in wanted() {
         check_target(folder, target)?;
     }
     for (target, programs) in wanted() {
-        compile(folder, target, programs)?;
+        let (packed, together): (Vec<_>, Vec<_>) = programs.iter().copied().partition(|program| program.packed_as().is_some());
+        if !together.is_empty() {
+            compile(folder, target, &together)?;
+        }
+        for program in packed {
+            compile(folder, target, &[program])?;
+        }
     }
     Ok(())
 }
 
 /// Has Cargo build these programs for this target.
-fn compile(folder: &Path, target: &str, programs: &[&&Listed]) -> Result<()> {
+fn compile(folder: &Path, target: &str, programs: &[&Listed]) -> Result<()> {
     let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut command = Command::new(cargo);
     command.current_dir(folder);
     command.args(["build", "--release", "--target", target]);
-    // The compiler would write the place of the system's sources on this
-    // machine into every program. It writes one name for it instead, so
-    // that the same sources make the same programs wherever they lie: the
-    // build tool of the system builds them with the same argument.
-    if let Some(hidden) = duffos_pack::host::hide_the_place(folder, target) {
-        command.args(["--config", &hidden]);
-    }
+    // The same sources make the same programs wherever they lie, and do not
+    // say where: the build tool of the system builds them in the same way.
+    duffos_pack::host::build_alike(&mut command, folder, target)?;
     for program in programs {
         command.args(["--package", &program.package]);
     }
@@ -451,6 +455,8 @@ fn release(name: &str) -> Result<()> {
             others.push(release_name(&description));
             continue;
         }
+        // It may have been built with the others until now.
+        build_programs(&folder, &[program])?;
         let packed = target_folder(&folder).join(PACKAGES_FOLDER);
         let file = format!("{name}.{}", duffos_pack::ENDING);
         let made = write_package(&folder, program, &packed.join(&file), true)?;
@@ -669,6 +675,10 @@ fn run() -> Result<()> {
 }
 
 fn main() -> ExitCode {
+    // Cargo calls this tool in the place of the compiler when it builds the programs.
+    if let Some(code) = duffos_pack::host::stand_in_for_the_compiler() {
+        return code;
+    }
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
