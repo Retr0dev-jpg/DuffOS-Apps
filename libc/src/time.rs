@@ -451,6 +451,8 @@ mod tests {
             let mut room = [1u8; 4];
             assert_eq!(strftime(room.as_mut_ptr().cast(), 4, c"%Y".as_ptr(), &raw const date), 0);
             assert_eq!(strftime(core::ptr::null_mut(), 0, c"%Y".as_ptr(), &raw const date), 0);
+            // And as much as can be said.
+            assert_eq!((strftime(room.as_mut_ptr().cast(), usize::MAX, c"%d".as_ptr(), &raw const date), &room[..3]), (2, b"31\0".as_slice()));
         }
     }
 

@@ -67,4 +67,17 @@ mod tests {
             }
         }
     }
+
+    /// Two variables with nothing in them have a place each all the same.
+    #[test]
+    fn a_variable_without_bytes_has_an_address() {
+        let mut variables = [(); 2].map(|()| Variable { bytes: 0, alignment: 1, place: null_mut(), start: null() });
+        // SAFETY: that is what the compiler makes for a structure with nothing in it.
+        let places = variables.each_mut().map(|variable| unsafe { __emutls_get_address(variable) });
+        assert!(!places[0].is_null() && !places[1].is_null() && places[0] != places[1]);
+        for place in places {
+            // SAFETY: each has the one byte that was asked for.
+            unsafe { std::alloc::dealloc(place.cast(), Layout::new::<u8>()) };
+        }
+    }
 }
