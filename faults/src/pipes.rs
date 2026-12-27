@@ -332,7 +332,7 @@ fn waits() -> Result<bool, Error> {
         reader.read(&mut vec![0; PIPE_BYTES])?;
     }
     let at = reader.clone();
-    good &= ends_when(Wait::to_be_asked(&writer), move || _ = at.read_timeout(&mut [0], 0));
+    good &= ends_when(Wait::to_be_asked(&*writer), move || _ = at.read_timeout(&mut [0], 0));
     good &= ends_when(Wait::to_read(&*reader), move || drop(writer));
     let (other, writer) = stream::pipe()?;
     good &= ends_when(Wait::for_the_end(&writer), move || drop(other));
