@@ -17,7 +17,7 @@ const HEADERS: [(&str, &str); 11] = [
     ("string.h", include_str!("../include/string.h")),
     ("time.h", include_str!("../include/time.h")),
 ];
-const SOURCES: [&str; 16] = [
+const SOURCES: [&str; 17] = [
     include_str!("character.rs"),
     include_str!("ending.rs"),
     include_str!("error.rs"),
@@ -33,6 +33,7 @@ const SOURCES: [&str; 16] = [
     include_str!("sort.rs"),
     include_str!("stdio.rs"),
     include_str!("text.rs"),
+    include_str!("thread.rs"),
     include_str!("time.rs"),
 ];
 /// These are in the SDK, because the compiler for Rust counts on them.
@@ -103,6 +104,8 @@ fn numerical(source: &str) -> BTreeSet<String> {
 fn the_headers_and_the_functions_are_about_the_same_things() {
     let declared: BTreeSet<String> = HEADERS.iter().flat_map(|(_, header)| declared(header)).collect();
     let mut defined: BTreeSet<String> = SOURCES.iter().flat_map(|source| defined(source)).collect();
+    // The compiler calls this one by itself.
+    assert!(defined.remove("__emutls_get_address"));
     // The name of this one begins with a capital letter, as no function of Rust does.
     assert!(defined.remove("end_at_once"));
     defined.insert("_Exit".to_owned());

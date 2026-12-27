@@ -502,7 +502,13 @@ unsafe fn open(path: *const c_char, mode: *const c_char) -> Option<File> {
         return None;
     };
     let opened = core::str::from_utf8(path).map_err(|_| Error::BadText).and_then(|path| system::open(path, flags));
-    opened.map(|handle| File::new(handle, can_read, can_write, appends, None)).map_err(error::told).ok()
+    let handle = opened.map_err(error::told).ok()?;
+    if appends && !can_read {
+        // Everything goes to the end anyway. But programs ask where they are, to know whether there is something in the file
+        // already. What is no file has no places, and that is no mistake.
+        let _ = system::seek(handle, 0, handle::FROM_END);
+    }
+    Some(File::new(handle, can_read, can_write, appends, None))
 }
 
 /// Gives an open file an address, or closes it again if there is no memory for that.
@@ -1070,6 +1076,10 @@ mod tests {
             assert_eq!(ftell(file), 11);
             fclose(file);
             assert_eq!(text("/a"), "Anna\nBruno\n");
+            // Whoever only adds is at the end from the start.
+            let file = open(c"/a", c"a");
+            assert_eq!(ftell(file), 11);
+            fclose(file);
 
             let files: Vec<_> = (0..).map(|_| open(c"/a", c"r")).take_while(|file| !file.is_null()).collect();
             assert_eq!((files.len(), error::get()), (61, EMFILE));

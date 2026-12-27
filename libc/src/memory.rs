@@ -203,7 +203,7 @@ exported! {
 
     /// Memory that begins at a multiple of `alignment`, a power of two.
     fn aligned_alloc(alignment: usize, bytes: usize) -> *mut c_void {
-        /// More than a page is of use to nobody here.
+        /// Nobody here has any use for more than this.
         const MOST: usize = 1 << 20;
         if !alignment.is_power_of_two() || alignment > MOST {
             error::set(EINVAL);

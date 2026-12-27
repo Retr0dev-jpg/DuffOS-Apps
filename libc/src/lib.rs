@@ -6,8 +6,9 @@
 //! and so is this library: it stands on the SDK as well, and everything that runs is Rust, but for
 //! a few lines of assembly where C needs something that Rust has no words for ([`variadic`], [`jump`]).
 //!
-//! The headers in the folder `include` say what there is. They are the one place in the repositories with C
-//! in them, because that is what a compiler for C reads, and they hold declarations only. What this library
+//! The headers in the folder `include` say what there is. They are in C, because that is what a compiler for C
+//! reads, and they hold declarations only. (There is no other C in the repositories but a program that calls all
+//! of this, `tests/every`, for the tests.) What this library
 //! has not is not declared and is missing when a program is linked: nothing here pretends. The
 //! headers that only name types and limits (`stddef.h`, `stdint.h`, `limits.h`, `float.h`, `stdarg.h`,
 //! `stdbool.h`) come with the compiler.
@@ -28,6 +29,9 @@
 //! * There is one locale, "C", and the texts of `strerror` are English, whatever language the user has.
 //! * Nothing sends a program a signal but the program itself ([`signal`]).
 //! * `clock` counts the time on the wall ([`time`]).
+//! * Nothing runs before `main`. A program with functions that a compiler has been told to call there
+//!   (`__attribute__((constructor))`, which is not in the standard) is refused when it is made: the system starts no program
+//!   whose linker has left such work.
 //!
 //! # Safety
 //!
@@ -61,6 +65,7 @@ mod start;
 mod stdio;
 mod system;
 mod text;
+mod thread;
 mod time;
 mod variadic;
 

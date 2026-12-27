@@ -6,8 +6,8 @@
 //! there, one after the other, with a record of how far he is: that is C's `va_list`, and its
 //! layout belongs to the convention, because functions like `vprintf` are handed one.
 //!
-//! Rust can define such functions itself from a later version on (`c_variadic`). The one that builds DuffOS,
-//! 1.98.1, says that they are unstable. So [`variadic!`] makes their beginning in assembly, which puts the
+//! Rust 1.100 can define such functions itself (`c_variadic`). The version that builds DuffOS, 1.98.1, says
+//! that they are unstable. So [`variadic!`] makes their beginning in assembly, which puts the
 //! registers down as the convention has it, and then calls a function of Rust with a pointer to the record. What
 //! is in Rust stays as it is on the day when the macro is no longer needed.
 
