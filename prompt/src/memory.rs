@@ -5,6 +5,10 @@
 //!   which the kernel needs a piece of memory as large, and then says what of it has not come back.
 //! * `crash memory end`: the kernel takes one megabyte after the other and keeps them, until the
 //!   system has ended a program to have enough again.
+//! * `crash memory most <ms>`: the kernel takes the largest piece that anybody could have of its memory, as
+//!   for the file of a program, keeps it for so long, and gives it back. No program may have to go for that.
+//! * `crash memory short <pages> <ms>`: the kernel takes so much at once that so many pages are missing
+//!   from what it has to have left, or a program goes. Says whether one had to go.
 //! * `crash memory refuse <per mille> [<first>]`: from now on, or from the request after the next
 //!   `first` on, so many of a thousand requests that the kernel makes for memory find none,
 //!   while the system is used as always. `crash memory refuse 0` ends that. Says how many that
@@ -17,6 +21,7 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 
+use duffos_sdk::abi::Error;
 use duffos_sdk::files::{self as fs, WriteMode};
 use duffos_sdk::process::{self, Exit};
 use duffos_sdk::registry::{self, Value};
@@ -42,9 +47,13 @@ pub fn command(words: &str, session: &mut Session) {
         "back" => comes_back(session),
         "end" => take_until_a_program_ends(),
         _ => match words.split_once(' ') {
+            Some(("most", ms)) => take_the_most(ms),
+            Some(("short", numbers)) => take_too_much(numbers),
             Some(("refuse", numbers)) => refuse(numbers),
             Some(("trial", rounds)) => tries_everything(rounds),
-            _ => Err(String::from("it is \"back\", \"end\", \"refuse <per mille> [<first>]\" or \"trial <rounds>\"")),
+            _ => Err(String::from(
+                "it is \"back\", \"end\", \"most <ms>\", \"short <pages> <ms>\", \"refuse <per mille> [<first>]\" or \"trial <rounds>\"",
+            )),
         },
     };
     match answer {
@@ -88,6 +97,25 @@ fn take_until_a_program_ends() -> Result<String, String> {
         }
     }
     Err("THE SYSTEM HAS NOT ENDED A PROGRAM".into())
+}
+
+fn take_the_most(ms: &str) -> Result<String, String> {
+    let ms = ms.parse::<u64>().map_err(|_| "a number is needed")?;
+    count_ended(|| test::take_the_most(ms))
+}
+
+fn take_too_much(numbers: &str) -> Result<String, String> {
+    let numbers = numbers.split_once(' ').and_then(|(pages, ms)| pages.parse::<u64>().ok().zip(ms.parse::<u64>().ok()));
+    let (pages, ms) = numbers.ok_or("two numbers are needed")?;
+    count_ended(|| test::take_too_much(pages, ms))
+}
+
+/// Has the kernel take some memory and give it back, and says how many programs had to go meanwhile.
+fn count_ended(take: impl Fn() -> Result<u64, Error>) -> Result<String, String> {
+    let before = system::memory().programs_ended;
+    let taken = take().map_err(|error| error.message().to_string())?;
+    let ended = system::memory().programs_ended - before;
+    Ok(format!("The kernel has had {taken} pages at once, and {ended} programs had to go for it.\n"))
 }
 
 fn refuse(numbers: &str) -> Result<String, String> {
