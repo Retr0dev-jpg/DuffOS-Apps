@@ -8,6 +8,7 @@ use duffos_sdk::abi::{Error, WRITE_REPLACE, call};
 use duffos_sdk::process::{self, Exit};
 use duffos_sdk::{env, fs, println, sys, test_line, time};
 
+use crate::shared::{own_file, write_changed};
 use crate::windows;
 
 /// A file that is no program.
@@ -18,6 +19,10 @@ const NOWHERE: &str = "/tmp/faults-nowhere";
 const PERIOD_MS: u64 = 200;
 /// How long somebody waits for a sign at the most.
 const PATIENCE_MS: u64 = 300_000;
+/// How the line of this program's note begins that says what it asks for, and what makes it one that names a window
+/// larger than any screen. That is as long as the other: nothing else in the file moves.
+const ASKS: &[u8] = b"asks = files, network, ";
+const ASKS_FOR_A_WINDOW: &[u8] = b"window=2000x1200\nasks =";
 
 /// Does one thing `times` times, and says how often it was done.
 pub fn does(what: &str, times: &str) -> i32 {
@@ -78,6 +83,20 @@ pub fn hands_over(kilobytes: &str, times: &str, sign: &str) -> i32 {
     }
     test_line!("faults", "handed {kilobytes} KiB over: {taken} times there was room, {refused} times there was no memory");
     i32::from(taken + refused != times || taken == 0)
+}
+
+/// Makes a copy of itself at `path` that gets a window of 9 MiB when it is started, before anything of it runs.
+pub fn is_wide(path: &str) -> i32 {
+    match own_file().and_then(|file| write_changed(&file, path, ASKS, ASKS_FOR_A_WINDOW)) {
+        Ok(()) => {
+            println!("faults: a copy of me with a window of 2000x1200 is in {path}.");
+            0
+        }
+        Err(why) => {
+            println!("faults: {why}");
+            1
+        }
+    }
 }
 
 /// Starts itself with these files behind it, which it can hand on if it was given them. Whatever the copy
