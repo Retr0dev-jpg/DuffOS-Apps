@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 use duffos_archive::printable;
 use duffos_archive::volume::{Answer, Failure, Progress, Taken, Watch};
 use duffos_archive::words::Job;
-use duffos_explorer::words;
+use duffos_explorer::{several, words};
 use duffos_sdk::files::{Timestamp, path};
 use duffos_sdk::gui::canvas::{Canvas, Rect};
 use duffos_sdk::gui::font::{CELL_H, CELL_W, Weight};
@@ -66,6 +66,8 @@ struct View {
     shows: Shows,
     /// The last one is the one that Escape and closing the window choose.
     buttons: Vec<&'static str>,
+    /// The number of the button that stands out in a question. The keyboard is there first.
+    main: usize,
     /// The words of the box to tick, if there is one, and whether it is.
     tick: Option<&'static str>,
     ticked: bool,
@@ -88,6 +90,7 @@ impl View {
             cancelled: false,
             shows: Shows::Bar,
             buttons: Vec::from([tr("Cancel")]),
+            main: 0,
             tick: None,
             ticked: false,
             focus: Part::Button(0),
@@ -144,10 +147,10 @@ impl View {
         }
         for (index, rect) in self.button_rects(bounds).into_iter().enumerate() {
             let part = Part::Button(index);
-            let is_first = index == 0 && !matches!(self.shows, Shows::Bar);
+            let is_main = index == self.main && !matches!(self.shows, Shows::Bar);
             let touch = Touch::new(self.hovered == Some(part), self.pressed == Some(part))
                 .focused(self.focus == part && self.buttons.len() > 1);
-            widgets::button(&mut painter, rect, self.buttons[index], if is_first { Look::Primary } else { Look::Plain }, touch);
+            widgets::button(&mut painter, rect, self.buttons[index], if is_main { Look::Primary } else { Look::Plain }, touch);
         }
     }
 
@@ -197,7 +200,7 @@ impl View {
     fn key(&mut self, key: KeyEvent) -> Option<usize> {
         match key.key {
             Key::Escape => return Some(self.buttons.len() - 1),
-            Key::Enter if self.focus == Part::Tick => return Some(0),
+            Key::Enter if self.focus == Part::Tick => return Some(self.main),
             Key::Enter | Key::Character(' ') => return self.act(self.focus),
             Key::Tab => self.go(1, key.modifiers.shift),
             Key::Left | Key::Up => self.go(1, true),
@@ -239,8 +242,15 @@ impl View {
     }
 
     /// Shows a name and sentences about it with these buttons until one of them is
-    /// chosen, and says which.
-    fn ask(&mut self, sign: Icon, name: String, sentences: &[String], buttons: Vec<&'static str>, tick: Option<&'static str>) -> usize {
+    /// chosen, and says which. It begins with the `main` one.
+    fn ask(
+        &mut self,
+        sign: Icon,
+        name: String,
+        sentences: &[String],
+        (buttons, main): (Vec<&'static str>, usize),
+        tick: Option<&'static str>,
+    ) -> usize {
         let told = alloc::format!("{name} / {}", sentences.join(" / "));
         // The buttons end at the right, so the first one shows how wide they are.
         let first = widgets::button_rects(&buttons, 0, 0).first().map_or(0, |first| first.x);
@@ -256,8 +266,9 @@ impl View {
             None => test_line!("archive", "says: {told} [{}]", buttons.join(" | ")),
         }
         let before = core::mem::replace(&mut self.buttons, buttons);
+        self.main = main;
         (self.tick, self.ticked) = (tick, false);
-        (self.focus, self.hovered, self.pressed) = (Part::Button(0), None, None);
+        (self.focus, self.hovered, self.pressed) = (Part::Button(main), None, None);
         self.shows = Shows::Text(sign, lines);
         let (wide, high) = self.window.size();
         if width as usize > wide || height > high {
@@ -329,7 +340,9 @@ impl Watch for View {
         let there = tf!("There: {file}", file = told(taken.there));
         let new = tf!("New: {file}", file = told(taken.new));
         let buttons = ANSWERS.map(|(label, _)| tr(label)).to_vec();
-        let chosen = self.ask(Icon::Warning, name, &[place, there, new], buttons, Some(tr("For all that follow")));
+        let first = if several::may_lose_newer(taken.there.1, taken.new.1) { Answer::KeepBoth } else { Answer::Replace };
+        let first = ANSWERS.iter().position(|(_, answer)| *answer == first).unwrap_or(0);
+        let chosen = self.ask(Icon::Warning, name, &[place, there, new], (buttons, first), Some(tr("For all that follow")));
         let answer = ANSWERS[chosen].1;
         if self.ticked {
             self.for_all = Some(answer);
@@ -363,6 +376,6 @@ pub fn run(window: Rc<Window>, job: &Job) -> i32 {
     if outcome.done.failed.len() > MOST_NAMED {
         sentences.push(tf!("and {count} more", count = outcome.done.failed.len() - MOST_NAMED));
     }
-    view.ask(Icon::Warning, title, &sentences, Vec::from([tr("OK")]), None);
+    view.ask(Icon::Warning, title, &sentences, (Vec::from([tr("OK")]), 0), None);
     crate::NOT_ALL
 }

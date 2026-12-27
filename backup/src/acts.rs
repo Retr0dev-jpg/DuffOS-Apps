@@ -5,7 +5,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use duffos_backup::{Answer, Every, Name, Scope, extras};
-use duffos_explorer::words as sizes;
+use duffos_explorer::{several, words as sizes};
 use duffos_fs::path;
 use duffos_sdk::files::Timestamp;
 use duffos_sdk::gui::canvas::Canvas;
@@ -640,7 +640,12 @@ impl App {
             ];
             let answers = [Answer::Replace, Answer::Skip, Answer::KeepBoth, Answer::Stop];
             let buttons = [tr("Replace"), tr("Skip"), tr("Keep both"), tr("Cancel")];
-            let mut dialog = Dialog::confirm(name, &text.join("\n"), &buttons).warning().tick(tr("For all that follow"), false);
+            let first = if several::may_lose_newer(question.there.1, question.kept.1) { Answer::KeepBoth } else { Answer::Replace };
+            let first = answers.iter().position(|answer| *answer == first).unwrap_or(0);
+            let mut dialog = Dialog::confirm(name, &text.join("\n"), &buttons)
+                .warning()
+                .tick(tr("For all that follow"), false)
+                .beginning_with(first);
             let window = self.window.clone();
             let answer = dialog.run(&window, &mut |canvas: &mut Canvas<'_>| self.paint(canvas));
             if let Some((running, _)) = &self.running {
