@@ -11,7 +11,11 @@
 //!   at three in the night in which the clock goes from two to three.
 //! * What was due longer ago is [`What::Missed`]. The user is told that it did not ring, and
 //!   when it should have.
-//! * An alarm rings once for a minute of a day, also if the clock shows that minute again.
+//! * An alarm rings once for a minute of a day, also if the clock shows that minute again
+//!   because summer time ends, or because a time server has corrected it by a little.
+//! * Whoever sets the clock back wants what comes then, also a minute in which an alarm has rung
+//!   already: he may only have tried whether it does. And a clock that was wrong for a while and
+//!   is put right has not gone past anything ([`Keeper::look`]).
 //! * Nothing rings when Clock is opened, but for what is due in this very minute: the user is
 //!   there, and is told what he has missed ([`Keeper::open`]).
 
@@ -31,6 +35,9 @@ pub const SNOOZES: [u8; 3] = [5, 10, 15];
 /// An alarm rings this many minutes after its time at the latest. It is what the clock leaves
 /// out at most when summer time begins.
 pub const LATEST: i64 = 60;
+/// A time server corrects the clock by so many minutes at most. More is somebody who sets it, or
+/// a computer whose clock had stopped.
+const CORRECTION: i64 = 5;
 
 const HOUR: i64 = 60;
 const DAY: i64 = 24 * HOUR;
@@ -228,36 +235,64 @@ pub struct Due {
     pub what: What,
 }
 
+/// What the clock of the computer shows, and universal time with it. That one goes on evenly when
+/// summer time begins or ends, and does not when somebody sets the clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reading {
+    pub shows: Minute,
+    pub universal: Minute,
+}
+
 /// Goes along with the clock of the computer, and says which alarms are due.
 #[derive(Clone, Copy, Debug)]
 pub struct Keeper {
     /// What the clock showed when it was last looked at.
-    seen: Minute,
+    seen: Reading,
+    /// What it had shown before it was set back, until it has come there again: the alarms were
+    /// looked after until then.
+    left: Option<Minute>,
 }
 
 impl Keeper {
     /// Clock was opened. `seen` is what an earlier run has kept of [`Keeper::seen`], if there was
     /// one: what was due since then, while Clock was closed, was missed.
-    pub fn open(now: Minute, seen: Option<Minute>, alarms: &mut [Alarm]) -> (Self, Vec<Due>) {
+    pub fn open(now: Reading, seen: Option<Minute>, alarms: &mut [Alarm]) -> (Self, Vec<Due>) {
         // An earlier run can have seen a later time: the clock was wrong then, or is now.
-        let from = seen.filter(|seen| *seen <= now).unwrap_or(Minute(now.0 - 1));
-        (Self { seen: now }, due(from, now, alarms, 0))
+        let from = seen.filter(|seen| *seen <= now.shows).unwrap_or(now.shows.after(-1));
+        let left = seen.filter(|seen| *seen > now.shows);
+        (Self { seen: now, left }, due(from, now.shows, alarms, 0))
     }
 
     /// What is due now that was not before. An alarm that rings once is off afterwards.
-    pub fn look(&mut self, now: Minute, alarms: &mut [Alarm]) -> Vec<Due> {
+    pub fn look(&mut self, now: Reading, alarms: &mut [Alarm]) -> Vec<Due> {
         let before = core::mem::replace(&mut self.seen, now);
-        match now.cmp(&before) {
-            core::cmp::Ordering::Equal => Vec::new(),
-            // The clock went back. Only this minute is new.
-            core::cmp::Ordering::Less => due(Minute(now.0 - 1), now, alarms, LATEST),
-            core::cmp::Ordering::Greater => due(before, now, alarms, LATEST),
+        let gone = now.shows.0 - before.shows.0;
+        if gone == 0 {
+            return Vec::new();
         }
+        if gone < 0 {
+            let is_the_hour_again = -gone <= LATEST && now.universal.0 + CORRECTION >= before.universal.0;
+            if -gone > CORRECTION && !is_the_hour_again {
+                self.left = Some(before.shows);
+                for alarm in &mut *alarms {
+                    alarm.was_due = None;
+                }
+            }
+            // Only this minute is new.
+            return due(now.shows.after(-1), now.shows, alarms, LATEST);
+        }
+        // A clock that goes back to where it was, or past that, has shown a wrong time in between.
+        let left = self.left.filter(|left| *left <= now.shows);
+        let from = left.filter(|_| gone > CORRECTION).unwrap_or(before.shows);
+        if left.is_some() {
+            self.left = None;
+        }
+        due(from, now.shows, alarms, LATEST)
     }
 
     /// What the clock showed when it was last looked at.
     pub fn seen(&self) -> Minute {
-        self.seen
+        self.seen.shows
     }
 }
 
@@ -300,6 +335,16 @@ mod tests {
         Minute::parse(text).unwrap_or_else(|| panic!("{text}"))
     }
 
+    /// A clock that shows this, `ahead` minutes ahead of universal time.
+    fn reading(shows: Minute, ahead: i64) -> Reading {
+        Reading { shows, universal: shows.after(-ahead) }
+    }
+
+    /// The same where it goes by universal time.
+    fn now(text: &str) -> Reading {
+        reading(at(text), 0)
+    }
+
     fn alarm(time: &str, days: [bool; 7]) -> Alarm {
         let (hour, minute) = time_of(time).unwrap();
         Alarm::new(hour, minute, String::from("Tea"), days, 5)
@@ -316,12 +361,16 @@ mod tests {
     }
 
     /// Goes along with a clock that shows these times one after the other.
-    fn along(keeper: &mut Keeper, times: impl IntoIterator<Item = Minute>, alarms: &mut [Alarm]) -> Vec<String> {
+    fn along(keeper: &mut Keeper, times: impl IntoIterator<Item = Reading>, alarms: &mut [Alarm]) -> Vec<String> {
         times.into_iter().flat_map(|now| words(&keeper.look(now, alarms))).collect()
     }
 
-    fn every_minute(from: &str, to: &str) -> impl Iterator<Item = Minute> + use<> {
-        (at(from).0..=at(to).0).map(Minute)
+    fn every_minute(from: &str, to: &str) -> impl Iterator<Item = Reading> + use<> {
+        every_minute_ahead(0, from, to)
+    }
+
+    fn every_minute_ahead(ahead: i64, from: &str, to: &str) -> impl Iterator<Item = Reading> + use<> {
+        (at(from).0..=at(to).0).map(move |minute| reading(Minute(minute), ahead))
     }
 
     #[test]
@@ -389,7 +438,7 @@ mod tests {
     fn an_alarm_rings_in_its_minute_on_its_days() {
         // From Wednesday to the Wednesday after.
         let mut alarms = [alarm("07:00", WORK), alarm("12:00", ONCE), alarm("07:00", DAILY)];
-        let (mut keeper, due) = Keeper::open(at("2026-07-01 08:00"), None, &mut alarms);
+        let (mut keeper, due) = Keeper::open(now("2026-07-01 08:00"), None, &mut alarms);
         assert_eq!(words(&due), [""; 0]);
         let rung = along(&mut keeper, every_minute("2026-07-01 08:00", "2026-07-08 07:00"), &mut alarms[..2]);
         assert_eq!(
@@ -409,19 +458,20 @@ mod tests {
     #[test]
     fn two_at_once_are_both_due() {
         let mut alarms = [alarm("07:00", DAILY), alarm("07:00", ONCE), alarm("07:01", ONCE)];
-        let (mut keeper, _) = Keeper::open(at("2026-07-01 06:59"), None, &mut alarms);
-        let due = keeper.look(at("2026-07-01 07:00"), &mut alarms);
+        let (mut keeper, _) = Keeper::open(now("2026-07-01 06:59"), None, &mut alarms);
+        let due = keeper.look(now("2026-07-01 07:00"), &mut alarms);
         assert_eq!(due.iter().map(|due| due.index).collect::<Vec<_>>(), [0, 1]);
         // The same minute again is nothing new.
-        assert_eq!(keeper.look(at("2026-07-01 07:00"), &mut alarms), []);
+        assert_eq!(keeper.look(now("2026-07-01 07:00"), &mut alarms), []);
     }
 
     #[test]
     fn an_hour_that_is_left_out_takes_no_alarm_with_it() {
         // Summer time begins: 01:59, then 03:00.
         let mut alarms = [alarm("02:00", DAILY), alarm("02:30", ONCE), alarm("03:00", DAILY), alarm("03:01", DAILY)];
-        let (mut keeper, _) = Keeper::open(at("2027-03-28 01:50"), None, &mut alarms);
-        let night = every_minute("2027-03-28 01:50", "2027-03-28 01:59").chain(every_minute("2027-03-28 03:00", "2027-03-29 02:00"));
+        let (mut keeper, _) = Keeper::open(reading(at("2027-03-28 01:50"), 60), None, &mut alarms);
+        let night = every_minute_ahead(60, "2027-03-28 01:50", "2027-03-28 01:59")
+            .chain(every_minute_ahead(120, "2027-03-28 03:00", "2027-03-29 02:00"));
         assert_eq!(
             along(&mut keeper, night, &mut alarms),
             [
@@ -438,14 +488,14 @@ mod tests {
     fn an_hour_that_comes_twice_rings_once() {
         // Summer time ends: 02:59, then 02:00 again.
         let mut alarms = [alarm("02:00", DAILY), alarm("02:30", DAILY), alarm("03:00", ONCE)];
-        let (mut keeper, _) = Keeper::open(at("2027-10-31 01:50"), None, &mut alarms);
-        let twice = || every_minute("2027-10-31 02:00", "2027-10-31 02:59");
-        assert_eq!(along(&mut keeper, twice(), &mut alarms), ["2027-10-31 02:00 rings", "2027-10-31 02:30 rings"]);
+        let (mut keeper, _) = Keeper::open(reading(at("2027-10-31 01:50"), 120), None, &mut alarms);
+        let twice = |ahead| every_minute_ahead(ahead, "2027-10-31 02:00", "2027-10-31 02:59");
+        assert_eq!(along(&mut keeper, twice(120), &mut alarms), ["2027-10-31 02:00 rings", "2027-10-31 02:30 rings"]);
         // One that is made in the hour in between rings in it.
         let mut alarms = alarms.to_vec();
         alarms.push(alarm("02:45", ONCE));
-        assert_eq!(along(&mut keeper, twice(), &mut alarms), ["2027-10-31 02:45 rings"]);
-        let morning = every_minute("2027-10-31 03:00", "2027-11-01 02:30");
+        assert_eq!(along(&mut keeper, twice(60), &mut alarms), ["2027-10-31 02:45 rings"]);
+        let morning = every_minute_ahead(60, "2027-10-31 03:00", "2027-11-01 02:30");
         assert_eq!(
             along(&mut keeper, morning, &mut alarms),
             ["2027-10-31 03:00 rings", "2027-11-01 02:00 rings", "2027-11-01 02:30 rings"]
@@ -455,26 +505,67 @@ mod tests {
     #[test]
     fn a_clock_that_is_set_rings_what_is_an_hour_old_and_tells_of_the_rest() {
         let mut alarms = [alarm("07:00", DAILY), alarm("09:00", ONCE), alarm("10:20", ONCE)];
-        let (mut keeper, _) = Keeper::open(at("2026-07-01 06:00"), None, &mut alarms);
-        let due = keeper.look(at("2026-07-01 10:00"), &mut alarms);
+        let (mut keeper, _) = Keeper::open(now("2026-07-01 06:00"), None, &mut alarms);
+        let due = keeper.look(now("2026-07-01 10:00"), &mut alarms);
         assert_eq!(words(&due), ["2026-07-01 07:00 missed", "2026-07-01 09:00 rings"]);
         // Set by years: the last time each was due, and not all of them.
-        let due = keeper.look(at("2029-07-01 07:30"), &mut alarms);
+        let due = keeper.look(now("2029-07-01 07:30"), &mut alarms);
         assert_eq!(words(&due), ["2029-07-01 07:00 rings", "2026-07-01 10:20 missed"]);
         // Set back: nothing of what lies in between, but the minute that it is.
         let mut alarms = [alarm("07:00", DAILY), alarm("08:00", DAILY), alarm("06:00", DAILY)];
-        assert_eq!(words(&keeper.look(at("2026-07-01 06:00"), &mut alarms)), ["2026-07-01 06:00 rings"]);
+        assert_eq!(words(&keeper.look(now("2026-07-01 06:00"), &mut alarms)), ["2026-07-01 06:00 rings"]);
         assert_eq!(
             along(&mut keeper, every_minute("2026-07-01 06:01", "2026-07-01 08:00"), &mut alarms),
             ["2026-07-01 07:00 rings", "2026-07-01 08:00 rings"]
         );
-        // One that is turned off and on again may ring for the same minute.
+        // After a small correction only one that was turned off and on again rings for the same minute.
+        let mut alarms = [alarm("08:01", DAILY), alarm("08:01", DAILY)];
+        let last = || every_minute("2026-07-01 07:59", "2026-07-01 08:02");
+        assert_eq!(along(&mut keeper, last(), &mut alarms), ["2026-07-01 08:01 rings"; 2]);
         alarms[0].turn(false);
         alarms[0].turn(true);
-        assert_eq!(
-            along(&mut keeper, every_minute("2026-07-01 06:59", "2026-07-01 08:00"), &mut alarms),
-            ["2026-07-01 07:00 rings"]
-        );
+        assert_eq!(along(&mut keeper, last(), &mut alarms), ["2026-07-01 08:01 rings"]);
+    }
+
+    #[test]
+    fn whoever_has_tried_an_alarm_with_the_clock_is_rung_for_all_the_same() {
+        // In the evening the clock is set to the next morning, and back when the alarm has rung.
+        let mut alarms = [alarm("07:00", DAILY)];
+        let (mut keeper, _) = Keeper::open(now("2026-07-01 22:00"), None, &mut alarms);
+        let mut tried = every_minute("2026-07-02 06:59", "2026-07-02 07:01");
+        assert_eq!(along(&mut keeper, &mut tried, &mut alarms), ["2026-07-02 07:00 rings"]);
+        let mut night = every_minute("2026-07-01 22:03", "2026-07-02 07:01");
+        assert_eq!(along(&mut keeper, &mut night, &mut alarms), ["2026-07-02 07:00 rings"]);
+        // And half an hour before, which is less than an hour, and not the end of summer time.
+        assert_eq!(along(&mut keeper, every_minute("2026-07-02 06:31", "2026-07-02 07:00"), &mut alarms), ["2026-07-02 07:00 rings"]);
+        // A time server that corrects it by a little does not have it ring twice.
+        assert_eq!(along(&mut keeper, every_minute("2026-07-02 06:58", "2026-07-02 07:05"), &mut alarms), [""; 0]);
+    }
+
+    #[test]
+    fn a_clock_that_was_wrong_for_a_while_has_gone_past_nothing() {
+        // A year is mistyped, and put right a minute later. The alarm is for the next morning.
+        let mut alarms = [alarm("07:00", ONCE), alarm("21:55", DAILY)];
+        let (mut keeper, _) = Keeper::open(now("2026-07-01 21:50"), None, &mut alarms);
+        assert_eq!(along(&mut keeper, every_minute("2026-07-01 21:51", "2026-07-01 22:00"), &mut alarms), ["2026-07-01 21:55 rings"]);
+        assert_eq!(along(&mut keeper, every_minute("2025-07-01 22:00", "2025-07-01 22:01"), &mut alarms), [""; 0]);
+        let mut night = every_minute("2026-07-01 22:02", "2026-07-02 07:00");
+        assert_eq!(along(&mut keeper, &mut night, &mut alarms), ["2026-07-02 07:00 rings"]);
+
+        // A computer without a battery for its clock, until a time server has answered: Clock was
+        // closed in the evening, and what was due since then is told, and nothing else.
+        let mut alarms = [alarm("07:00", ONCE), alarm("23:00", DAILY)];
+        let (mut keeper, due) = Keeper::open(now("2000-01-01 00:01"), Some(at("2026-07-01 22:00")), &mut alarms);
+        assert_eq!(words(&due), [""; 0]);
+        assert_eq!(words(&keeper.look(now("2026-07-02 06:30"), &mut alarms)), ["2026-07-01 23:00 missed"]);
+        assert_eq!(words(&keeper.look(now("2026-07-02 07:00"), &mut alarms)), ["2026-07-02 07:00 rings"]);
+
+        // One that was ahead for years and is right now has nothing to say about what comes: a
+        // computer that has slept tells of what was due meanwhile.
+        let mut alarms = [alarm("07:00", DAILY)];
+        let (mut keeper, _) = Keeper::open(now("2031-01-01 12:00"), None, &mut alarms);
+        assert_eq!(words(&keeper.look(now("2026-07-01 22:00"), &mut alarms)), [""; 0]);
+        assert_eq!(words(&keeper.look(now("2026-07-02 09:00"), &mut alarms)), ["2026-07-02 07:00 missed"]);
     }
 
     #[test]
@@ -482,7 +573,7 @@ mod tests {
         let list = || [alarm("07:00", WORK), alarm("23:00", ONCE), alarm("08:30", ONCE), alarm("09:00", DAILY)];
         let mut alarms = list();
         // Closed on Friday evening, opened on Monday.
-        let (keeper, due) = Keeper::open(at("2026-07-06 08:30"), Some(at("2026-07-03 22:00")), &mut alarms);
+        let (keeper, due) = Keeper::open(now("2026-07-06 08:30"), Some(at("2026-07-03 22:00")), &mut alarms);
         assert_eq!(
             words(&due),
             ["2026-07-06 07:00 missed", "2026-07-03 23:00 missed", "2026-07-04 08:30 missed", "2026-07-05 09:00 missed"]
@@ -491,18 +582,17 @@ mod tests {
         assert_eq!(keeper.seen(), at("2026-07-06 08:30"));
         // Opened in the very minute: that one rings.
         let mut alarms = list();
-        let (_, due) = Keeper::open(at("2026-07-06 08:30"), Some(at("2026-07-06 08:29")), &mut alarms);
+        let (_, due) = Keeper::open(now("2026-07-06 08:30"), Some(at("2026-07-06 08:29")), &mut alarms);
         assert_eq!(words(&due), ["2026-07-06 08:30 rings"]);
         // Nothing was kept, or it is of a time that has not come yet.
         for seen in [None, Some(at("2031-01-01 00:00")), Some(at("2026-07-06 08:31"))] {
             let mut alarms = list();
-            let (_, due) = Keeper::open(at("2026-07-06 08:31"), seen, &mut alarms);
+            let (_, due) = Keeper::open(now("2026-07-06 08:31"), seen, &mut alarms);
             assert_eq!(words(&due), [""; 0], "{seen:?}");
         }
         // Closed and opened again in the minute in which it rang.
         let mut alarms = list();
-        let now = at("2026-07-06 09:00");
-        let (_, due) = Keeper::open(now, Some(now), &mut alarms);
+        let (_, due) = Keeper::open(now("2026-07-06 09:00"), Some(at("2026-07-06 09:00")), &mut alarms);
         assert_eq!(words(&due), [""; 0]);
     }
 
@@ -510,7 +600,7 @@ mod tests {
     fn an_alarm_that_is_off_is_never_due() {
         let mut alarms = [alarm("07:00", DAILY)];
         alarms[0].turn(false);
-        let (mut keeper, due) = Keeper::open(at("2026-07-06 08:30"), Some(at("2026-07-01 00:00")), &mut alarms);
+        let (mut keeper, due) = Keeper::open(now("2026-07-06 08:30"), Some(at("2026-07-01 00:00")), &mut alarms);
         assert_eq!(words(&due), [""; 0]);
         assert_eq!(along(&mut keeper, every_minute("2026-07-07 06:00", "2026-07-07 08:00"), &mut alarms), [""; 0]);
     }

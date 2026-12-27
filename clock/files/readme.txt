@@ -38,9 +38,12 @@ out is told when Clock is opened again.
 When summer time begins, an alarm of the hour that is left out rings
 at the end of it. When it ends, one of the hour that comes twice
 rings the first time. If the clock is set on by more than an hour,
-what it went past is told and does not ring any more.
+what it went past is told and does not ring any more. If it is set
+back, an alarm rings again when its time comes once more.
 
-The clock is the one of the computer; DuffOS does not change it.
+The clock is the one of the computer, which Settings sets on its page
+"Date and time".
 What Clock keeps (12 or 24 hours, the seconds, the dial, the alarms,
-and when it last looked at them) is in the registry under apps/clock, and goes with the program when
-it is taken off the system in Settings, on the page "Apps".
+and when it last looked at them) is in the registry under apps/clock,
+and goes with the program when it is taken off the system in Settings,
+on the page "Apps".

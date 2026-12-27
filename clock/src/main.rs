@@ -62,7 +62,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use bell::{Bell, Silence, Tune};
-use clock_alarms::{Alarm, Due, Keeper, MAX_NAME, Minute, SNOOZES, What};
+use clock_alarms::{Alarm, Due, Keeper, MAX_NAME, Minute, Reading, SNOOZES, What};
 use duffos_sdk::gui::canvas::{Canvas, Rect};
 use duffos_sdk::gui::color::Color;
 use duffos_sdk::gui::font::{self, Weight};
@@ -75,7 +75,7 @@ use duffos_sdk::gui::window::{Media, MouseButton, Window, WindowEvent};
 use duffos_sdk::lang::{ENGLISH, Locale, Moment, english, locale, t, tf, tr};
 use duffos_sdk::notify::{self, Notification};
 use duffos_sdk::registry::{self, Value};
-use duffos_sdk::time::{self, DateTime};
+use duffos_sdk::time::{self, Date, DateTime};
 use duffos_sdk::{env, println, test_line};
 
 /// Whether this is the version that can show the seconds.
@@ -113,8 +113,8 @@ const BLINK_MS: u64 = 500;
 /// number, which can be this many at most.
 const RINGS_MINUTES: i64 = 10;
 const MOST_RINGS_MINUTES: i64 = 60;
-/// What is typed so soon after the window has come to the front by itself was meant for
-/// another one, and answers nothing.
+/// What is typed so soon after something has begun to ring was meant for another window, or for
+/// the name of an alarm, and answers nothing.
 const NOT_MEANT_MS: u64 = 1000;
 /// How often it is looked whether anything would be heard.
 const LISTEN_MS: u64 = 1000;
@@ -153,6 +153,16 @@ fn moment(now: &DateTime) -> Moment {
 /// The same as the alarms count it.
 fn minute_of(now: &DateTime) -> Minute {
     Minute::new(now.year, now.month, now.day, now.hour, now.minute)
+}
+
+/// The same with universal time, which tells the end of summer time from a clock that was set back.
+/// Without it any clock that goes back was set.
+fn reading_of(now: &DateTime) -> Reading {
+    let universal = time::utc().and_then(|seconds| Date::from_seconds(i64::try_from(seconds).ok()?));
+    Reading {
+        shows: minute_of(now),
+        universal: universal.map_or(minute_of(now), |date| Minute::new(date.year, date.month, date.day, date.hour, date.minute)),
+    }
 }
 
 /// What says a text in a language: [`tr`] for the window, [`english`] for the
@@ -765,7 +775,7 @@ impl App {
         let now = time::now();
         self.listen(uptime);
         if let Some(now) = &now {
-            self.ring_alarms(minute_of(now));
+            self.ring_alarms(reading_of(now));
             // What the tests are told about the time, as the clock always
             // told them: hours and minutes, and the date.
             let shown = format!(
@@ -819,9 +829,9 @@ impl App {
         format!("{time} {} {watch} {blink}", self.timer.left.div_ceil(1000))
     }
 
-    /// Rings the alarms that are due at this minute, and tells of those that were due when
+    /// Rings the alarms that are due now, and tells of those that were due when
     /// nobody could ring them.
-    fn ring_alarms(&mut self, now: Minute) {
+    fn ring_alarms(&mut self, now: Reading) {
         let was_closed = self.keeper.is_none();
         let due = match &mut self.keeper {
             Some(keeper) => keeper.look(now, &mut self.alarms),
@@ -893,9 +903,9 @@ impl App {
             ring.words()
         );
         let now = time::uptime_ms();
-        // Somebody may be typing in another window, and what he types answers this one
-        // before he has seen it.
-        if !self.focused {
+        // Somebody may be typing in another window, or the name of an alarm in this one, and what
+        // he types answers it before he has seen it.
+        if !self.focused || self.focus == Focus::On(Ctl::Name) {
             self.not_meant_until = Some(now + NOT_MEANT_MS);
         }
         let minutes = registry::read_number(RINGS_KEY).unwrap_or(RINGS_MINUTES).clamp(1, MOST_RINGS_MINUTES);
