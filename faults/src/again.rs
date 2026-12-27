@@ -6,13 +6,15 @@ use alloc::vec::Vec;
 
 use duffos_sdk::abi::{Error, WRITE_REPLACE, call};
 use duffos_sdk::process::{self, Exit};
-use duffos_sdk::{env, fs, println, sys, test_line, time};
+use duffos_sdk::{env, fs, println, registry, sys, test_line, time};
 
 use crate::shared::{own_file, write_changed};
 use crate::windows;
 
 /// A file that is no program.
 const NO_PROGRAM: &str = "/samples/hello.txt";
+/// A key that belongs to another program.
+const KEY_OF_ANOTHER: &str = "apps/notepad/faults";
 /// A file that is not made, whatever is to be written to it.
 const NOWHERE: &str = "/tmp/faults-nowhere";
 /// Those that want the same at the same time want it when the clock shows a multiple of this.
@@ -48,7 +50,9 @@ pub fn does(what: &str, times: &str) -> i32 {
     };
     let done = (0..times).filter(|_| once()).count();
     test_line!("faults", "again {what}: {done} of {times} times");
-    i32::from(done != times)
+    // It is refused something else at last, twice, and for a reason that the log has not had yet.
+    let is_refused = || registry::write(KEY_OF_ANOTHER, &1.into()) == Err(Error::NotAllowed);
+    i32::from(done != times || what == "refused" && !(is_refused() && is_refused()))
 }
 
 /// Has the system take in `kilobytes` in one piece, `times` times, as soon as there is something at `sign`. There is nothing
