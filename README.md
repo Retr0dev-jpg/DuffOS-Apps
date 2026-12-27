@@ -61,6 +61,8 @@ here are single programs, each with a version of its own
 | `clock/` | A program that is distributed as a package: Clock 2.0.0, which brings a text file along (`clock/files/`). Four pages: the time, alarms, a timer, and a stopwatch with laps. An alarm, and a timer that is over, are told by a notification too; the name of a page as its argument (`clock.app Timer`) opens that one. |
 | `clock-seconds/` | Clock 2.1.0: the source of `clock`, built so that the page Clock can show the seconds too. It is there so that a newer version can be installed over an older one. |
 | `faults/` | Does on purpose what a program may not do (reads kernel memory, divides by zero, asks the processor where the kernel has its tables, never ends ...), to show that the system ends it and nothing else. Some modes show what a program may do: `vector` keeps numbers in the vector registers while another program does the same, and `registers` in all others while it calls the system, `replace` puts files in the place of others, `notify` tells the user something, and more of it than it may, `level` asks to go before other programs, and `loop-low` works without an end and says first that nobody waits for it. Others try what threads, further windows and disks do not give: one thread takes memory away that another one is just handing to the system, a program ends in the middle of it, windows of somebody else are drawn into, numbers at the edges of what there can be go into every call there is, sounds are asked for that cannot be (`sound`). Two are for what is to stay in front of every program: `windows-flicker` opens a window and closes it again all the time, and `windows-behind` wants a menu and the front although it has lost the keyboard. `read-kernel <address>` reads at a place that the test names. `places` looks whether it is somewhere else each time it is started. `hold` takes all the memory it gets and goes on using it, until the system ends it because others need it (`hold <n>` keeps so many KiB and does nothing with them), and `memory-kept` takes it to the last page and only keeps it. `usb` asks for USB devices, which a program that is not of the system gets only with a permission, and `volumes` looks for a way to the files of the system over another volume. `shared` runs together with copies of itself that come to their ends in every way, and `libraries` opens the library `tls` in every way there is; `shared-full` and `libraries-full` do that with hardly any memory left. `permissions` does something with each permission that the program asks for and more, and counts what was open; `hand-on` and `take` hand files to other programs over the clipboard, and read those that nobody has pasted yet; `choosers` and `choose-busy` have the user choose a file. That makes 55 modes, which `faults.app` alone lists. Beside them there are some that take words of their own: `reach <file>` tries seventeen ways to a file that is not its to use, and says which were open, `given <file>` says what it may do with a file and with what lies beside it, `with <program> <words>` has another program do it, `reads-again <file>` reads until its permission is taken away, and `pattern <MiB> <n>` fills more memory than the computer may have and looks whether all of it stays as it was. It also writes damaged copies of itself, a library that is too old (`library older <file>`), and packages that are wrong, for the system and the Installer to refuse. The scenarios of the system run every mode of it but `sse`, for which QEMU does not do what a processor does. |
+| `libc/` | The C library, for programs that others have written in C ([Programs in C](#programs-in-c)). It is written in Rust, on the SDK; in C are only its headers, `libc/include`, and `libc/tests/every`, a program that calls every function, for the tests. |
+| `ports/` | What DuffOS has to know about a program in C to make a package of it: a folder with a `port.txt` for each. `ports/lua` is the language Lua. The sources are never in here. |
 | `languages/` | The texts of the programs in other languages: a folder for each language, a file for each program ([Texts in other languages](#texts-in-other-languages)). |
 | `xtask/` | The tool of this folder (`cargo xtask ...`). |
 | `programs.txt` | The list of the programs, and where each goes on the volume of DuffOS. |
@@ -224,6 +226,8 @@ fn main() -> i32 {
   | `window: "640x400"` | The program has a window, of this size at first. Without this line it writes to whoever started it and has no window, unless it opens one while it runs ([Several windows](#several-windows)). |
   | `window_min: "320x200"` | The window cannot be made smaller than this. |
   | `window_when_read: "no"` | No window when the program is started by one that reads its output, as the Command Prompt does. `Window::open()` is `None` then. `archive` is the example: a window from the File Explorer, lines at the prompt. |
+  | `window_unless: "-c"` | No window when the first argument is this word and the program is started with something to read, or by one that reads what it writes. `Window::open()` is `None` then. `prompt` is the example: `prompt.app -c "..."` is what `sh -c` is elsewhere. |
+  | `prompt: "yes"` | A program without a window that belongs into the Command Prompt. It can be packed and installed, and is started at the prompt by its `id`; chosen in the Menu, on the desktop or in the File Explorer it opens a prompt in which it runs. |
   | `icon` | The picture of the program, in the Menu, on its button of the taskbar, in the File Explorer and on a shortcut to it on the desktop: the name of one of the system's pictures (`"gear"`, `"notepad"`, `"package"` ...), or a drawing on a grid of 64 by 64, as in `clock`, `peek` and `pictures`: layers of one colour (`#RRGGBB`, or `tint` for the colour of text) made of `disc x y r`, `ring x y r w`, `line x1 y1 x2 y2 w`, `block x y w h r` and `outline`. Never an emoji: see the rule below the table. |
   | `single: "yes"` | There is one window of the program at a time: starting it again brings that window to the front. |
   | `opens: "txt, md"` | The endings of the files the program opens; `"*"` for every file. The File Explorer offers the program under "Open with" for them, and hands it the path of the file as its first argument. |
@@ -1152,6 +1156,15 @@ fn knock(machine: &str, port: u16, words: &str) -> Result<(), duffos_sdk::Error>
   address that a user typed against its mask and its gateway, with a
   sentence for what is wrong. Settings uses both.
 
+### Pipes, other programs, and waiting for several things
+
+`process::Command` starts a program with what it reads, where it writes, its folder and its variables;
+`stream::pipe()` makes a pipe whose ends can be given to it; `io::stdin()` reads what somebody types at the
+prompt, or what comes out of a `|`. `poll::wait` waits for pipes, connections, programs, windows and
+sounds in one call, and says which of them has something. `knock.app all` is the example: it waits for
+machines that connect, for datagrams and for lines that are typed, all at once. `fs::File` is a file that
+stays open: `Options` says for what, `Keep` keeps a part of it from others.
+
 ### From the web
 
 With the feature `web` a program fetches what an address on the web names,
@@ -1237,8 +1250,8 @@ second argument names another file to write. What goes in:
 Nothing about the package is written down twice: its id, name, version
 and the sentence about it are read from the note of the program, which is
 why a program without `id` cannot be packed. A program whose note asks for no
-window cannot be either: what is installed goes into the Menu, and the Menu
-starts windows.
+window cannot be either, unless it says `prompt: "yes"`: what is installed goes into the Menu, and
+the Menu starts windows, or a Command Prompt for such a program.
 
 The file is not compressed. It begins with a signature and the version of
 the format; then come a short text that describes the program, the list
@@ -1382,6 +1395,32 @@ from, or a stick.
 On a live system (the ISO image) the volume is kept in memory: what is
 installed there is gone when the machine is switched off.
 
+## Programs in C
+
+A program that somebody has written in C can be made into one of DuffOS:
+
+```
+cargo xtask port                      # the ports there are, and whether clang is there
+cargo xtask port lua                  # makes lua-5.4.7.duff
+cargo xtask port lua --tests <folder> # fetches the tests of its authors
+```
+
+It fetches the sources from their authors, once, holds them against the sum in `ports/<name>/port.txt`,
+compiles them with clang and links them with the library in `libc/`. **It needs clang**, and `curl` for
+the sources; everything else here needs neither. `cargo xtask help` says what can stand in a `port.txt`.
+The package has the licence of the authors in it, and `licences.txt` for what is in the library.
+
+**What there is**: 298 functions in twelve headers, all of them from the C standard but for `popen`, `pclose`
+and `isatty`. Dates know summer time. What is not there is not
+declared, and `cargo xtask port` names all that a program misses in one line.
+
+**What is not like elsewhere** stands at the head of `libc/src/lib.rs`. In short: `long double` is `double`; there is one
+thread, one locale and a stack of 1 MiB; no signal comes from outside, and writing into a pipe that nobody
+reads is the error `EPIPE`; a file that is open can be neither removed nor renamed; a command that was
+started with `popen` is ended with its program if that is ended from outside. There is no `scanf`, and nothing for
+the network. `system` and `popen` need the permission `programs`, and files outside the folder of the
+program `files`, as for every program (`asks` in `port.txt`).
+
 ## Releases
 
 What is released here are single programs. A
@@ -1395,7 +1434,7 @@ system: Clock, in both versions, and Peek. (Curves is newer than those releases
 and has none yet.) There is none of the twenty-three programs of the system: they
 come with the system, in every image of it, and the Installer refuses a package
 whose program has the id of one of them. Hello, Faults, Threads, Knock and Beep
-ask for no window, and a program that asks for none cannot be packed. The
+ask for no window and do not say that they belong into the prompt, so they cannot be packed. The
 releases `clock-1.0.0` and `clock-1.1.0` are the clock before it had alarms, a
 timer and a stopwatch; `clock-2.0.0` and `clock-2.1.0` are the one of DuffOS
 0.6.0. **The Clock of today has the same two numbers and more in it** (Italian,
