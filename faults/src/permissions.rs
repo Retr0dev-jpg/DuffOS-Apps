@@ -18,6 +18,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_sdk::abi::Error;
+use duffos_sdk::fs::Options;
 use duffos_sdk::net::{Ipv4, Tcp, Udp};
 use duffos_sdk::process::{Child, Exit};
 use duffos_sdk::registry::{self, Value};
@@ -150,6 +151,8 @@ pub fn has_itself_started() -> i32 {
         ("giving it another name", fs::rename(PROFILE, "/Home/faults old profile.txt")),
         ("giving its name to a file", fs::rename(MINE, PROFILE)),
         ("writing behind its end", fs::append(PROFILE, COMMANDS)),
+        ("opening one to write into it", Options::new().append().create().open(PROFILE).map(drop)),
+        ("having it deleted when it is closed", Options::new().read().remove_when_closed().open(PROFILE).map(drop)),
         ("writing it in other letters", fs::write("/HOME//Documents/../.PROFILE", COMMANDS)),
         ("writing one beside it and putting that in its place", {
             fs::write(MINE, COMMANDS).and_then(|()| fs::replace(MINE, PROFILE))
