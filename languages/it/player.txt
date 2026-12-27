@@ -12,8 +12,8 @@
 # What a button does, and its key: 45 characters on a screen of 640x480.
 
 "Open another file (Ctrl+O)" = "Apri un altro file (Ctrl+O)"
-"Previous (Ctrl+Left)" = "Brano precedente (Ctrl+Sinistra)"
-"Next (Ctrl+Right)" = "Brano successivo (Ctrl+Destra)"
+"Previous (Ctrl+Left)" = "Brano precedente (Ctrl+Freccia sinistra)"
+"Next (Ctrl+Right)" = "Brano successivo (Ctrl+Freccia destra)"
 "Play (Space)" = "Riproduci (Spazio)"
 "Pause (Space)" = "Pausa (Spazio)"
 "Volume of Player (+ and -)" = "Volume del Lettore (+ e -)"
