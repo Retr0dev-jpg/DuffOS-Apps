@@ -15,6 +15,7 @@ mod real {
 
     use duffos_sdk::abi::{FOREVER, HandleState, call, handle};
     use duffos_sdk::process::{self, Command, Exit};
+    use duffos_sdk::time::TimeZone;
     use duffos_sdk::{Error, fs, io, mem, random, sys, time as clock};
 
     /// The program that runs a command.
@@ -147,9 +148,9 @@ mod real {
         clock::utc()
     }
 
-    /// How many seconds the clock is ahead of universal time.
-    pub fn ahead() -> i64 {
-        clock::zone().seconds()
+    /// What the clock goes by where the user lives.
+    pub fn zone() -> TimeZone {
+        clock::time_zone()
     }
 }
 
@@ -164,6 +165,7 @@ mod played {
 
     use duffos_sdk::Error;
     use duffos_sdk::abi::handle;
+    use duffos_sdk::time::TimeZone;
 
     #[derive(Default)]
     pub struct System {
@@ -183,7 +185,7 @@ mod played {
         pub most_bytes: Option<usize>,
         numbers: u64,
         pub now_ms: u64,
-        pub ahead: i64,
+        pub zone: TimeZone,
     }
 
     struct Handle {
@@ -444,7 +446,7 @@ mod played {
         Some(1_000_000_000 + uptime_ms() / 1000)
     }
 
-    pub fn ahead() -> i64 {
-        with(|system| system.ahead)
+    pub fn zone() -> TimeZone {
+        with(|system| system.zone)
     }
 }

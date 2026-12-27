@@ -6,6 +6,8 @@
 use core::ffi::{CStr, c_char, c_int};
 use core::fmt;
 
+use duffos_sdk::time::{TimeZone, Zone};
+
 use crate::error::{self, EOVERFLOW};
 use crate::only::{Place, only};
 use crate::print::{Limited, Sink, text_at};
@@ -47,7 +49,7 @@ pub struct Date {
     weekday: c_int,
     /// From 0.
     day_of_year: c_int,
-    /// Whether it is summer time. There is none here.
+    /// Whether it is summer time. A program that does not know says so with a number below 0.
     summer: c_int,
     /// Seconds that the clock is ahead of universal time.
     ahead: i64,
@@ -90,8 +92,8 @@ only! {
     static DATE: Date = Date::NONE;
     /// What `asctime` points at.
     static WRITTEN: [u8; WRITTEN_BYTES] = [0; WRITTEN_BYTES];
-    /// What the zone of the user is called.
-    static ZONE: [u8; ZONE_BYTES] = [0; ZONE_BYTES];
+    /// What the zone of the user is called, without summer time and with it: a date points at one of them.
+    static ZONES: [[u8; ZONE_BYTES]; 2] = [[0; ZONE_BYTES]; 2];
 }
 
 /// Remembers when the program has started, for `clock`.
@@ -118,20 +120,50 @@ const fn days_before_month(year: i64, month: usize) -> i64 {
     DAYS_BEFORE[month] + if month > 1 && is_leap(year) { 1 } else { 0 }
 }
 
-/// How many seconds the clock of the user is ahead of universal time at a moment, and what that is called. The zone of
-/// DuffOS is always ahead by the same. As soon as it has zones with summer time, the moment decides here, and `summer` of the
-/// date has to say it as well.
-fn zone_at(_moment: i64) -> (i64, *const c_char) {
-    let ahead = system::ahead();
-    if ahead == 0 {
-        return (0, UNIVERSAL.as_ptr());
+/// What a clock goes by at some moment.
+struct Rule {
+    /// How many seconds it is ahead of universal time.
+    ahead: i64,
+    /// Whether that is summer time.
+    is_summer: bool,
+    /// What it is called.
+    name: *const c_char,
+}
+
+/// The clock that is always right with universal time.
+const UNIVERSAL_CLOCK: Rule = Rule { ahead: 0, is_summer: false, name: UNIVERSAL.as_ptr() };
+
+/// What the clock of the user, who lives in `zone`, goes by at a moment: in the summer that can be something else than in the
+/// winter. The rules are those that hold today, in every year from 1970 on.
+fn rule_at(zone: &TimeZone, moment: i64) -> Rule {
+    let ahead = zone.zone_at(moment).unwrap_or(Zone::UTC);
+    let is_summer = matches!(zone, TimeZone::Place(place) if ahead != place.standard);
+    if ahead == Zone::UTC && !is_summer {
+        return UNIVERSAL_CLOCK;
     }
     // SAFETY: the reference is gone when the function is left. What is written is the same each time as long as the user
     // does not change the zone.
-    let mut text = Limited::new(unsafe { &mut *ZONE.place() });
-    let _ = fmt::write(&mut text, format_args!("{}", Ahead { seconds: ahead, is_short: true }));
+    let room = unsafe { &mut (*ZONES.place())[usize::from(is_summer)] };
+    let name = room.as_ptr().cast();
+    let mut text = Limited::new(room);
+    let _ = fmt::write(&mut text, format_args!("{}", Ahead { seconds: ahead.seconds(), is_short: true }));
     text.finish();
-    (ahead, ZONE.place().cast())
+    Rule { ahead: ahead.seconds(), is_summer, name }
+}
+
+/// The moment at which the clock of the user, who lives in `zone`, shows a date. In autumn it shows one hour twice, and in spring
+/// it leaves one out. So a date can say by `summer` which clock it means, and is believed on any day: noon without summer time
+/// is one o'clock in July. If it does not know, that is found out here, and of the hour there is twice it is the first.
+fn moment_in(zone: &TimeZone, date: &Date) -> i64 {
+    let shown = moment_of(date);
+    match zone {
+        TimeZone::Place(place) => match date.summer {
+            ..0 => place.utc_of(shown),
+            0 => shown - place.standard.seconds(),
+            _ => shown - place.in_summer().seconds(),
+        },
+        zone => shown - zone.zone_at(shown).unwrap_or(Zone::UTC).seconds(),
+    }
 }
 
 /// `+0130`: how far a clock is ahead. In the short form without the minutes if there are none, which is what the tables
@@ -150,8 +182,8 @@ impl fmt::Display for Ahead {
     }
 }
 
-/// The date of a moment for a clock that is ahead by so much. Nothing if its year has no room in an `int`.
-fn date_of(moment: i64, (ahead, zone): (i64, *const c_char)) -> Option<Date> {
+/// The date of a moment for a clock that goes by this. Nothing if its year has no room in an `int`.
+fn date_of(moment: i64, Rule { ahead, is_summer, name }: Rule) -> Option<Date> {
     let shown = moment.checked_add(ahead)?;
     let (days, seconds) = (shown.div_euclid(DAY), shown.rem_euclid(DAY));
     // Four centuries have a whole number of days, so this year is right, or it is the next one.
@@ -174,9 +206,9 @@ fn date_of(moment: i64, (ahead, zone): (i64, *const c_char)) -> Option<Date> {
         year: c_int::try_from(year - FIRST_YEAR).ok()?,
         weekday: weekday as c_int,
         day_of_year: day_of_year as c_int,
-        summer: 0,
+        summer: is_summer.into(),
         ahead,
-        zone,
+        zone: name,
     })
 }
 
@@ -259,7 +291,7 @@ fn show_part(to: &mut Limited<'_>, date: &Date, letter: u8) -> Result<bool, fmt:
         b'p' => to.write_str(if date.hour >= 12 { "PM" } else { "AM" })?,
         b'r' => parts(to, date, b"%I:%M:%S %p")?,
         b'R' => parts(to, date, b"%H:%M")?,
-        b's' => write!(to, "{}", moment_of(date) - system::ahead())?,
+        b's' => write!(to, "{}", moment_in(&system::zone(), date))?,
         b'S' => write!(to, "{:02}", date.second)?,
         b't' => to.write_str("\t")?,
         b'T' | b'X' => parts(to, date, b"%H:%M:%S")?,
@@ -326,13 +358,13 @@ exported! {
     }
 
     /// The moment of a date by the clock of the user, which is put in order on the way: the 32nd of January becomes the first
-    /// of February.
+    /// of February, and `tm_isdst` says whether there is summer time then ([`moment_in`]).
     fn mktime(date: *mut Date) -> i64 {
         // SAFETY: the caller's promise.
         let date = unsafe { &mut *date };
-        let shown = moment_of(date);
-        let moment = shown - zone_at(shown).0;
-        match date_of(moment, zone_at(moment)) {
+        let zone = system::zone();
+        let moment = moment_in(&zone, date);
+        match date_of(moment, rule_at(&zone, moment)) {
             Some(right) => {
                 *date = right;
                 moment
@@ -347,14 +379,14 @@ exported! {
     /// The date of a moment in universal time.
     fn gmtime(moment: *const i64) -> *mut Date {
         // SAFETY: the caller's promise.
-        show(date_of(unsafe { moment.read() }, (0, UNIVERSAL.as_ptr())))
+        show(date_of(unsafe { moment.read() }, UNIVERSAL_CLOCK))
     }
 
     /// The date of a moment by the clock of the user.
     fn localtime(moment: *const i64) -> *mut Date {
         // SAFETY: the caller's promise.
         let moment = unsafe { moment.read() };
-        show(date_of(moment, zone_at(moment)))
+        show(date_of(moment, rule_at(&system::zone(), moment)))
     }
 
     /// A date as a line: `Sat Dec 26 23:14:00 2026`.
@@ -428,8 +460,8 @@ mod tests {
     #[test]
     fn the_clock_of_the_user_can_be_ahead_or_behind() {
         let moment = 1_709_254_800;
-        for (ahead, wanted) in [(3600, "02:00 +01 +0100"), (-34_200, "15:30 -0930 -0930"), (20_700, "06:45 +0545 +0545"), (0, "01:00 UTC +0000")] {
-            with(|system| system.ahead = ahead);
+        for (ahead, wanted) in [(60, "02:00 +01 +0100"), (-570, "15:30 -0930 -0930"), (345, "06:45 +0545 +0545"), (0, "01:00 UTC +0000")] {
+            with(|system| system.zone = TimeZone::Fixed(Zone(ahead)));
             // SAFETY: as above.
             unsafe {
                 let mut date = *localtime(&raw const moment);
@@ -438,6 +470,66 @@ mod tests {
                 assert_eq!(shown(c"%R %Z %z %s", &date), format!("{wanted} {moment}"));
             }
         }
+    }
+
+    /// The date that the clock of the user shows at a moment, as one of a program's own.
+    fn local(moment: i64) -> Date {
+        // SAFETY: as above.
+        unsafe { *localtime(&raw const moment) }
+    }
+
+    /// The moment of a date, of which the program says by `summer` whether it means summer time, and the date as it is then.
+    fn made(parts: [c_int; 6], summer: c_int) -> (i64, String) {
+        let mut date = Date { summer, ..Date::of(parts) };
+        // SAFETY: as above.
+        let moment = unsafe { mktime(&raw mut date) };
+        assert!(local(moment).is_the_same(&date));
+        (moment, format!("{} {}", shown(c"%F %T %Z", &date), date.summer))
+    }
+
+    /// In Rome the clocks go from two to three o'clock on the 29th of March 2026, and from three back to two on the 25th of October.
+    #[test]
+    fn the_clock_of_the_user_has_summer_time_by_the_moment_and_not_by_today() {
+        with(|system| system.zone = TimeZone::parse("Rome").unwrap());
+        const SPRING: i64 = 1_774_746_000;
+        const AUTUMN: i64 = 1_792_890_000;
+        for (moment, wanted) in [
+            (SPRING - 1, "2026-03-29 01:59:59 +01 +0100 0"),
+            (SPRING, "2026-03-29 03:00:00 +02 +0200 1"),
+            (AUTUMN - 1, "2026-10-25 02:59:59 +02 +0200 1"),
+            (AUTUMN, "2026-10-25 02:00:00 +01 +0100 0"),
+        ] {
+            let mut date = local(moment);
+            assert_eq!(format!("{} {}", shown(c"%F %T %Z %z", &date), date.summer), wanted);
+            // What `localtime` says `mktime` takes back, also in the hour there is twice.
+            assert_eq!(shown(c"%s", &date), moment.to_string());
+            // SAFETY: as above.
+            assert_eq!(unsafe { mktime(&raw mut date) }, moment);
+        }
+        // A date from the winter keeps the name of its zone when somebody asks for one from the summer.
+        let winter = local(SPRING - 1);
+        assert_eq!((shown(c"%Z", &local(SPRING)), shown(c"%Z", &winter)), ("+02".into(), "+01".into()));
+
+        // Whoever does not know whether it is summer hears it, in winter as in summer.
+        assert_eq!(made([126, 0, 15, 12, 0, 0], -1), (1_768_474_800, "2026-01-15 12:00:00 +01 0".into()));
+        assert_eq!(made([126, 6, 1, 12, 0, 0], -1), (1_782_900_000, "2026-07-01 12:00:00 +02 1".into()));
+        // Whoever says something that is not so means the same moment by the other clock.
+        assert_eq!(made([126, 6, 1, 12, 0, 0], 0), (1_782_903_600, "2026-07-01 13:00:00 +02 1".into()));
+        assert_eq!(made([126, 0, 15, 12, 0, 0], 1), (1_768_471_200, "2026-01-15 11:00:00 +01 0".into()));
+        // The hour there is twice: the first one, unless somebody means the second one.
+        assert_eq!(made([126, 9, 25, 2, 30, 0], -1), (AUTUMN - 1800, "2026-10-25 02:30:00 +02 1".into()));
+        assert_eq!(made([126, 9, 25, 2, 30, 0], 1), (AUTUMN - 1800, "2026-10-25 02:30:00 +02 1".into()));
+        assert_eq!(made([126, 9, 25, 2, 30, 0], 0), (AUTUMN + 1800, "2026-10-25 02:30:00 +01 0".into()));
+        // The hour there is not: the one in its place.
+        assert_eq!(made([126, 2, 29, 2, 30, 0], -1), (SPRING + 1800, "2026-03-29 03:30:00 +02 1".into()));
+        // A day later by the calendar is an hour less on the day on which the clocks go forward.
+        assert_eq!(made([126, 2, 29, 12, 0, 0], -1).0 - made([126, 2, 28, 12, 0, 0], -1).0, DAY - HOUR);
+
+        // London has universal time in winter only, and Phoenix never has another one.
+        with(|system| system.zone = TimeZone::parse("London").unwrap());
+        assert_eq!([local(AUTUMN - 1), local(AUTUMN)].map(|date| shown(c"%R %Z %z", &date)), ["01:59 +01 +0100", "01:00 UTC +0000"]);
+        with(|system| system.zone = TimeZone::parse("Phoenix").unwrap());
+        assert_eq!(made([126, 6, 1, 12, 0, 0], 1), (1_782_932_400, "2026-07-01 12:00:00 -07 0".into()));
     }
 
     #[test]

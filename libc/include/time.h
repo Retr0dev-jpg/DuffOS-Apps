@@ -19,6 +19,7 @@ struct tm {
     int tm_year;
     int tm_wday;
     int tm_yday;
+    /* Whether it is summer time. Less than 0 has `mktime` find that out. */
     int tm_isdst;
     /* Seconds that the clock is ahead of universal time, and what the zone is called. */
     long tm_gmtoff;
