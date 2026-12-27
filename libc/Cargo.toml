@@ -1,0 +1,17 @@
+[package]
+name = "duffos-libc"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "The C library of DuffOS, in Rust: what a program written in C is linked with."
+
+[lib]
+# `cargo xtask port` has Cargo make an archive of it that a linker takes (`--crate-type staticlib`), for DuffOS only.
+# On the build machine its logic is tested, under other names: there the functions
+# of the machine's own C library have those that are meant here. The examples of the
+# documentation would be linked with both, so there are none that run.
+doctest = false
+
+[dependencies]
+# Built for the target with floating-point registers, and with the functions of mathematics.
+duffos-sdk = { workspace = true, features = ["float"] }

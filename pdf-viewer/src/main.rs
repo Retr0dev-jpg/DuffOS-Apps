@@ -731,7 +731,7 @@ impl Viewer {
                 Some(licences) => licences.window.raise(),
                 None => match Licences::open() {
                     Ok(licences) => self.licences = Some(licences),
-                    Err(_) => self.message = Some(String::from(widgets::explain(FsError::NoMemory))),
+                    Err(error) => self.message = Some(String::from(widgets::explain(error))),
                 },
             },
             PREVIOUS | NEXT => {

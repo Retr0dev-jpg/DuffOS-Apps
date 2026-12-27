@@ -80,6 +80,8 @@
 "Lease" = "Lease"
 "none" = "nessuno"
 "none|adapter" = "nessuna"
+"not used: {why}" = "non usata: {why}"
+"not started: {why}" = "non avviata: {why}"
 "none: DuffOS has no driver for Wi-Fi" = "nessuna: DuffOS non ha un driver per il Wi-Fi"
 "not looked for in safe mode" = "non cercata in modalità provvisoria"
 "no address: it was given back" = "nessun indirizzo: è stato restituito"
@@ -184,6 +186,8 @@
 "Move memory to the disk" = "Sposta memoria sul disco"
 "Keep all of it in memory" = "Tieni tutto in memoria"
 "DuffOS can move memory that is not in use for a while to the disk, encrypted, so that programs can have more than the computer has. That holds from its next start on." = "DuffOS può spostare sul disco, cifrata, la memoria che per un po' nessuno usa, così i programmi ne hanno più di quanta ne ha il computer. Vale dal prossimo avvio."
+
+"Licences..." = "Licenze..."
 
 # --- Appearance -------------------------------------------------------------------
 
@@ -425,6 +429,8 @@
 "Change how many processors are used" = "Modificare il numero di processori in uso"
 "Change what the power button does" = "Cambiare che cosa fa il pulsante di accensione"
 "Change what closing the lid does" = "Cambiare che cosa succede chiudendo il coperchio"
+"Change whether the processor saves power or is fast" = "Cambiare se il processore risparmia energia o è veloce"
+"Change whether memory is moved to the disk" = "Cambiare se la memoria si sposta sul disco"
 "Change whether disks are opened when they are plugged in" = "Cambiare se i dischi si aprono quando vengono collegati"
 "Add the printer {name}" = "Aggiungere la stampante {name}"
 "Remove the printer {name}" = "Togliere la stampante {name}"

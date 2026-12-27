@@ -39,6 +39,7 @@
 //!   screen and signs out (`users.rs`),
 //! * `crash volumes`, and more words behind it: opens and closes volumes, and asks for what
 //!   nobody gets (`mounts.rs`),
+//! * `crash files`, and more words behind it: keeps a file open (`held.rs`),
 //! * `crash hang`: asks for a shutdown and never reacts again,
 //! * `crash stall`: never reacts again, and that is all,
 //! * `crash program`: this program writes to memory that is not there,
@@ -111,16 +112,19 @@ use duffos_sdk::system::{self, test};
 use duffos_sdk::{Error, env, mem, sys, thread, time};
 use duffos_shell::Env;
 
-use crate::{PROGRAM_WAIT_MS, Session, disks, firmware, memory, mounts, update, usb, users, way};
+use crate::{Session, disks, firmware, held, memory, mounts, update, usb, users, way};
 
 /// How long the memory of something that is over may take to come back, and how often is looked.
 const COMES_BACK_MS: u64 = 2_000;
 const COMES_BACK_LOOK_MS: u64 = 20;
-/// How long one run of `crash programs` may take, in milliseconds. One that starts hundreds of
-/// programs itself needs half a minute where the processors are only imitated.
-const RUN_MS: u64 = 90_000;
+/// How long one run of `crash programs` may take, in milliseconds: this is only for a program that
+/// never ends. One that starts more than a thousand programs itself needs over two minutes where the
+/// processors are only imitated and the computer has other work as well.
+const RUN_MS: u64 = 300_000;
 /// How long a run that was ended has for being over, in milliseconds.
 const END_MS: u64 = 5000;
+/// How often it is looked whether Ctrl+C was pressed meanwhile, in milliseconds.
+const RUN_LOOK_MS: u64 = 50;
 
 /// For how long `crash idle` waits, in seconds.
 const IDLE_S: u64 = 10;
@@ -263,6 +267,10 @@ pub fn command(line: &str, session: &mut Session) -> bool {
         firmware::command(words, session);
         return true;
     }
+    if let Some(words) = line.strip_prefix("crash files ") {
+        held::command(words, session);
+        return true;
+    }
     if let Some(words) = line.strip_prefix("crash disks") {
         disks::command(words, session);
         return true;
@@ -377,7 +385,9 @@ pub fn command(line: &str, session: &mut Session) -> bool {
         "crash picture" => pictures(session),
         "crash menu" => {
             let items = [(1, "One"), (2, "Two")].map(|(id, text)| MenuItem::new(id, text));
-            session.terminal.window().popup_menu(i32::MAX, i32::MIN, items.into());
+            if let Some(window) = session.terminal.window() {
+                window.popup_menu(i32::MAX, i32::MIN, items.into());
+            }
         }
         "crash event" => match waits_for_an_event(session) {
             Ok(()) => session.print("I waited nearly for ever, until something came.\n"),
@@ -601,9 +611,9 @@ fn start_many(session: &mut Session, count: usize, path: &str, argument: Option<
         let child = process::spawn(&path, argument.as_slice(), false).map_err(process::describe)?;
         let deadline = time::uptime_ms() + RUN_MS;
         loop {
-            match child.wait_timeout(PROGRAM_WAIT_MS) {
+            match child.wait_timeout(RUN_LOOK_MS) {
                 Ok(Some(exit)) => return Ok(Some(exit)),
-                Ok(None) if time::uptime_ms() < deadline && !session.terminal.window().take_interrupt() => {}
+                Ok(None) if time::uptime_ms() < deadline && !session.interrupted() => {}
                 // Ctrl+C, or a program that does not end by itself.
                 _ => {
                     let _ = child.kill();

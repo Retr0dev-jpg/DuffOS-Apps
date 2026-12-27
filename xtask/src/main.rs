@@ -10,6 +10,8 @@
 //! cargo xtask published <file>         say the line that a package has in the list of
 //!                                      what was published
 //! cargo xtask new <name>               start a new program from the template
+//! cargo xtask port <name> [<file>]     make a program of DuffOS of one that others
+//!                                      have written in C
 //! cargo xtask words                    say which texts have no translation
 //! cargo xtask help                     show what there is
 //! ```
@@ -26,6 +28,10 @@
 //! it. What is in a package and how it is read is in the crate
 //! `duffos-pack` of the system, which this tool makes packages with.
 //!
+//! Every package has a file `licences.txt`: what others have written in the program,
+//! and the licences they want beside it (`duffos_licences`). If a crate cannot go
+//! along, because it has no licence or one that nobody has looked at, there is no package.
+//!
 //! A version that was published never comes again with something else in it. What was
 //! published is in the list `published.txt`, which `pack` and `release` hold their
 //! packages against; how is in `duffos_pack::published`.
@@ -41,6 +47,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use duffos_pack::published::{self, line_of};
+
+mod port;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -82,10 +90,12 @@ COMMANDS:
                with .duff (target/packages/<name of the package>)
     pack <package> [<file>]
                Build one program and make its package: the program's file,
-               what lies in <package>/files and the texts of the program
-               in other languages (languages/<tag>/<id>.txt), as one file
-               that the Installer of DuffOS installs. Without <file> it is
-               written to target/packages/<id>-<version>.duff
+               what lies in <package>/files, the licences of what others
+               have written in it (licences.txt), and the texts of the
+               program in other languages (languages/<tag>/<id>.txt), as
+               one file that the Installer of DuffOS installs. Without
+               <file> it is written to
+               target/packages/<id>-<version>.duff
     release <id>-<version>
                Build the programs and make the package of the one that says
                this id and this version of itself, as a release of that name
@@ -103,12 +113,26 @@ COMMANDS:
                a Cargo.toml and a src/main.rs that opens a window, its name
                in the workspace and a line in programs.txt. <name> is the
                id of the program: small letters, digits and \"-\"
+    port [<name> [<file> | --tests <folder> | --look [--tests]]]
+               Make a program of DuffOS of one that others have written in C:
+               ports/<name>/port.txt says where its sources are, which sum they
+               have and how they are compiled. They are fetched once and kept in
+               target/ports/<id>, where the program is written to as well, and to
+               <file> if that is given. This needs clang, and nothing else here
+               does. In the place of <name> the way to another folder with a
+               port.txt can stand. A <file> that ends in .duff gets the package.
+               With --tests the tests that its authors have made for it are
+               put into <folder>; with --look it says whether everything that is
+               needed is here, and fetches nothing. Without <name> it says which
+               ports there are, and whether clang is there
     words      Say which texts of the programs and of the system have no
                translation in one of the languages in the folders
                `languages`, and what is wrong in the files there
     help       Show this text
 
 ENVIRONMENT:
+    DUFFOS_CLANG
+               The clang that `port` calls, if it does not find the right one
     DUFFOS_SIGNING_KEY
                The file of a key: `pack` and `release` sign with it. Such a key
                is made with `cargo xtask keygen` in the repository of the system
@@ -233,40 +257,54 @@ fn build_programs(folder: &Path, programs: &[&Listed]) -> Result<()> {
     Ok(())
 }
 
-/// Has Cargo build these programs for this target.
-fn compile(folder: &Path, target: &str, programs: &[&Listed]) -> Result<()> {
+/// Cargo, ready to `build` something for DuffOS, or to do what else `verb` says.
+fn cargo(folder: &Path, verb: &str, target: &str) -> Result<Command> {
     let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut command = Command::new(cargo);
     command.current_dir(folder);
-    command.args(["build", "--release", "--target", target]);
+    command.args([verb, "--release", "--target", target]);
     // The same sources make the same programs wherever they lie, and do not
-    // say where: the build tool of the system builds them in the same way.
-    duffos_pack::host::build_alike(&mut command, folder, target)?;
-    for program in programs {
-        command.args(["--package", &program.package]);
+    // say where: the build tool of the system builds them in the same way. What runs the tests of this
+    // tool does not stand in the place of the compiler, so they do without it.
+    if !cfg!(test) {
+        duffos_pack::host::build_alike(&mut command, folder, target)?;
     }
     // The options that make a program run at any address are in
     // `.cargo/config.toml`; flags from the environment would take their
     // place.
     command.env_remove("RUSTFLAGS").env_remove("CARGO_ENCODED_RUSTFLAGS");
+    Ok(command)
+}
+
+/// Has Cargo build these programs for this target.
+fn compile(folder: &Path, target: &str, programs: &[&Listed]) -> Result<()> {
+    let mut command = cargo(folder, "build", target)?;
+    for program in programs {
+        command.args(["--package", &program.package]);
+    }
     if !command.status()?.success() {
         return Err("the build of the programs failed".into());
     }
-    for program in programs {
-        let file = built_file(folder, program);
-        if let Some(place) = fs::read(&file).ok().and_then(|bytes| duffos_pack::host::carries_the_place(&bytes, folder)) {
-            println!("Note: {} names the folder the system was built in ({place}); its size depends on that name.", file.display());
-        }
-    }
+    programs.iter().for_each(|program| look_for_the_place(&built_file(folder, program), folder));
     Ok(())
+}
+
+/// Says so if a program that was built names the place of the system's sources after all.
+fn look_for_the_place(file: &Path, folder: &Path) {
+    if let Some(place) = fs::read(file).ok().and_then(|bytes| duffos_pack::host::carries_the_place(&bytes, folder)) {
+        println!("Note: {} names the folder the system was built in ({place}); its size depends on that name.", file.display());
+    }
 }
 
 /// Makes the package of a program that was built, writes it to `file` and
 /// says what it holds. If its number was published with something else in it, that is an
 /// error for one that others will get (`goes_out`), and only said of any other.
 fn write_package(folder: &Path, program: &Listed, file: &Path, goes_out: bool) -> Result<duffos_pack::host::Made> {
+    let built = built_file(folder, program);
+    let name = duffos_pack::host::describe(&fs::read(&built)?).map_err(|error| format!("{}: {error}", built.display()))?.name;
+    let licences = duffos_licences::of_a_program(folder, &program.package, program.target(), &name)?;
     let beside = folder.join(&program.package).join(PACKED_FOLDER);
-    let made = duffos_pack::host::pack(&built_file(folder, program), Some(&beside), Some(&folder.join(LANGUAGES_FOLDER)))?;
+    let made = duffos_pack::host::pack(&built, Some(&beside), &licences, Some(&folder.join(LANGUAGES_FOLDER)))?;
     let number = published::List::read(folder)?.check(&made.bytes);
     if goes_out {
         number.as_ref().map_err(String::as_str)?;
@@ -667,8 +705,14 @@ fn run() -> Result<()> {
         ["release", name] => release(name)?,
         ["published", file] => published(Path::new(file))?,
         ["new", id] => new(id)?,
+        ["port"] => port::look()?,
+        ["port", what, "--tests", folder] => port::tests(what, folder)?,
+        ["port", what, "--look"] => port::look_at(what, false)?,
+        ["port", what, "--look", "--tests"] => port::look_at(what, true)?,
+        ["port", what] => port::port(what, None)?,
+        ["port", what, file] => port::port(what, Some(file))?,
         ["words"] => words()?,
-        ["pack" | "release" | "published" | "new", ..] => return Err("see `cargo xtask help` for what this command takes".into()),
+        ["pack" | "release" | "published" | "new" | "port", ..] => return Err("see `cargo xtask help` for what this command takes".into()),
         [other, ..] => return Err(format!("unknown command or too many words: {other:?} (see `cargo xtask help`)").into()),
     }
     Ok(())
@@ -818,6 +862,32 @@ mod tests {
         assert_eq!(version_in(workspace, "workspace.package").as_deref(), Some("0.4.0"));
         // The system these programs are built against names one.
         assert!(system_version(&folder()).is_ok_and(|version| !version.is_empty()));
+    }
+
+    /// What others have written in the programs names a licence that somebody has looked at, and its text is there
+    /// (`duffos_licences`). A crate that was taken over into this folder has to have its text beside its `Cargo.toml`.
+    #[test]
+    fn what_is_in_the_programs_can_be_given_to_others() {
+        let listed = parse_list(&fs::read_to_string(folder().join(LIST_FILE)).unwrap()).unwrap();
+        let targets = [TARGET_PLAIN, TARGET_FLOAT];
+        let workspace = duffos_licences::Workspace::read(&folder(), &targets).unwrap();
+        let mut parts = duffos_licences::Parts::default();
+        for target in targets {
+            let programs = listed.iter().filter(|program| program.target() == target);
+            workspace.add(&mut parts, &programs.map(|program| program.package.as_str()).collect::<Vec<_>>(), target).unwrap();
+        }
+        let page = parts.page("All of it").unwrap();
+        // One of the encrypted connections, one that was taken over, the fonts in that, and the list its names of
+        // letters are from.
+        for there in ["\nrustls 0.23.49 ", "\nhayro-font 0.6.0 ", "Copyright 2014 PDFium Authors.", "Copyright 2002-2019 Adobe "] {
+            assert!(page.contains(there), "{there}");
+        }
+
+        // A package has what is in its own program.
+        let clock = duffos_licences::of_a_program(&folder(), "clock", TARGET_PLAIN, "Clock").unwrap();
+        assert!(clock.starts_with("Clock: what others have written in it\n"), "{clock}");
+        assert!(clock.contains("\nnoto-sans-mono-bitmap 0.4.0 ") && clock.contains("The Noto Project Authors"), "{clock}");
+        assert!(!clock.contains("rustls") && !clock.contains("hayro"), "{clock}");
     }
 
     #[test]

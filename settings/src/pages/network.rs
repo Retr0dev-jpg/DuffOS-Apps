@@ -41,8 +41,8 @@ use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Look, Scrollbar, TextField, Touch};
-use duffos_sdk::lang::{Plain, Say, Word, english, said, shown, t, tf, tr};
-use duffos_sdk::net::{self, Clock, Ipv4, MAX_COMPUTER_NAME, Manual, Source, State, Status, Zone, mask_of, words};
+use duffos_sdk::lang::{Plain, Said, Say, Word, english, said, shown, t, tf, tr};
+use duffos_sdk::net::{self, Clock, Ipv4, MAX_COMPUTER_NAME, Manual, Source, State, Status, Unused, Zone, mask_of, words};
 use duffos_sdk::registry::network::{self as stored, Address, Network};
 use duffos_sdk::registry::system::Settings;
 use duffos_sdk::registry::{self, Value};
@@ -129,21 +129,27 @@ struct Shown {
     time: String,
 }
 
-/// The state of the network in a few words, small letter first, in English.
-fn state_words(status: &Status) -> &'static str {
-    match status.state {
+/// The state of the network in a few words, small letter first. If there is an adapter that is
+/// not used it is the reason, and `adapter` of the status is its name.
+fn state_words(status: &Status) -> Said {
+    let words = match status.state {
         State::Connected => t!("connected"),
         State::NoAddress if status.released => t!("no address: it was given back"),
         State::NoAddress if status.automatic => t!("no address yet: asking a DHCP server"),
         State::NoAddress => t!("no address yet"),
         State::NoCable => t!("the cable is out"),
         State::NoAdapter if status.safe_mode => t!("not started in safe mode"),
-        State::NoAdapter => t!("no network adapter that DuffOS knows"),
-    }
+        State::NoAdapter => match status.unused {
+            Some(Unused::NoDriver) => return said!("not used: {why}", why = Word(Unused::NoDriver.words())),
+            Some(why) => return said!("not started: {why}", why = Word(why.words())),
+            None => t!("no network adapter that DuffOS knows"),
+        },
+    };
+    Said::of(&Word(words))
 }
 
-/// What stands in the place of the adapter where the system uses none. A
-/// laptop without a socket for a cable is told why: it does have an adapter.
+/// What stands in the place of the adapter where the computer has none for a cable. A
+/// laptop without a socket for one is told why: it does have an adapter.
 /// In safe mode nobody has looked for one. In English.
 fn no_adapter(status: &Status) -> &'static str {
     if status.safe_mode {
@@ -376,8 +382,8 @@ impl NetworkPage {
         let text = |address: Option<Ipv4>| address.map_or_else(none, |address| address.to_string());
         let has_adapter = status.state != State::NoAdapter;
         let state = match status.state {
-            State::Connected if status.link.up => format!("{} ({})", tr(state_words(status)), shown(&status.link)),
-            _ => String::from(tr(state_words(status))),
+            State::Connected if status.link.up => format!("{} ({})", shown(&state_words(status)), shown(&status.link)),
+            _ => shown(&state_words(status)).to_string(),
         };
         let servers = status.dns.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
         let (lease, from) = match (status.source, status.lease) {
@@ -396,11 +402,7 @@ impl NetworkPage {
         };
         Shown {
             state,
-            adapter: if has_adapter && !status.adapter.is_empty() {
-                status.adapter.clone()
-            } else {
-                String::from(tr(no_adapter(status)))
-            },
+            adapter: if !status.adapter.is_empty() { status.adapter.clone() } else { String::from(tr(no_adapter(status))) },
             mac: if has_adapter { status.mac.to_string() } else { none() },
             address: text(status.address),
             mask: if status.address.is_some() { status.mask().to_string() } else { String::from(tr("none|adapter")) },
@@ -761,10 +763,21 @@ impl NetworkPage {
         // Connection.
         self.paint_heading(painter, content.y, tr("Connection"), About::Address);
         let facts = [(tr("State"), &shown.state), (tr("Adapter"), &shown.adapter), (tr("MAC"), &shown.mac)];
-        for (row, (name, value)) in facts.into_iter().enumerate() {
-            let y = content.y + HEADING + row as i32 * FACT_ROW;
+        // Why an adapter is not used may need two lines, and such an adapter has no address of its own.
+        let is_unused = self.status.unused.is_some();
+        let count = if is_unused { 2 } else { facts.len() };
+        let room = content.w - VALUE;
+        let mut y = content.y + HEADING;
+        for (row, (name, value)) in facts.into_iter().take(count).enumerate() {
             painter.text(content.x, y, name, theme::TEXT_MUTED);
-            painter.text_fitted(content.x + VALUE, y, value, content.right() - (content.x + VALUE), theme::TEXT, Weight::Regular);
+            if row == 0 && is_unused && font::text_width(value) > room {
+                let place = Rect::new(content.x + VALUE, y, room, 2 * font::CELL_H as i32 + LINE_SPACE);
+                paint_lines(painter, place, value, theme::TEXT);
+                y += FACT_ROW;
+            } else {
+                painter.text_fitted(content.x + VALUE, y, value, room, theme::TEXT, Weight::Regular);
+            }
+            y += FACT_ROW;
         }
 
         // Address: the switch, then the four values, as words or as fields
@@ -1086,7 +1099,7 @@ impl Page for NetworkPage {
             status.gateway.map_or_else(none, |gateway| gateway.to_string()),
             if servers.is_empty() { none() } else { servers }
         );
-        let adapter = if status.state != State::NoAdapter { status.adapter_words() } else { String::from(english(no_adapter(status))) };
+        let adapter = if !status.adapter.is_empty() { status.adapter_words() } else { String::from(english(no_adapter(status))) };
         let address = match self.stored.address {
             Address::Automatic => String::from("from a DHCP server"),
             Address::Manual(manual) => format!(

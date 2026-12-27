@@ -12,11 +12,12 @@ members = [
     "hello", "faults", "threads", "copies", "peek", "notepad", "prompt", "explorer", "settings", "taskmgr", "installer",
     "desktop", "message", "regedit", "files", "choices", "clock", "clock/alarms", "clock-seconds", "knock", "beep", "curves",
     "curl", "pdf", "calc", "archive", "pictures", "pdf-viewer", "player", "print", "setup", "disks", "drives",
-    "check", "update", "tls", "recovery", "camera", "welcome", "backup", "xtask"]
+    "check", "update", "tls", "recovery", "camera", "welcome", "backup", "libc", "xtask"]
 # A program is built for DuffOS only, so a plain `cargo build` or
 # `cargo test` leaves the programs alone and covers what runs here: the tool,
-# the part of the PDF Viewer that draws the pages, and when an alarm of Clock rings.
-default-members = ["clock/alarms", "pdf", "pdf/font", "pdf/interpret", "pdf/lite", "xtask"]
+# the part of the PDF Viewer that draws the pages, when an alarm of Clock rings, and the library for
+# programs in C, whose tests call it.
+default-members = ["clock/alarms", "pdf", "pdf/font", "pdf/interpret", "pdf/lite", "libc", "xtask"]
 
 [workspace.package]
 version = "0.6.0"
@@ -75,6 +76,9 @@ duffos-print = { path = "../DuffOS/crates/print" }
 # What a package is: the tool of this folder makes packages with it, and
 # `faults` makes wrong ones.
 duffos-pack = { path = "../DuffOS/crates/pack" }
+# What others have written in a program, and the licences they want beside it: for
+# the tool of this folder, which puts them into every package.
+duffos-licences = { path = "../DuffOS/crates/licences" }
 # The words people are spoken to in: the tool of this folder holds the texts
 # of the programs against their translations with it.
 duffos-lang = { path = "../DuffOS/crates/lang" }

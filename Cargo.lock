@@ -605,6 +605,17 @@ name = "duffos-lang"
 version = "0.6.0"
 
 [[package]]
+name = "duffos-libc"
+version = "0.6.0"
+dependencies = [
+ "duffos-sdk",
+]
+
+[[package]]
+name = "duffos-licences"
+version = "0.6.0"
+
+[[package]]
 name = "duffos-media"
 version = "0.6.0"
 dependencies = [
@@ -1967,7 +1978,11 @@ dependencies = [
 name = "xtask"
 version = "0.6.0"
 dependencies = [
+ "duffos-abi",
+ "duffos-archive",
+ "duffos-exe",
  "duffos-lang",
+ "duffos-licences",
  "duffos-pack",
 ]
 

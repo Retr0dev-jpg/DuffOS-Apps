@@ -12,6 +12,14 @@
 //! knock.app hold <machine> <port>           connects and stays connected
 //!                                           until the other side ends it,
 //!                                           or Ctrl+C
+//! knock.app all <machine> <port> <own port> sends each line that you type as a
+//!                                           datagram and shows what answers,
+//!                                           and answers whoever connects to
+//!                                           the port of its own, all at the
+//!                                           same time, until Ctrl+D
+//! knock.app fill <machine> <port>           sends datagrams until no more of them
+//!                                           can wait to go out, and waits for
+//!                                           room for the next one
 //! knock.app page <address> [<file>]         fetches a page from the web and
 //!                                           shows it, 64 KB at the most, or
 //!                                           writes it to a file, and says how
@@ -40,13 +48,15 @@ extern crate alloc;
 
 use alloc::format;
 use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
 use core::hint::black_box;
 
 use duffos_sdk::net::{self, Ipv4, Tcp, Udp};
+use duffos_sdk::poll::{self, FOREVER, Wait};
 use duffos_sdk::time::{self, Date};
 use duffos_sdk::web::{self, Connection, Options, Wire};
-use duffos_sdk::{Error, env, mem, print, println, random};
+use duffos_sdk::{Error, env, io, mem, print, println, random};
 
 duffos_sdk::program! {
     main: main,
@@ -65,6 +75,10 @@ const CONNECT_MS: u64 = 5_000;
 const ANSWER_MS: u64 = 5_000;
 /// How long `listen` waits for a machine to connect.
 const LISTEN_MS: u64 = 60_000;
+/// How many who say nothing `all` keeps waiting at a time.
+const MOST_GUESTS: usize = 4;
+/// How many datagrams `fill` sends at the most: then they go out as fast as they come.
+const MOST_DATAGRAMS: usize = 500;
 /// How long one wait of `hold` is; it waits again after each.
 const HOLD_MS: u64 = 10_000;
 /// How many random numbers are shown in a line.
@@ -287,6 +301,150 @@ fn hold(machine: &str, port: &str) -> i32 {
     }
 }
 
+/// Waits for a machine that connects, for datagrams and for what is typed, whatever comes first.
+fn all(machine: &str, port: &str, own: &str) -> i32 {
+    let (Some(address), Some(port), Some(own)) = (address_of(machine), port_of(port), port_of(own)) else {
+        return 1;
+    };
+    match all_at_once(address, port, own) {
+        Ok(()) => 0,
+        Err(error) => {
+            println!("knock: {}", words(error));
+            1
+        }
+    }
+}
+
+fn all_at_once(address: Ipv4, port: u16, own: u16) -> Result<(), Error> {
+    let (mut door, mut letters, input) = (Tcp::open()?, Udp::open()?, io::stdin());
+    door.listen(own)?;
+    letters.bind(0)?;
+    println!("knock: listening on port {own}, and to you");
+    let mut guests: Vec<Guest> = Vec::new();
+    let mut piece = [0u8; LINE];
+    loop {
+        let mut things = vec![Wait::to_read(&door), Wait::to_read(&letters), Wait::to_read(&input)];
+        things.extend(guests.iter().map(|guest| Wait::to_read(&guest.connection)));
+        poll::wait(&mut things, FOREVER)?;
+        let can_read: Vec<bool> = things.iter().map(Wait::can_read).collect();
+        let (first, those_of_guests) = can_read.split_at(3);
+        let mut has_said_more = those_of_guests.iter();
+        guests.retain_mut(|guest| !has_said_more.next().is_some_and(|has| *has) || guest.stays());
+        if first[0] {
+            match door.accept(0) {
+                Ok((address, port)) => {
+                    println!("knock: {address}:{port} connected");
+                    // Those who say nothing make room for those who come.
+                    if guests.len() == MOST_GUESTS {
+                        guests.remove(0);
+                    }
+                    // The next one who comes gets a socket of his own.
+                    let connection = core::mem::replace(&mut door, Tcp::open()?);
+                    guests.push(Guest { connection, address, port, said: Vec::new() });
+                    door.listen(own)?;
+                }
+                // Gone again before anybody has opened.
+                Err(Error::TimedOut) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        if first[1] {
+            let (count, from, from_port) = letters.receive_from(&mut piece, 0)?;
+            println!("knock: {from}:{from_port} answered over UDP: {}", line_of(&piece[..count]));
+        }
+        if first[2] {
+            let Some(line) = input.read_line()? else {
+                println!("knock: that was all");
+                return Ok(());
+            };
+            letters.send_to(line.as_bytes(), address, port, ANSWER_MS)?;
+        }
+    }
+}
+
+/// Somebody who has connected and has not said a whole line yet.
+struct Guest {
+    connection: Tcp,
+    address: Ipv4,
+    port: u16,
+    said: Vec<u8>,
+}
+
+impl Guest {
+    /// Takes what he says now, and answers when that is a whole line. Returns whether there is more to
+    /// come.
+    fn stays(&mut self) -> bool {
+        let Self { connection, address, port, said } = self;
+        let mut piece = [0u8; 128];
+        let has_ended = match connection.receive(&mut piece, 0) {
+            Ok(count) => {
+                said.extend_from_slice(&piece[..count]);
+                count == 0
+            }
+            Err(Error::TimedOut) => return true,
+            Err(error) => {
+                println!("knock: {address}:{port}: {}", words(error));
+                return false;
+            }
+        };
+        let end = said.iter().position(|byte| *byte == b'\n');
+        if end.is_none() && !has_ended && said.len() < LINE {
+            return true;
+        }
+        let heard = line_of(&said[..end.unwrap_or(said.len())]);
+        println!("knock: {address}:{port} said: {heard}");
+        // Whoever has nothing more to say can still listen, and is not gone for that.
+        let mut room = [Wait::to_write(connection)];
+        if poll::wait(&mut room, ANSWER_MS).is_ok() && room[0].has_ended() {
+            println!("knock: {address}:{port} is gone and gets no answer");
+            return false;
+        }
+        if let Err(error) = connection.send_all(format!("knock heard: {heard}\n").as_bytes(), ANSWER_MS) {
+            println!("knock: the answer could not be sent: {}", words(error));
+        }
+        // With the socket the connection ends, in good order.
+        false
+    }
+}
+
+/// Sends the longest datagrams there are to a machine, best to an address that nobody has, until there is no
+/// room for another one. Then waits for some.
+fn fill(machine: &str, port: &str) -> i32 {
+    let (Some(address), Some(port)) = (address_of(machine), port_of(port)) else {
+        return 1;
+    };
+    match fill_with_datagrams(address, port) {
+        Ok(()) => 0,
+        Err(error) => {
+            println!("knock: {}", words(error));
+            1
+        }
+    }
+}
+
+fn fill_with_datagrams(address: Ipv4, port: u16) -> Result<(), Error> {
+    let mut socket = Udp::open()?;
+    let datagram = [b'.'; net::MAX_DATAGRAM];
+    let mut sent = 0;
+    while poll::wait(&mut [Wait::to_write(&socket)], 0)? != 0 {
+        // There is room, so this does not wait.
+        if let Err(error) = socket.send_to(&datagram, address, port, 0) {
+            println!("knock: there was to be room for datagram {}, and there is none", sent + 1);
+            return Err(error);
+        }
+        sent += 1;
+        if sent == MOST_DATAGRAMS {
+            println!("knock: {sent} datagrams went out, and there is still room");
+            return Ok(());
+        }
+    }
+    println!("knock: {sent} datagrams wait to go out, and I wait for room");
+    poll::wait(&mut [Wait::to_write(&socket)], FOREVER)?;
+    socket.send_to(&datagram, address, port, 0)?;
+    println!("knock: now there was room");
+    Ok(())
+}
+
 /// Fetches a page and shows it.
 fn page(address: &str) -> i32 {
     match web::to_memory(address, &Options::up_to(PAGE_BYTES), &mut |_| true) {
@@ -439,6 +597,8 @@ fn main() -> i32 {
         ["udp", machine, port, said @ ..] if !said.is_empty() => udp(machine, port, said),
         ["listen", port] => listen(port),
         ["hold", machine, port] => hold(machine, port),
+        ["all", machine, port, own] => all(machine, port, own),
+        ["fill", machine, port] => fill(machine, port),
         ["page", address] => page(address),
         ["page", address, file] => page_to_file(address, file),
         ["two", first, second] => two([first, second]),
@@ -452,6 +612,8 @@ fn main() -> i32 {
             println!("  udp <machine> <port> <words>   the same with one datagram");
             println!("  listen <port>                  wait for a machine to connect and answer it");
             println!("  hold <machine> <port>          connect and stay connected");
+            println!("  all <machine> <port> <own>     send what you type, and answer who connects, at once");
+            println!("  fill <machine> <port>          send datagrams until no more can wait, and wait for room");
             println!("  page <address> [<file>]        fetch a page from the web, to show it or into a file");
             println!("  two <machine> <machine>        fetch from two at once, over encrypted connections");
             println!("  crash <machine> <port>         connect, then do what a program may not do");

@@ -1,0 +1,9 @@
+# A program in C that calls everything that the library has, for the scenario `a9-c-library` of the system. This is
+# what a port is made of (`cargo xtask port libc/tests/every`), but for the sources: these are our own, and lie here.
+id = every
+name = Every
+version = 1.0.0
+about = Calls every function of the library for programs in C.
+asks = programs
+files = main.c numbers.c files.c rest.c
+licence = as DuffOS

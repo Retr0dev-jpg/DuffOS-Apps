@@ -1,0 +1,42 @@
+# Lua, a small language for scripts, by the Lua team at PUC-Rio in Rio de Janeiro. `cargo xtask port lua` makes its
+# package; what each line is for stands at the beginning of xtask/src/port.rs.
+id = lua
+name = Lua
+version = 5.4.7
+about = A small language for scripts, at the Command Prompt
+# It writes lines and reads them, and shows itself in no window.
+prompt = yes
+# The moon, which is what its name means.
+icon = #1F2A66 block 4 4 56 56 12; #F4F1DE disc 29 33 17; #1F2A66 disc 37 26 14; #F4F1DE disc 46 17 3, disc 47 46 2
+# A script opens files where they are (io.open), and `os.execute` has the Command Prompt do something. Lua has no function for
+# anything else that takes a permission. Starting it, typing at it and scripts in /samples and /tmp take none.
+asks = files, programs
+
+address = https://www.lua.org/ftp/lua-5.4.7.tar.gz
+sha256 = 9fbf5e28ef86c69858f6d3d34eccc32e911c1a28b4120ff3e84aaa70cfbf1e30
+folder = lua-5.4.7/src
+# The core, the libraries, and the program. `luac.c` is another program.
+files = lapi.c lcode.c lctype.c ldebug.c ldo.c ldump.c lfunc.c lgc.c llex.c lmem.c lobject.c lopcodes.c lparser.c
+files = lstate.c lstring.c ltable.c ltm.c lundump.c lvm.c lzio.c
+files = lauxlib.c lbaselib.c lcorolib.c ldblib.c liolib.c lmathlib.c loadlib.c loslib.c lstrlib.c ltablib.c lutf8lib.c
+files = linit.c
+files = lua.c
+
+# As its own Makefile has it.
+switches = -DLUA_COMPAT_5_3
+# Lua asks for a line only where somebody types, and runs what it reads as one script where it does not.
+switches = -include unistd.h -Dlua_stdin_is_tty()=isatty(0)
+# `io.popen` is there, as on a system like Unix.
+switches = -Dl_popen(L,c,m)=(fflush(NULL),popen(c,m)) -Dl_pclose(L,file)=(pclose(file))
+# Where `require` looks: in the folder that Lua is installed in, which it may always read, and where the user stands. Without this
+# it would look in /usr/local first, and the user would be asked whether Lua may read his files before anything was
+# found. Nothing that is written in C can be loaded, and Lua says so if somebody tries.
+switches = -DLUA_PATH_DEFAULT="/Apps/Lua/?.lua;/Apps/Lua/?/init.lua;./?.lua;./?/init.lua"
+switches = -DLUA_CPATH_DEFAULT="/Apps/Lua/?.so"
+
+licence = MIT
+licence_file = lua-5.4.7/src/lua.h
+licence_begins = Copyright (C) 1994
+
+tests_address = https://www.lua.org/tests/lua-5.4.7-tests.tar.gz
+tests_sha256 = 8a4898ffe4c7613c8009327a0722db7a41ef861d526c77c5b46114e59ebf811e

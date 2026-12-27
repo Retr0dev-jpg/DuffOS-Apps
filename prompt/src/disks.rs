@@ -79,6 +79,7 @@ fn list() -> Result<String, String> {
             (disk.removable, "removable"),
             (disk.started_from, "started from here"),
             (disk.holds_root, "with the system"),
+            (disk.is_write_protected, "write-protected"),
         ] {
             if is {
                 text.push_str(&format!(", {says}"));

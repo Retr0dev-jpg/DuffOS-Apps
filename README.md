@@ -28,25 +28,25 @@ here are single programs, each with a version of its own
 
 | Folder | What it is |
 |---|---|
-| `notepad/`, `explorer/`, `prompt/`, `settings/`, `taskmgr/` | The five programs of the desktop. They go to `/System/Apps` on the volume, and the Menu always lists them. The Command Prompt runs files with commands too: `prompt.app <file>` in a window that stays until Enter, `prompt.app -c <commands>` in one that ends with them. Its language and its commands are in `crates/shell` of the system. In a test build of the system it has the command `crash`, whose words are at the top of `prompt/src/crash.rs` and of the files beside it. The File Explorer shows the disks of the computer as well, and what can be done with one is in `explorer/src/disks.rs`. Settings has eighteen pages ([A new page in Settings](#a-new-page-in-settings)). |
+| `notepad/`, `explorer/`, `prompt/`, `settings/`, `taskmgr/` | The five programs of the desktop. They go to `/System/Apps` on the volume, and the Menu always lists them. The Command Prompt runs files with commands too: `prompt.app <file>` in a window that stays until Enter, `prompt.app -c <commands>` in one that ends with them. Its language and its commands are in `crates/shell` of the system. In a test build of the system it has the command `crash`, whose words are at the top of `prompt/src/crash.rs` and of the files beside it. The File Explorer shows the disks of the computer as well, and what can be done with one is in `explorer/src/disks.rs`. Settings has twenty-one pages ([A new page in Settings](#a-new-page-in-settings)). |
 | `calc/` | The sixth, the Calculator, which the Menu lists too: with the keys of a pocket calculator, with functions, and with whole numbers in four bases. What it works out and what its keys do is in `crates/calc` of the system. |
 | `installer/` | The seventh program of the system: installs a program from its package, into the Menu and, unless the user clears the box that offers it, with a shortcut on the desktop. It says who has signed the package, as far as this computer knows, and what the program asks to be allowed. The File Explorer starts it for a file whose name ends with `.duff`. |
-| `desktop/` | The eighth: the icons on the background of the screen, which are the files and folders of `/Home/Desktop`. The system starts it with the desktop, behind every window, and starts it again when it ends. The Menu does not list it. |
+| `desktop/` | The eighth: the icons on the background of the screen, which are the files and folders of `/Home/Desktop`. The system starts it with the desktop, behind every window, and starts it again when it ends. It also starts what is due without anybody's asking: a backup, and the look for new versions. The Menu does not list it. |
 | `message/` | The ninth: a question of another program, or something the user has to know, in a window of its own. A program starts it with the text and the buttons, and reads the answer from the code it ends with. It is also the panel in which the user chooses a file for a program that is not of the system: such a program cannot see what is in it. |
 | `regedit/` | The tenth, which the Menu lists too: the Registry Editor. The registry as folders and values, with the defaults of the system shown where nothing is stored; a value is changed, made or deleted there. |
-| `archive/` | The eleventh: shows what is in a ZIP, tar or gzip archive, unpacks all or some of it, makes one and adds to one. The File Explorer starts it for its *Extract here* and *Compress to ZIP*, and works on meanwhile. At the Command Prompt it writes lines and has no window; there it is `zip` and `unzip`. What is done with an archive is in `crates/archive` of the system. |
+| `archive/` | The eleventh: shows what is in a ZIP, tar or gzip archive, unpacks all or some of it, makes one and adds to one. The File Explorer starts it for its *Extract here* and *Compress to ZIP*, and works on meanwhile. At the Command Prompt it writes lines and has no window; there it is `zip` and `unzip`. What is opened out of an archive is a copy, which goes with the window; one that somebody has changed is asked about (`archive/src/opened.rs`). What is done with an archive is in `crates/archive` of the system. |
 | `pictures/` | The twelfth: shows BMP, PNG, JPEG and GIF files, those that move too, and goes on to the next one of the folder. The File Explorer starts it for them. What reads a picture is in `crates/picture`, what makes it larger and smaller in `crates/gfx` of the system. |
 | `curl/` | The thirteenth, which has no window: fetches what an address on the web names, encrypted or not, to the screen or into a file. The command `curl` of the Command Prompt starts it. What it does is in `crates/fetch` of the system; this folder is only its beginning and its end. |
-| `pdf-viewer/` | The fourteenth, the PDF Viewer: shows PDF documents, with their outline and their links, finds words, copies text, prints. The File Explorer starts it for a file whose name ends with `.pdf`. The pages are drawn in a thread that can end without the program (`src/desk.rs`; see [Threads](#threads)), since a document can be damaged or made to do harm. In `licences.txt` are the texts that have to go with what others have written in it; the program shows them. |
+| `pdf-viewer/` | The fourteenth, the PDF Viewer: shows PDF documents, with their outline and their links, finds words, copies text, prints. The File Explorer starts it for a file whose name ends with `.pdf`. The pages are drawn in a thread that can end without the program (`src/desk.rs`; see [Threads](#threads)), since a document can be damaged or made to do harm. What others have written in it is in the file of the system with the licences, which the program shows (see [Packages](#packages)). |
 | `player/` | The fifteenth: plays WAV, FLAC, MP3 and Ogg Vorbis, the files of a folder one after the other and without a gap, with title, artist, cover, seeking, repeating and a volume of its own. The keys for music that many keyboards have work whatever window is in front. The File Explorer starts it for them. The way from the files to the sound is in `crates/player` of the system, with its tests; the folder has the window, and the thread that reads the covers. |
 | `print/` | The sixteenth: brings what a program has printed to a printer on the network or on a USB cable, in a window that says how far it is and what the printer lacks. The panel to print starts it (`sdk::print`), the user does not. How a printer is talked to is in `crates/print` of the system; this folder has the USB cable (`src/usb.rs`). With `--plugged` it asks those that are plugged in who they are, and prints nothing. |
-| `setup/` | The seventeenth, Install DuffOS, which the Menu lists too: puts the system that runs on a disk, for itself or beside the systems that are there, or repairs one. What it does to a disk, and in which order, is in `crates/setup` of the system. |
-| `update/` | The eighteenth, Programs and Updates, which the Menu lists too: says which versions of DuffOS there are, takes a new one from the network or from the file it comes in, checks who has made it, writes it beside the one that runs, has the next start try it, and goes back to the one before. It installs programs from the network with what they need, and brings them up to date. At the Command Prompt, with a file, it writes lines and has no window; with `--check`, as the desktop starts it once a day if the user wants that, it only tells of what is new. What such a file is, is in `crates/pack` of the system, what a list of what there is on the network, in `crates/catalogue`. |
+| `setup/` | The seventeenth, Install DuffOS, which the Menu lists too: puts the system that runs on a disk, for itself or beside the systems that are there, or repairs one. The files and settings of the one who installs can go along, or everybody's with the accounts, and it leaves a note for Welcome of what is still to be asked. The new volume can be encrypted: the program shows the recovery key and asks it back, and the password only the system hears. What it does to a disk, and in which order, is in `crates/setup` of the system. |
+| `update/` | The eighteenth, Programs and Updates, which the Menu lists too: says which versions of DuffOS there are, takes a new one from the network or from the file it comes in, checks who has made it, says whether Secure Boot may refuse it, writes it beside the one that runs, has the next start try it, and goes back to the one before. It installs programs from the network with what they need, and brings them up to date. At the Command Prompt, with a file, it writes lines and has no window; with `--check`, as the desktop starts it once a day if the user wants that, it only tells of what is new. What such a file is, is in `crates/pack` of the system, what a list of what there is on the network, in `crates/catalogue`. |
 | `disks/` | The nineteenth, Disks, which the Menu lists too: shows the disks of the computer and how they are divided, formats, makes and deletes partitions, makes a new partition table and repairs one, writes an image to a disk and makes an image of one, and looks for damage on a volume. What can be done with a disk, and what is lost by it, is in `crates/disks` of the system. |
 | `recovery/` | The twentieth, Recovery: goes back to the version before, has the disk checked, puts the settings back, takes a program off, repairs the start. It opens in place of the icons in a start for recovery; the Menu does not list it. What the repair of the start writes, and in which order, is in `crates/setup/src/mend.rs` of the system. |
 | `camera/` | The twenty-first, Camera, which the Menu lists too: shows what a camera on the USB sees and takes pictures, which go to the folder Pictures. How a camera is spoken to, and how its pictures are put together, is in `crates/uvc` of the system. |
 | `welcome/` | The twenty-second, the guide of the first start, which no menu lists: on a computer that DuffOS has just been installed on, the system opens it before the icons of the desktop show. It asks for the language, the keyboard, the place, who uses the computer, its name and the look, one page each (`src/pages/`). |
-| `backup/` | The twenty-third, Backup, which the Menu lists too: keeps copies of the files of a user on another disk, shows each backup like a folder and puts back what is wanted of it. The Desktop has it make one when one is due. What a backup is made of, and how it stays whole, is in `crates/backup` of the system. |
+| `backup/` | The twenty-third, Backup, which the Menu lists too: keeps copies of the files of a user on another disk, shows each backup like a folder and puts back what is wanted of it. The Desktop has it make one when one is due. For a disk that is locked the system asks for the password, if somebody is there who wants something of it. What a backup is made of, and how it stays whole, is in `crates/backup` of the system. |
 | `choices/` | A library, not a program: what Settings and Welcome have in common. The languages, places and looks there are to choose from, the list they stand in, and how a choice is kept. |
 | `tls/` | A library of the system, not a program: encrypted connections, for all programs that fetch something. What it does is in `crates/tls` of the system; this folder is only its beginning. |
 | `files/` | A library, not a program: what the File Explorer and the Desktop have in common. The kinds of files and their pictures, what opening a file means, copying, moving and deleting (to the Recycle Bin or for good), also between disks and with one that is gone, a shortcut to a thing put on the desktop, the questions that are asked about it, asking which program a file is opened with (Pictures does that too), and having Archive unpack or make an archive. |
@@ -60,7 +60,9 @@ here are single programs, each with a version of its own
 | `beep/` | Plays tones ([Sound](#sound)): one as high, as long and as loud as its arguments say, or one until Ctrl+C. The other words show what the system does with a program that does it badly, which is late, stops, ends too soon, does what it may not or wants too many sounds at once; `beep.app list` says what plays and who. The words are at the top of `beep/src/main.rs`. It has no window. |
 | `clock/` | A program that is distributed as a package: Clock 2.0.0, which brings a text file along (`clock/files/`). Four pages: the time, alarms, a timer, and a stopwatch with laps. An alarm, and a timer that is over, are told by a notification too; the name of a page as its argument (`clock.app Timer`) opens that one. |
 | `clock-seconds/` | Clock 2.1.0: the source of `clock`, built so that the page Clock can show the seconds too. It is there so that a newer version can be installed over an older one. |
-| `faults/` | Does on purpose what a program may not do (reads kernel memory, divides by zero, asks the processor where the kernel has its tables, never ends ...), to show that the system ends it and nothing else. Some modes show what a program may do: `vector` keeps numbers in the vector registers while another program does the same, and `registers` in all others while it calls the system, `replace` puts files in the place of others, `notify` tells the user something, and more of it than it may, `level` asks to go before other programs, and `loop-low` works without an end and says first that nobody waits for it. Others try what threads, further windows and disks do not give: one thread takes memory away that another one is just handing to the system, a program ends in the middle of it, windows of somebody else are drawn into, numbers at the edges of what there can be go into every call there is, sounds are asked for that cannot be (`sound`). Two are for what is to stay in front of every program: `windows-flicker` opens a window and closes it again all the time, and `windows-behind` wants a menu and the front although it has lost the keyboard. `read-kernel <address>` reads at a place that the test names. `places` looks whether it is somewhere else each time it is started. `hold` takes all the memory it gets and goes on using it, until the system ends it because others need it (`hold <n>` keeps so many KiB and does nothing with them), and `memory-kept` takes it to the last page and only keeps it. `usb` asks for USB devices, which are not for a program that is not of the system, and `volumes` looks for a way to the files of the system over another volume. `shared` runs together with copies of itself that come to their ends in every way, and `libraries` opens the library `tls` in every way there is; `shared-full` and `libraries-full` do that with hardly any memory left. `permissions` does something with each permission that the program asks for and more, and counts what was open; `hand-on` and `take` hand files to other programs over the clipboard, and read those that nobody has pasted yet; `choosers` and `choose-busy` have the user choose a file. That makes 55 modes, which `faults.app` alone lists. Beside them there are some that take words of their own: `reach <file>` tries seventeen ways to a file that is not its to use, and says which were open, `given <file>` says what it may do with a file and with what lies beside it, `with <program> <words>` has another program do it, `reads-again <file>` reads until its permission is taken away, and `pattern <MiB> <n>` fills more memory than the computer may have and looks whether all of it stays as it was. It also writes damaged copies of itself, a library that is too old (`library older <file>`), and packages that are wrong, for the system and the Installer to refuse. The scenarios of the system run every mode of it but `sse`, for which QEMU does not do what a processor does. |
+| `faults/` | Does on purpose what a program may not do (reads kernel memory, divides by zero, asks the processor where the kernel has its tables, never ends ...), to show that the system ends it and nothing else. Some modes show what a program may do: `vector` keeps numbers in the vector registers while another program does the same, and `registers` in all others while it calls the system, `replace` puts files in the place of others, `notify` tells the user something, and more of it than it may, `level` asks to go before other programs, and `loop-low` works without an end and says first that nobody waits for it. Others try what threads, further windows and disks do not give: one thread takes memory away that another one is just handing to the system, a program ends in the middle of it, windows of somebody else are drawn into, numbers at the edges of what there can be go into every call there is, sounds are asked for that cannot be (`sound`). Two are for what is to stay in front of every program: `windows-flicker` opens a window and closes it again all the time, and `windows-behind` wants a menu and the front although it has lost the keyboard. `read-kernel <address>` reads at a place that the test names. `places` looks whether it is somewhere else each time it is started. `hold` takes all the memory it gets and goes on using it, until the system ends it because others need it (`hold <n>` keeps so many KiB and does nothing with them), and `memory-kept` takes it to the last page and only keeps it. `usb` asks for USB devices, which a program that is not of the system gets only with a permission, and `volumes` looks for a way to the files of the system over another volume. `shared` runs together with copies of itself that come to their ends in every way, and `libraries` opens the library `tls` in every way there is; `shared-full` and `libraries-full` do that with hardly any memory left. `permissions` does something with each permission that the program asks for and more, and counts what was open; `hand-on` and `take` hand files to other programs over the clipboard, and read those that nobody has pasted yet; `choosers` and `choose-busy` have the user choose a file. That makes 55 modes, which `faults.app` alone lists. Beside them there are some that take words of their own: `reach <file>` tries seventeen ways to a file that is not its to use, and says which were open, `given <file>` says what it may do with a file and with what lies beside it, `with <program> <words>` has another program do it, `reads-again <file>` reads until its permission is taken away, and `pattern <MiB> <n>` fills more memory than the computer may have and looks whether all of it stays as it was. It also writes damaged copies of itself, a library that is too old (`library older <file>`), and packages that are wrong, for the system and the Installer to refuse. The scenarios of the system run every mode of it but `sse`, for which QEMU does not do what a processor does. |
+| `libc/` | The C library, for programs that others have written in C ([Programs in C](#programs-in-c)). It is written in Rust, on the SDK; in C are only its headers, `libc/include`, and `libc/tests/every`, a program that calls every function, for the tests. |
+| `ports/` | What DuffOS has to know about a program in C to make a package of it: a folder with a `port.txt` for each. `ports/lua` is the language Lua. The sources are never in here. |
 | `languages/` | The texts of the programs in other languages: a folder for each language, a file for each program ([Texts in other languages](#texts-in-other-languages)). |
 | `xtask/` | The tool of this folder (`cargo xtask ...`). |
 | `programs.txt` | The list of the programs, and where each goes on the volume of DuffOS. |
@@ -90,7 +92,7 @@ here are single programs, each with a version of its own
 | Print | 0.6.0 | `print/` | Part of the system: `/System/Apps/print.app`. The panel to print starts it |
 | Programs and Updates | 0.6.0 | `update/` | Part of the system: `/System/Apps/update.app`. Installs programs from the network and brings them up to date, takes a new version of DuffOS from there or from a file, and goes back to the one before. Started at the Command Prompt with such a file it has no window |
 | Recovery | 0.6.0 | `recovery/` | Part of the system: `/System/Apps/recovery.app`. Opens in place of the icons in a start for recovery; not in the Menu |
-| Welcome | 0.6.0 | `welcome/` | Part of the system: `/System/Apps/welcome.app`. The system starts it, once |
+| Welcome | 0.6.0 | `welcome/` | Part of the system: `/System/Apps/welcome.app`. The system starts it on a computer that DuffOS was installed on, until its questions are answered; not in the Menu |
 | curl | 0.6.0 | `curl/` | Part of the system: `/System/Apps/curl.app`. The command `curl` of the Command Prompt starts it; it has no window. |
 | Registry Editor | 0.6.0 | `regedit/` | Part of the system: `/System/Apps/regedit.app` |
 | Clock | 2.2.0 | `clock/` | A package; the image of the system carries it in `/samples` as `clock-2.2.0.duff`. The last one that was released is [`clock-2.0.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-2.0.0). The clock before alarms, timer and stopwatch is [`clock-1.0.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-1.0.0) |
@@ -104,7 +106,7 @@ here are single programs, each with a version of its own
 | Beep | 0.6.0 | `beep/` | In the image of the system as `/samples/beep.app`. It has no window, so there is no package of it |
 | Encrypted connections | 0.6.0 | `tls/` | Part of the system: `/System/Libraries/tls.dlib`, the library that programs open for `https://` |
 
-The twenty programs of the system, the library `tls`, Peek, Hello, Faults,
+The twenty-three programs of the system, the library `tls`, Peek, Hello, Faults,
 Threads, Knock, Curves and Beep carry the version of the system they belong to,
 which is the version of this workspace (`[workspace.package]` in `Cargo.toml`).
 Clock has a version of its own, in the `Cargo.toml` of its folder. `cargo test`
@@ -224,6 +226,8 @@ fn main() -> i32 {
   | `window: "640x400"` | The program has a window, of this size at first. Without this line it writes to whoever started it and has no window, unless it opens one while it runs ([Several windows](#several-windows)). |
   | `window_min: "320x200"` | The window cannot be made smaller than this. |
   | `window_when_read: "no"` | No window when the program is started by one that reads its output, as the Command Prompt does. `Window::open()` is `None` then. `archive` is the example: a window from the File Explorer, lines at the prompt. |
+  | `window_unless: "-c"` | No window when the first argument is this word and the program is started with something to read, or by one that reads what it writes. `Window::open()` is `None` then. `prompt` is the example: `prompt.app -c "..."` is what `sh -c` is elsewhere. |
+  | `prompt: "yes"` | A program without a window that belongs into the Command Prompt. It can be packed and installed, and is started at the prompt by its `id`; chosen in the Menu, on the desktop or in the File Explorer it opens a prompt in which it runs. |
   | `icon` | The picture of the program, in the Menu, on its button of the taskbar, in the File Explorer and on a shortcut to it on the desktop: the name of one of the system's pictures (`"gear"`, `"notepad"`, `"package"` ...), or a drawing on a grid of 64 by 64, as in `clock`, `peek` and `pictures`: layers of one colour (`#RRGGBB`, or `tint` for the colour of text) made of `disc x y r`, `ring x y r w`, `line x1 y1 x2 y2 w`, `block x y w h r` and `outline`. Never an emoji: see the rule below the table. |
   | `single: "yes"` | There is one window of the program at a time: starting it again brings that window to the front. |
   | `opens: "txt, md"` | The endings of the files the program opens; `"*"` for every file. The File Explorer offers the program under "Open with" for them, and hands it the path of the file as its first argument. |
@@ -254,23 +258,23 @@ fn main() -> i32 {
   "Notifications" below), `sound` (playing; see "Sound" below), `power` (the
   battery, the plug, the temperature and the brightness; see "The battery and
   the brightness" below), `mem`, `system` (the computer: its version, its
-  processors, how its memory is used, `system::memory()`), `cpu` (what the
-  processor can do that not every one can), `process` (ending, starting another
-  program, reading what it writes, waiting for it, and `set_level`, by which a
-  program says that nobody waits for its work), `thread` and `sync` (several
-  things at the same time; see "Threads" below), `registry` (the program's own
-  keys, `apps/<id>/...`, and reading the settings of the system), `programs`
-  (what a file says about its program, the programs the system knows, the kind
-  of a file), `packages` (reading, installing and removing packages, who has
-  signed one, and which programs need another: only a program of the system may
-  write where they go; checking a signature takes the feature `signatures`),
-  `library` (opening a library of the system; `web` does it by itself), `net`
-  (the network; see "The network" below). With the feature `float` also
-  `float::math`, and with the feature `web` also `web`, which fetches from the
-  web (see "From the web" below). With the feature `catalogue` also
-  `catalogue`, which fetches the list of what there is on the network, checks
-  who has signed it and says what is newer than what is installed;
-  `update/src/programs.rs` is the example.
+  processors, how its memory is used, `system::memory()`, how many touchpads
+  there are), `cpu` (what the processor can do that not every one can),
+  `process` (ending, starting another program, reading what it writes, waiting
+  for it, and `set_level`, by which a program says that nobody waits for its
+  work), `thread` and `sync` (several things at the same time; see "Threads"
+  below), `registry` (the program's own keys, `apps/<id>/...`, and reading the
+  settings of the system), `programs` (what a file says about its program, the
+  programs the system knows, the kind of a file), `packages` (reading,
+  installing and removing packages, who has signed one, and which programs need
+  another: only a program of the system may write where they go; checking a
+  signature takes the feature `signatures`), `library` (opening a library of the
+  system; `web` does it by itself), `net` (the network; see "The network"
+  below). With the feature `float` also `float::math`, and with the feature
+  `web` also `web`, which fetches from the web (see "From the web" below). With
+  the feature `catalogue` also `catalogue`, which fetches the list of what there
+  is on the network, checks who has signed it and says what is newer than what
+  is installed; `update/src/programs.rs` is the example.
 * With the feature `gui` of the SDK: `gui::window` (the windows, their events,
   drawing into them, menus; see "Several windows" below), `gui::canvas`,
   `painter`, `font`, `theme` and `icons` (the drawing code the desktop itself
@@ -294,19 +298,28 @@ fn main() -> i32 {
   `disk` (the disks as such: a program can read any sector, and write to the
   part it has claimed; Install DuffOS works with it), `usb` (devices on the USB
   that no driver of the system wants: a program takes an interface for itself
-  and moves bytes over it; the list is for every program, and one that is not of
+  and moves bytes over it, or takes the packets of a stream as they come
+  (`Interface::stream`), each with its length and whether something was lost before
+  it; the list is for every program, and one that is not of
   the system takes a device with the word `printer`, `camera` or `usb`;
-  `prompt/src/usb.rs` and `print/src/usb.rs` are the examples), `users` (who uses
+  `prompt/src/usb.rs`, `print/src/usb.rs` and `camera/src/eye.rs` are the examples), `users` (who uses
   the computer, making and changing them, locking the screen, signing out; whoever is needed
   for it is asked by the system, and no password comes by the program),
+  `bluetooth` (how the adapter stands, the devices that are paired and those
+  that are near, looking for some, pairing, connecting and forgetting one;
+  `settings/src/pages/bluetooth.rs` is the example, and it needs no `gui`),
   `rights` (having an administrator asked; see below), `update` (reading,
   checking and writing a new version of the system, `prepare`, which says
   whether the next start can try one that lies in `/System/Versions` and what
   it would cost, `enter`, which has it do so, `versions` and `go_back`, which
   name the ones that are there and return to the one before; `update/` is the
-  example) and, with the feature `permissions`, `permissions` (what each
+  example), with the feature `permissions`, `permissions` (what each
   program asks for and what was said to that; Settings and the Installer work
-  with it).
+  with it), and, with the feature `disk-lock`, `disklock` (whether the disk of
+  the system is encrypted, having its password or its recovery key changed, and
+  the lock of a new encrypted volume; a recovery key as it is written down and
+  typed back. The passwords are asked for by the system; Settings and Install
+  DuffOS work with it).
 * The keys a program is told of are those of the layout the user has chosen:
   `Key::Character` is the letter that came out, whatever key it is on, and
   Ctrl+Z is the key that says Z. The right Alt key, where it brings the third
@@ -484,6 +497,11 @@ for volume in volumes::list()? {
 println!("{}", volumes::of("/Volumes/STICK/notes.txt")?.name);
 ```
 
+* **One that DuffOS has encrypted needs its password** (`needs_password`). A
+  program does nothing about that: `open` has the system ask the user, however
+  long he takes, and answers `Error::Cancelled` if he leaves the question. So a
+  program does not open such a one when nobody is there who has asked for it. It
+  is closed when it is ejected and when the user signs out.
 * **A file cannot be renamed from one volume to another**: `fs::rename` and
   `fs::replace` answer `Error::OtherVolume`. Whoever moves something copies it,
   waits with `fs::sync` until the copy is on its disk, and removes the first
@@ -1073,8 +1091,10 @@ fn main() -> i32 {
   is not random; say so, and do not make a key from the clock instead.
 * `time::utc` is the seconds since the start of 1970 in universal time,
   from a time server if one has answered, else from the clock of the
-  computer and the zone that is set. `time::now` stays what it was: the
-  time as the user reads it.
+  computer and the place or the zone that is set. `time::now` stays what it was: the
+  time as the user reads it. **It jumps**: where there is summer time, an hour is
+  missing in one night of the year and comes twice in another. So measure how long
+  something takes with `time::uptime_ms`, and keep a moment as `time::utc`.
 * `knock.app random` and `knock.app time` show both.
 
 ### The network
@@ -1135,6 +1155,15 @@ fn knock(machine: &str, port: u16, words: &str) -> Result<(), duffos_sdk::Error>
   system uses ("2.4 MB", "1 h 59 min"), and `net::Manual` checks an
   address that a user typed against its mask and its gateway, with a
   sentence for what is wrong. Settings uses both.
+
+### Pipes, other programs, and waiting for several things
+
+`process::Command` starts a program with what it reads, where it writes, its folder and its variables;
+`stream::pipe()` makes a pipe whose ends can be given to it; `io::stdin()` reads what somebody types at the
+prompt, or what comes out of a `|`. `poll::wait` waits for pipes, connections, programs, windows and
+sounds in one call, and says which of them has something. `knock.app all` is the example: it waits for
+machines that connect, for datagrams and for lines that are typed, all at once. `fs::File` is a file that
+stays open: `Options` says for what, `Keep` keeps a part of it from others.
 
 ### From the web
 
@@ -1208,13 +1237,21 @@ second argument names another file to write. What goes in:
   `/Apps/Clock/readme.txt`;
 * the texts of the program in other languages, if it has any:
   `languages/it/clock.txt` of this folder ends up as
-  `/Apps/Clock/languages/it.txt`.
+  `/Apps/Clock/languages/it.txt`;
+* `licences.txt`: which crates of others are in the program, and the texts of
+  their licences, which most of them want beside it. The tool collects them from
+  the folders of the crates (`../DuffOS/crates/licences`). If one has no licence,
+  one that nobody has looked at, or no text of it, there is no package, and
+  `cargo test` says so as well. The programs that are on the volume of the system
+  have theirs in the file of the system, `/System/Apps/licences.txt`. What is
+  taken over into this folder keeps its text beside its `Cargo.toml`, which
+  names the licence.
 
 Nothing about the package is written down twice: its id, name, version
 and the sentence about it are read from the note of the program, which is
 why a program without `id` cannot be packed. A program whose note asks for no
-window cannot be either: what is installed goes into the Menu, and the Menu
-starts windows.
+window cannot be either, unless it says `prompt: "yes"`: what is installed goes into the Menu, and
+the Menu starts windows, or a Command Prompt for such a program.
 
 The file is not compressed. It begins with a signature and the version of
 the format; then come a short text that describes the program, the list
@@ -1358,6 +1395,32 @@ from, or a stick.
 On a live system (the ISO image) the volume is kept in memory: what is
 installed there is gone when the machine is switched off.
 
+## Programs in C
+
+A program that somebody has written in C can be made into one of DuffOS:
+
+```
+cargo xtask port                      # the ports there are, and whether clang is there
+cargo xtask port lua                  # makes lua-5.4.7.duff
+cargo xtask port lua --tests <folder> # fetches the tests of its authors
+```
+
+It fetches the sources from their authors, once, holds them against the sum in `ports/<name>/port.txt`,
+compiles them with clang and links them with the library in `libc/`. **It needs clang**, and `curl` for
+the sources; everything else here needs neither. `cargo xtask help` says what can stand in a `port.txt`.
+The package has the licence of the authors in it, and `licences.txt` for what is in the library.
+
+**What there is**: 298 functions in twelve headers, all of them from the C standard but for `popen`, `pclose`
+and `isatty`. Dates know summer time. What is not there is not
+declared, and `cargo xtask port` names all that a program misses in one line.
+
+**What is not like elsewhere** stands at the head of `libc/src/lib.rs`. In short: `long double` is `double`; there is one
+thread, one locale and a stack of 1 MiB; no signal comes from outside, and writing into a pipe that nobody
+reads is the error `EPIPE`; a file that is open can be neither removed nor renamed; a command that was
+started with `popen` is ended with its program if that is ended from outside. There is no `scanf`, and nothing for
+the network. `system` and `popen` need the permission `programs`, and files outside the folder of the
+program `files`, as for every program (`asks` in `port.txt`).
+
 ## Releases
 
 What is released here are single programs. A
@@ -1368,10 +1431,10 @@ and the version of the program, as the program says them of itself:
 
 There is a release of every program that has a window and is not part of the
 system: Clock, in both versions, and Peek. (Curves is newer than those releases
-and has none yet.) There is none of the twenty programs of the system: they
+and has none yet.) There is none of the twenty-three programs of the system: they
 come with the system, in every image of it, and the Installer refuses a package
 whose program has the id of one of them. Hello, Faults, Threads, Knock and Beep
-ask for no window, and a program that asks for none cannot be packed. The
+ask for no window and do not say that they belong into the prompt, so they cannot be packed. The
 releases `clock-1.0.0` and `clock-1.1.0` are the clock before it had alarms, a
 timer and a stopwatch; `clock-2.0.0` and `clock-2.1.0` are the one of DuffOS
 0.6.0. **The Clock of today has the same two numbers and more in it** (Italian,
@@ -1434,14 +1497,20 @@ scenarios read. What all pages have in common, such as the list at the left,
 Tab and a button that acts when it is let go, is in `page.rs` and `frame.rs`; a
 row that is on or off is in `switch.rs`, and a list to choose from in
 `list.rs`. A new page is such a file and one line in the list `pages!` of
-`pages/mod.rs`, at the place where it is to stand. A page has to fit into the
-smallest window; *Power* can have more than fits, and moves by whole blocks
-(`pages/power.rs`). A page that shows what changes by itself says how often it
-wants to look (`every_ms`); its `tick` gets the `Place`, so it can ask
-something when an answer has come, as *Printers* does. What it stores goes to
-`registry::settings_key(key)`, so that a matter of taste is the user's own. A
-page that stores nothing and asks the system at the click is *Start*
-(`pages/start.rs`). *Users* stays the last one.
+`pages/mod.rs`, at the place where it is to stand. What Welcome asks as well, the
+language, the place and the look, is in the library `choices`, so that both have
+the same lists and keep a choice in the same way. A page has to fit into the
+smallest window. Three can have more than fits: *Power* moves by whole blocks
+(`pages/power.rs`), and so does *Mouse and touchpad* (`pages/pointer.rs`), with
+a bar, as *Network* has one (`pages/network.rs`). A page that shows what changes
+by itself says how often it wants to look (`every_ms`); its `tick` gets the
+`Place`, so it can ask something when an answer has come, as *Printers* does.
+What it stores goes to `registry::settings_key(key)`, so that a matter of taste
+is the user's own. A page that stores nothing and asks the system at the click
+is *Start* (`pages/start.rs`). One that starts something which takes its time
+and shows what has come of it is *Bluetooth* (`pages/bluetooth.rs`), and one
+that has the system ask for a password *Encryption* (`pages/encryption.rs`). A
+new page stands below those there are, so that each keeps its row.
 
 ## How a program is linked
 

@@ -18,6 +18,7 @@
 "Swap {used} of {total} GiB" = "Swap {used} di {total} GiB"
 "{count} of {most}" = "{count} di {most}"
 "off in safe mode" = "modalità provvisoria"
+"adapter not started" = "scheda non avviata"
 
 # Below the table.
 "1 program" = "1 programma"
