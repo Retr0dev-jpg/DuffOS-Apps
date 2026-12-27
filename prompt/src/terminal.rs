@@ -136,6 +136,12 @@ impl Terminal {
         self.stale = true;
     }
 
+    /// Ends the typing without a line: what stands there is gone.
+    pub fn drop_input(&mut self) {
+        self.screen.drop_input();
+        self.stale = true;
+    }
+
     /// Scrolls by rows; positive numbers go back to older output.
     pub fn scroll_by(&mut self, rows: isize) {
         self.screen.scroll_by(rows);

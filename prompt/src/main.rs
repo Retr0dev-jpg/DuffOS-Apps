@@ -14,6 +14,11 @@
 //!
 //! What they write goes to the window, and to the program that has started
 //! this one; the code it ends with is theirs.
+//!
+//! A program that is started here reads what is typed for it, line by line. It
+//! is only asked for when the program wants to read: then a line can be typed
+//! as at the prompt, and Ctrl+D says that no more comes. Everything that is typed
+//! while no program wants it waits for the prompt.
 
 #![no_std]
 #![no_main]
@@ -45,10 +50,12 @@ use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::menu::MenuItem;
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
 use duffos_sdk::lang::{Name, Plain, Say, Word, said, shown, t, tf, tr};
-use duffos_sdk::process::{self, Child, Exit};
+use duffos_sdk::poll::{self, Wait};
+use duffos_sdk::process::{self, Child, Command, Exit};
 use duffos_sdk::registry::{self, Value, key};
 use duffos_sdk::net::{self, Ipv4, Neighbour, Pong, SocketInfo, Status};
 use duffos_sdk::packages::{self, Installed};
+use duffos_sdk::stream::{self, Writer};
 use duffos_sdk::{Error, clipboard, env, io, mem, power, println, rights, system, time, volumes};
 use duffos_shell::editor::{Edit, LineEditor};
 use duffos_shell::net::NetError;
@@ -88,9 +95,13 @@ const COMMANDS: &str = "-c";
 /// command of the shell says it with the same number.
 const WRONG_CALL: i32 = 2;
 
-/// How long the prompt waits for a program to write something before it
-/// looks at the keyboard again, in milliseconds.
-const PROGRAM_WAIT_MS: u64 = 50;
+/// How long the prompt waits for a program before it looks at its window all
+/// the same, in milliseconds: whoever does not for long counts as one that does
+/// not answer. Nothing else waits for this: what a program writes, what it wants to
+/// read and Ctrl+C all end the wait.
+const PROGRAM_WAIT_MS: u64 = 1000;
+/// How long it waits at a time for a program that was told to end.
+const ENDING_WAIT_MS: u64 = 50;
 
 // The items of the menu that a right click shows.
 const MENU_COPY: u16 = 1;
@@ -191,11 +202,25 @@ struct Session {
     /// prompt takes: asked once, when they come. `None` while nothing is
     /// carried over it.
     takes: Option<bool>,
+    /// Ctrl+C was pressed while a line was typed for a program.
+    cancelled: bool,
     /// The program that was started at the prompt and is not over yet.
-    program: Option<Child>,
+    program: Option<Running>,
     /// What the next start was asked for before a command asked for something else. `None`
     /// if none has.
     next_before: Option<Option<NextStart>>,
+}
+
+/// A program that was started at the prompt.
+struct Running {
+    child: Child,
+    /// What it reads goes in here. `None` once nothing more comes, or it does not read any more.
+    input: Option<Writer>,
+    /// The line that is typed for it, and those that were before.
+    editor: LineEditor,
+    /// It wants to read, and somebody can type a line for it.
+    is_typing: bool,
+    is_told_to_end: bool,
 }
 
 /// An error of the network as the commands tell them apart.
@@ -267,7 +292,10 @@ impl Env for Session {
         self.terminal.render_if_due();
         // That the window is to be closed is only heard once, and it holds
         // for everything that would still run.
-        self.closing || self.terminal.window().take_interrupt()
+        let is_told = core::mem::take(&mut self.cancelled) || self.closing;
+        // What is typed for a program goes to its line, and Ctrl+C can copy a text there.
+        let is_typing = self.program.as_ref().is_some_and(|running| running.is_typing);
+        is_told || !is_typing && self.terminal.window().take_interrupt()
     }
 
     fn kernel_log(&mut self) -> String {
@@ -373,23 +401,38 @@ impl Env for Session {
     }
 
     fn start_program(&mut self, path: &str, arguments: &[String], folder: &str) -> Result<(), String> {
-        // A program starts in the folder of the one that starts it, and
-        // that is to be the folder the prompt shows. If that folder is
-        // gone, the program starts where the last one did.
+        // The program starts in the folder that the prompt shows. If that is
+        // gone, it starts where the last one did.
         let _ = env::set_folder(folder);
         let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
         // Everything typed so far was meant for the prompt; Ctrl+C from
         // here on is meant for the program.
-        let child = process::spawn(path, &arguments, true).map_err(process::describe)?;
-        self.program = Some(child);
+        let (reader, writer) = stream::terminal().map_err(process::describe)?;
+        let child = Command::new(path).args(&arguments).stdin(&reader).capture().start().map_err(process::describe)?;
+        self.program = Some(Running {
+            child,
+            input: Some(writer),
+            editor: LineEditor::new(),
+            is_typing: false,
+            is_told_to_end: false,
+        });
         Ok(())
     }
 
     fn read_program(&mut self, buffer: &mut [u8]) -> ProgramRead {
-        let Some(child) = &self.program else {
+        let Some(running) = &self.program else {
             return ProgramRead::Ended(ProgramEnd::Killed);
         };
-        match child.read_output(buffer, PROGRAM_WAIT_MS) {
+        let mut wait_ms = ENDING_WAIT_MS;
+        if !running.is_told_to_end {
+            match self.wait_for_program() {
+                Found::Output => wait_ms = 0,
+                Found::Nothing => return ProgramRead::Nothing,
+                Found::Typed => return ProgramRead::Typed,
+            }
+        }
+        let read = self.program.as_ref().map_or(Ok(None), |running| running.child.read_output(buffer, wait_ms));
+        match read {
             Ok(Some(0)) => {
                 // A program that writes nothing leaves the window as it is.
                 self.terminal.render_if_due();
@@ -399,17 +442,21 @@ impl Env for Session {
             // It is over, and everything it wrote has been read. The
             // answer to the wait comes when the memory of the program is
             // back: what is typed next finds the system as it was before.
-            Ok(None) | Err(_) => ProgramRead::Ended(match self.program.take().map(Child::wait) {
-                Some(Ok(Exit::Exited(code))) => ProgramEnd::Exited(code),
-                Some(Ok(Exit::Faulted(reason))) => ProgramEnd::Faulted(reason),
-                _ => ProgramEnd::Killed,
-            }),
+            Ok(None) | Err(_) => {
+                self.stop_typing();
+                ProgramRead::Ended(match self.program.take().map(|running| running.child.wait()) {
+                    Some(Ok(Exit::Exited(code))) => ProgramEnd::Exited(code),
+                    Some(Ok(Exit::Faulted(reason))) => ProgramEnd::Faulted(reason),
+                    _ => ProgramEnd::Killed,
+                })
+            }
         }
     }
 
     fn end_program(&mut self) {
-        if let Some(child) = &self.program {
-            let _ = child.kill();
+        if let Some(running) = &mut self.program {
+            running.is_told_to_end = true;
+            let _ = running.child.kill();
         }
     }
 
@@ -574,6 +621,16 @@ enum Typed {
     End,
 }
 
+/// What ended the wait for a program.
+enum Found {
+    /// It has written something, or is over.
+    Output,
+    /// Nothing that the shell has to do with. It is to look whether Ctrl+C was pressed.
+    Nothing,
+    /// A line was typed for it.
+    Typed,
+}
+
 /// How the typing of a line came to its end.
 enum Line {
     /// With Enter.
@@ -592,6 +649,7 @@ impl Session {
             selecting: false,
             hands_on,
             closing: false,
+            cancelled: false,
             takes: None,
             program: None,
             next_before: None,
@@ -641,12 +699,127 @@ impl Session {
         }
     }
 
-    /// Ends the line that was being typed after Ctrl+C, and shows that.
-    fn cancel(&mut self, text: &str) {
-        let shown = format!("{text}^C");
+    /// Waits until the program in front writes something, and lets the user type if it wants to read.
+    fn wait_for_program(&mut self) -> Found {
+        let Some(running) = &self.program else {
+            return Found::Output;
+        };
+        let window = self.terminal.window().clone();
+        let mut things = alloc::vec![Wait::to_read(&running.child)];
+        if let Some(input) = &running.input {
+            // What is typed while the program does not read is not looked at here: it is for the prompt.
+            match running.is_typing {
+                true => things.extend([Wait::for_the_end(input), Wait::to_read(&*window)]),
+                false => things.push(Wait::to_be_asked(input)),
+            }
+        }
+        // Before anybody waits, what was written last is shown.
+        let happened = match poll::wait(&mut things, 0) {
+            Ok(0) => {
+                self.terminal.render();
+                poll::wait(&mut things, PROGRAM_WAIT_MS)
+            }
+            happened => happened,
+        };
+        let has_output = things[0].can_read();
+        let (is_asked, does_not_read) = things.get(1).map_or((false, false), |input| (input.is_asked(), input.has_ended()));
+        let has_events = things.get(2).is_some_and(Wait::can_read);
+        drop(things);
+        if happened.is_err() {
+            return Found::Nothing;
+        }
+        // Whoever types is heard, however much the program writes meanwhile.
+        if has_events && !does_not_read {
+            let found = self.type_for_program(&window);
+            if !(has_output && matches!(found, Found::Nothing)) {
+                return found;
+            }
+        }
+        // The question before the answer.
+        if has_output {
+            return Found::Output;
+        }
+        if does_not_read {
+            self.stop_typing();
+        } else if is_asked && let Some(running) = &mut self.program {
+            running.is_typing = true;
+            self.terminal.set_input("", 0);
+            self.mirror.prompt("");
+        }
+        Found::Nothing
+    }
+
+    /// Nothing more can be typed for the program in front: it is over, or does not read any more. What
+    /// was not entered is gone.
+    fn stop_typing(&mut self) {
+        if let Some(running) = &mut self.program {
+            running.input = None;
+            if core::mem::take(&mut running.is_typing) {
+                self.terminal.drop_input();
+            }
+        }
+    }
+
+    /// Takes what was typed for the program in front. Only one line: whether there is to be another one is
+    /// for the program to say.
+    fn type_for_program(&mut self, window: &Window) -> Found {
+        while let Some(event) = window.next_event_timeout(0) {
+            let typed = self.at_the_prompt(event);
+            let Some(running) = &mut self.program else {
+                break;
+            };
+            let editor = &mut running.editor;
+            let edit = match typed {
+                Typed::End => {
+                    self.closing = true;
+                    break;
+                }
+                Typed::Nothing => continue,
+                Typed::Paste(text) => editor.insert(&text),
+                Typed::Key(key) if key.pressed && key.is_ctrl('d') => {
+                    // What stands there goes as well: it is the last line, which nobody has ended.
+                    let text = editor.text();
+                    if let Some(input) = running.input.take() {
+                        let _ = input.write_timeout(text.as_bytes(), 0);
+                    }
+                    running.is_typing = false;
+                    self.end_typing(&text, "^D");
+                    return Found::Typed;
+                }
+                Typed::Key(key) => editor.handle(&key),
+            };
+            match edit {
+                Edit::Nothing => {}
+                Edit::Changed => self.terminal.set_input(&editor.text(), editor.cursor()),
+                Edit::Submitted(line) => {
+                    running.is_typing = false;
+                    if let Some(input) = &running.input {
+                        // It asks because nothing was there, so there is room and no reason to wait. If
+                        // it does not read any more, that is what is found next.
+                        let _ = input.write_timeout(format!("{line}\n").as_bytes(), 0);
+                    }
+                    self.terminal.end_input();
+                    self.mirror.entered(&line);
+                    return Found::Typed;
+                }
+                Edit::Cancelled(_) => {
+                    // The shell says what has happened, and ends the program.
+                    running.is_typing = false;
+                    self.cancelled = true;
+                    self.terminal.end_input();
+                    return Found::Typed;
+                }
+            }
+        }
+        Found::Nothing
+    }
+
+    /// Ends the line that was being typed after a key that does that, and shows it: `^C`, `^D`.
+    fn end_typing(&mut self, text: &str, key: &str) {
+        let shown = format!("{text}{key}");
         self.terminal.set_input(&shown, shown.chars().count());
         self.terminal.end_input();
-        self.mirror.entered("^C");
+        self.mirror.entered(key);
     }
 
     /// Deals with something that happened to the window while the prompt
@@ -863,7 +1036,7 @@ fn prompt(mut session: Session) -> i32 {
             Line::Entered(line) if env::is_crash_test() && crash::command(&line, &mut session) => Outcome::Continue,
             Line::Entered(line) => shell.execute(&line, &mut session),
             Line::Cancelled(text) => {
-                session.cancel(&text);
+                session.end_typing(&text, "^C");
                 shell.cancel();
                 Outcome::Continue
             }
