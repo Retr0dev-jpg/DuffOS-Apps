@@ -842,8 +842,9 @@ mod tests {
             workspace.add(&mut parts, &programs.map(|program| program.package.as_str()).collect::<Vec<_>>(), target).unwrap();
         }
         let page = parts.page("All of it").unwrap();
-        // One of the encrypted connections, one that was taken over, and the fonts in that.
-        for there in ["\nrustls 0.23.49 ", "\nhayro-font 0.6.0 ", "Copyright 2014 PDFium Authors."] {
+        // One of the encrypted connections, one that was taken over, the fonts in that, and the list its names of
+        // letters are from.
+        for there in ["\nrustls 0.23.49 ", "\nhayro-font 0.6.0 ", "Copyright 2014 PDFium Authors.", "Copyright 2002-2019 Adobe "] {
             assert!(page.contains(there), "{there}");
         }
 

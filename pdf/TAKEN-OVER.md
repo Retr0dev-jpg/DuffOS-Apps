@@ -11,6 +11,9 @@ here with few changes. The third crate of hayro that DuffOS uses, `hayro-syntax`
 Both come from <https://github.com/LaurenzV/hayro> and may be used under the Apache License 2.0 or the MIT License, whichever one likes; both texts are in each folder. The fonts in `font/assets` stand in for the 14 fonts that a document may use without bringing
 them. They are those of PDFium, by Foxit, under a licence of the BSD kind that is beside them.
 
+`font/LICENSE_AGL` is not from the crate; it was put there by us. The names of letters in `font/src/generated/glyph_names.rs` are those of the Adobe Glyph List: all 4,281 names of the list are in it, each with the same letters (compared with the list that `read-fonts` 0.47.0 has in its folder
+`data`). That list wants its text beside a program, and the crate does not say where it has the names from. The text is the one at the top of the list. The table has 127 names more, which are not in the list, and the crate says nothing about those either.
+
 `lite` is ours: the few things the two ask the standard library for, made of `core`, `alloc`, `libm` and `once_cell`.
 
 **When these copies can go:** as soon as the two crates work without the standard library themselves. Then `pdf/Cargo.toml` names them as it names `hayro-syntax` now, and what is listed below under *By hand* is either in them or is asked of them.
