@@ -66,6 +66,7 @@
 "{menu} A shortcut could not be put on the desktop. {why}" = "{menu} Sul desktop non si è potuto mettere un collegamento. {why}"
 "{name} {version} was not installed" = "{name} {version} non è stato installato"
 "This package cannot be installed" = "Questo pacchetto non si può installare"
+"{done} What an earlier program had saved under the same name is in {folder} now." = "{done} Quello che un programma precedente aveva salvato con lo stesso nome ora è in {folder}."
 "{done} Its maker could not be remembered: {why}." = "{done} Non si è potuto ricordare l'autore: {why}."
 "Nothing was changed." = "Non è stato modificato nulla."
 "No program can be installed right now" = "Al momento non si può installare nessun programma"

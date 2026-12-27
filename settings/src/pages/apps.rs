@@ -23,7 +23,7 @@ use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Dialog, Look};
 use duffos_sdk::lang::{Name, Plain, locale, said, shown, t, tf, tr, tr_name};
-use duffos_sdk::packages::{self, Installed};
+use duffos_sdk::packages::{self, Installed, Kept};
 use duffos_sdk::registry::system::Settings;
 use duffos_sdk::{Error, rights, test_line};
 use files::{Disk, installed};
@@ -192,9 +192,20 @@ impl Apps {
             question.push(' ');
             question.push_str(&tf!("It is needed by {programs}.", programs = several::listed(&others)));
         }
-        if place.tell(self, Dialog::confirm(tr(UNINSTALL), &question, &[tr(UNINSTALL), tr("Cancel")])) != 0 {
+        let kept = packages::kept_by(&program.id);
+        if let Some((folder, ..)) = &kept {
+            question.push(' ');
+            question.push_str(&tf!("What it has saved in {folder} stays, unless you say so here.", folder = folder));
+        }
+        let mut dialog = Dialog::confirm(tr(UNINSTALL), &question, &[tr(UNINSTALL), tr("Cancel")]);
+        if let Some((_, files, bytes)) = kept {
+            let words = tf!("Delete its files as well ({files})", files = held_shown((files, bytes)));
+            dialog = dialog.tick(&words, false);
+        }
+        if place.run(self, &mut dialog) != 0 {
             return;
         }
+        let kept = if dialog.ticked() { Kept::Delete } else { Kept::Stay };
         // The page as it is without the dialog, should there be a question now.
         place.draw(self);
         // Its folder and the line in the Menu are everybody's.
@@ -203,11 +214,19 @@ impl Apps {
             test_line!("settings", "left {} alone: no administrator has allowed it", program.id);
             return;
         }
-        match installed::take_off(&program, "Settings") {
+        match installed::take_off(&program, kept, "Settings") {
             Ok(gone) => {
                 test_line!("settings", "uninstalled {} {}", program.id, version);
                 if !gone.shortcuts.is_empty() {
                     test_line!("settings", "took off the desktop: {}", gone.shortcuts.join(", "));
+                }
+                if let Some(why) = gone.kept {
+                    let text = tf!(
+                        "{name} was taken off the system. What it has saved could not all be deleted: {error}.",
+                        name = called,
+                        error = shown(&why)
+                    );
+                    place.tell(self, Dialog::message(tr(UNINSTALL), &text).warning());
                 }
                 if let Some(left) = gone.left {
                     let text = tf!(
