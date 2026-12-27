@@ -113,15 +113,18 @@ COMMANDS:
                a Cargo.toml and a src/main.rs that opens a window, its name
                in the workspace and a line in programs.txt. <name> is the
                id of the program: small letters, digits and \"-\"
-    port [<name> [<file>]]
+    port [<name> [<file> | --tests <folder> | --look [--tests]]]
                Make a program of DuffOS of one that others have written in C:
                ports/<name>/port.txt says where its sources are, which sum they
                have and how they are compiled. They are fetched once and kept in
                target/ports/<id>, where the program is written to as well, and to
                <file> if that is given. This needs clang, and nothing else here
                does. In the place of <name> the way to another folder with a
-               port.txt can stand. Without <name> it says which ports there are,
-               and whether clang is there
+               port.txt can stand. A <file> that ends in .duff gets the package.
+               With --tests the tests that its authors have made for it are
+               put into <folder>; with --look it says whether everything that is
+               needed is here, and fetches nothing. Without <name> it says which
+               ports there are, and whether clang is there
     words      Say which texts of the programs and of the system have no
                translation in one of the languages in the folders
                `languages`, and what is wrong in the files there
@@ -703,6 +706,9 @@ fn run() -> Result<()> {
         ["published", file] => published(Path::new(file))?,
         ["new", id] => new(id)?,
         ["port"] => port::look()?,
+        ["port", what, "--tests", folder] => port::tests(what, folder)?,
+        ["port", what, "--look"] => port::look_at(what, false)?,
+        ["port", what, "--look", "--tests"] => port::look_at(what, true)?,
         ["port", what] => port::port(what, None)?,
         ["port", what, file] => port::port(what, Some(file))?,
         ["words"] => words()?,

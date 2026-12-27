@@ -5,7 +5,7 @@
 //!
 //! ```text
 //! id = lua                         what its note says of the program: these three have to be there, and
-//! name = Lua                       `about`, `window`, `icon`, `asks` and the others that a note has may be
+//! name = Lua                       `about`, `prompt`, `icon`, `asks` and the others that a note has may be
 //! version = 5.4.7
 //! address = https://.../lua.tar.gz where the sources come from, and the sum they must have
 //! sha256 = 9fbf5e28...
@@ -14,11 +14,15 @@
 //! switches = -DLUA_COMPAT_5_3      what the compiler is told besides
 //! licence = MIT                    under which it may be handed on, and the file among what was
 //! licence_file = lua-5.4.7/COPYING unpacked that says so, which goes into the package
+//! licence_begins = Copyright (C)   if it is a comment in that file: the words that it begins with
+//! tests_address = https://...      where the tests come from that its authors have made for it, and
+//! tests_sha256 = 8a4898ff...       their sum. They are fetched only by who asks for them
 //! ```
 //!
 //! Without `address` the sources lie beside `port.txt`. The program is written to `target/ports/<id>`, and
-//! its package beside it, if it has a window: only those can be installed. No source of a port is in this repository, and no
-//! program of DuffOS needs one, so nobody who builds DuffOS needs a compiler for C or fetches anything.
+//! its package beside it, if it has a window or belongs into the Command Prompt (`prompt = yes`): only those can be
+//! installed. No source of a port is in this repository, and no program of DuffOS needs one, so nobody who builds DuffOS
+//! needs a compiler for C or fetches anything.
 //!
 //! The library for C, which is in Rust (`libc`), is built as every program with floating-point numbers is. The
 //! sources are compiled with clang, which knows this processor without any system around it on every machine, and are
@@ -64,8 +68,8 @@ const MOST_UNPACKED: u64 = 2 << 30;
 const LICENCE_FILE: &str = "licence.txt";
 
 /// What a note says of its program that a port can say as well.
-const NOTE_KEYS: [&str; 12] =
-    ["id", "name", "version", "about", "window", "window_min", "single", "opens", "icon", "asks", "share", "needs"];
+const NOTE_KEYS: [&str; 13] =
+    ["id", "name", "version", "about", "window", "window_min", "single", "prompt", "opens", "icon", "asks", "share", "needs"];
 
 /// What clang is told for every program.
 const SWITCHES: [&str; 12] = [
@@ -107,10 +111,13 @@ struct Source {
 struct Port {
     /// Nothing if the sources lie beside it.
     source: Option<Source>,
+    /// The tests of its authors, if they have some that DuffOS is held against.
+    tests: Option<Source>,
     folder: String,
     files: Vec<String>,
     switches: Vec<String>,
     licence_file: Option<String>,
+    licence_begins: Option<String>,
     /// The lines of the note, without those that this tool adds.
     note: Vec<(String, String)>,
 }
@@ -134,9 +141,41 @@ fn is_archive(address: &str) -> bool {
     [".tar.gz", ".tgz"].iter().any(|ending| address.ends_with(ending))
 }
 
+impl Source {
+    /// What the two lines say about it. `front` is what their keys begin with.
+    fn of(address: Option<String>, sum: Option<String>, front: &str) -> std::result::Result<Option<Self>, String> {
+        match (address, sum) {
+            (None, None) => Ok(None),
+            (Some(address), Some(sum)) => {
+                if !address.starts_with("https://") || !is_archive(&address) {
+                    return Err(format!("`{front}address` begins with \"https://\" and ends with \".tar.gz\" or \".tgz\""));
+                }
+                let sum = sum_in(&sum).ok_or_else(|| format!("`{front}sha256` is a sum of 64 digits, from 0 to f"))?;
+                Ok(Some(Self { address, sum }))
+            }
+            _ => Err(format!("`{front}address` and `{front}sha256` belong together: what is fetched is held against its sum")),
+        }
+    }
+
+    /// The file it is kept in below the folder of the port.
+    fn file(&self, made: &Path) -> PathBuf {
+        made.join(self.address.rsplit('/').next().unwrap_or("sources.tar.gz"))
+    }
+
+    /// The archive as it was fetched before, or put there by hand. Nothing if there is none, or if it is not what it should be: that
+    /// is said then.
+    fn kept(&self, made: &Path) -> Option<Vec<u8>> {
+        let file = self.file(made);
+        let bytes = fs::read(&file).ok()?;
+        check_the_sum(&bytes, &self.sum, &file.display().to_string()).inspect_err(|why| println!("{why}")).ok()?;
+        Some(bytes)
+    }
+}
+
 impl Port {
     fn parse(text: &str) -> std::result::Result<Self, String> {
         let (mut address, mut sum, mut folder, mut licence, mut licence_file) = (None, None, None, None, None);
+        let (mut tests_address, mut tests_sum, mut licence_begins) = (None, None, None);
         let (mut files, mut switches, mut note): (Vec<String>, Vec<String>, Vec<(String, String)>) = Default::default();
         for (index, line) in text.lines().enumerate() {
             let line = line.trim();
@@ -161,9 +200,12 @@ impl Port {
                 }
                 "address" => &mut address,
                 "sha256" => &mut sum,
+                "tests_address" => &mut tests_address,
+                "tests_sha256" => &mut tests_sum,
                 "folder" => &mut folder,
                 "licence" => &mut licence,
                 "licence_file" => &mut licence_file,
+                "licence_begins" => &mut licence_begins,
                 key if NOTE_KEYS.contains(&key) => {
                     if note.iter().any(|(other, _)| other == key) {
                         return Err(wrong("this was said before"));
@@ -178,21 +220,13 @@ impl Port {
             }
         }
         let port = Self {
-            source: match (address, sum) {
-                (None, None) => None,
-                (Some(address), Some(sum)) => {
-                    if !address.starts_with("https://") || !is_archive(&address) {
-                        return Err("`address` begins with \"https://\" and ends with \".tar.gz\" or \".tgz\"".into());
-                    }
-                    let sum = sum_in(&sum).ok_or("`sha256` is a sum of 64 digits, from 0 to f")?;
-                    Some(Source { address, sum })
-                }
-                _ => return Err("`address` and `sha256` belong together: what is fetched is held against its sum".into()),
-            },
+            source: Source::of(address, sum, "")?,
+            tests: Source::of(tests_address, tests_sum, "tests_")?,
             folder: folder.unwrap_or_default(),
             files,
             switches,
             licence_file,
+            licence_begins,
             note,
         };
         port.check(licence.is_some())?;
@@ -223,6 +257,9 @@ impl Port {
         };
         if let Some(file) = self.licence_file.as_ref().filter(|file| !is_inside(file)) {
             return Err(format!("{file:?} is no `licence_file` inside of the sources"));
+        }
+        if self.licence_begins.is_some() && self.licence_file.is_none() {
+            return Err("`licence_begins` says where the licence is in the `licence_file`, and that is not named".into());
         }
         if let Some(file) = self.files.iter().find(|file| !is_inside(file) || !file.ends_with(".c")) {
             return Err(format!("{file:?} is no file that can be compiled: its name ends with \".c\", and it lies in the folder"));
@@ -291,15 +328,11 @@ fn check_the_sum(bytes: &[u8], wanted: &Sum, from: &str) -> std::result::Result<
 
 /// The archive with the sources: the one that was fetched before, if it is still what it should be, and otherwise a new one.
 fn fetch(source: &Source, into: &Path) -> Result<Vec<u8>> {
-    let name = source.address.rsplit('/').next().unwrap_or("sources.tar.gz");
-    let file = into.join(name);
-    if let Ok(bytes) = fs::read(&file) {
-        match check_the_sum(&bytes, &source.sum, &file.display().to_string()) {
-            Ok(()) => return Ok(bytes),
-            Err(why) => println!("{why} It is fetched again."),
-        }
+    if let Some(bytes) = source.kept(into) {
+        return Ok(bytes);
     }
-    let part = into.join(format!("{name}.part"));
+    let file = source.file(into);
+    let part = file.with_added_extension("part");
     println!("Fetching {} ...", source.address);
     let mut curl = Command::new("curl");
     curl.args(["--fail", "--location", "--silent", "--show-error", "--proto", "=https", "--max-filesize", &MOST_PACKED.to_string()]);
@@ -509,8 +542,7 @@ fn names(apps: &Path) -> Vec<String> {
     names
 }
 
-/// `cargo xtask port` without a name: says what there is, and whether the compiler is there. (The tests of the system ask this
-/// before they make a program in C.)
+/// `cargo xtask port` without a name: says what there is, and whether the compiler is there.
 pub fn look() -> Result<()> {
     let names = names(&folder());
     println!("Ports: {}", if names.is_empty() { "none yet".into() } else { names.join(", ") });
@@ -533,15 +565,32 @@ fn folder_of(what: &str, apps: &Path) -> Result<PathBuf> {
     .into())
 }
 
-/// Makes the package of a program, with the licence of what it is made of.
-fn package(port: &Port, program: &Path, top: &Path, made: &Path, apps: &Path) -> Result<()> {
+/// The comment in a source from the line on that begins with these words, without the signs that make it one.
+fn comment_in(source: &str, begins: &str) -> Option<String> {
+    let words = |line: &'_ str| line.trim_start_matches([' ', '/', '*']).trim_end().to_string();
+    let mut lines = source.lines().skip_while(|line| !words(line).starts_with(begins)).peekable();
+    lines.peek()?;
+    let comment: Vec<String> = lines.take_while(|line| !line.contains("*/")).map(words).collect();
+    Some(comment.join("\n") + "\n")
+}
+
+/// Makes the package of a program, with the licence of what it is made of, and returns its file. Nothing if there can be none.
+fn package(port: &Port, program: &Path, top: &Path, made: &Path, apps: &Path) -> Result<Option<PathBuf>> {
     let beside = empty_folder(made.join("package"))?;
     if let Some(licence) = &port.licence_file {
-        fs::copy(top.join(licence), beside.join(LICENCE_FILE)).map_err(|error| format!("cannot copy {licence}: {error}"))?;
+        let mut text = fs::read(top.join(licence)).map_err(|error| format!("cannot read {licence}: {error}"))?;
+        if let Some(begins) = &port.licence_begins {
+            let comment = comment_in(&String::from_utf8_lossy(&text), begins);
+            text = comment.ok_or_else(|| format!("there is no {begins:?} in {licence}, where the licence should begin"))?.into();
+        }
+        fs::write(beside.join(LICENCE_FILE), text)?;
     }
-    if port.said("window").is_none() {
-        println!("    no package: its note asks for no window, and only a program with a window can be installed");
-        return Ok(());
+    if !duffos_exe::Manifest::new(&port.note_text()).is_for_the_menu() {
+        println!(
+            "    no package: its note neither asks for a window nor says that it belongs into the Command Prompt \
+             (`prompt = yes`), and only such programs can be installed"
+        );
+        return Ok(None);
     }
     // The library for C has parts of others in it as well.
     let licences = duffos_licences::of_a_program(apps, LIBRARY_PACKAGE, TARGET_FLOAT, LIBRARY_NAME)?;
@@ -551,22 +600,61 @@ fn package(port: &Port, program: &Path, top: &Path, made: &Path, apps: &Path) ->
     fs::write(&file, &packed.bytes)?;
     println!("{} ({} KiB), with {}", file.display(), packed.bytes.len().div_ceil(1024), packed.files.join(", "));
     sign(apps, &file)?;
+    Ok(Some(file))
+}
+
+/// A port that somebody has named: the folder with its `port.txt`, what that says, and the folder where everything
+/// is that was fetched and made for it.
+fn find(what: &str, apps: &Path) -> Result<(PathBuf, Port, PathBuf)> {
+    let own = folder_of(what, apps)?;
+    let file = own.join(PORT_FILE);
+    let port = Port::parse(&fs::read_to_string(&file)?).map_err(|why| format!("{}: {why}", file.display()))?;
+    let made = std::path::absolute(target_folder(apps).join(PORTS_FOLDER).join(port.said("id").unwrap_or_default()))?;
+    fs::create_dir_all(&made)?;
+    Ok((own, port, made))
+}
+
+/// Says whether a port can be made here without anything that would have to be fetched or installed first, and with `tests` the
+/// same about the tests of its authors. The tests of the system ask this before they want one: they fetch nothing.
+pub fn look_at(what: &str, tests: bool) -> Result<()> {
+    let (_, port, made) = find(what, &folder())?;
+    println!("Port: {}", port.said("id").unwrap_or_default());
+    let (source, call) = if tests { (&port.tests, " --tests <folder>") } else { (&port.source, "") };
+    match source {
+        Some(source) if source.kept(&made).is_none() => {
+            return Err(format!("{} was not fetched yet: `cargo xtask port {what}{call}` does that", source.address).into());
+        }
+        None if tests => return Err(no_tests(&port).into()),
+        _ => {}
+    }
+    if !tests {
+        find_clang()?;
+    }
     Ok(())
 }
 
-/// Makes the program of a port, and its package if it can have one. With `copy`, the program is written there as well.
+fn no_tests(port: &Port) -> String {
+    format!("the {PORT_FILE} of {} names no tests of its authors", port.said("id").unwrap_or_default())
+}
+
+/// Puts the tests that its authors have made for the program of a port into the folder `into`, which is there or not.
+pub fn tests(what: &str, into: &str) -> Result<()> {
+    let (_, port, made) = find(what, &folder())?;
+    let source = port.tests.as_ref().ok_or_else(|| no_tests(&port))?;
+    let archive = fetch(source, &made)?;
+    unpack(&archive, Path::new(into)).map_err(|error| format!("{} cannot be unpacked: {error}", source.address).into())
+}
+
+/// Makes the program of a port, and its package if it can have one. With `copy`, the program is written there as well, or the
+/// package if the name ends as that of one.
 pub fn port(what: &str, copy: Option<&str>) -> Result<()> {
-    let apps = folder();
-    let own = folder_of(what, &apps)?;
-    let file = own.join(PORT_FILE);
-    let port = Port::parse(&fs::read_to_string(&file)?).map_err(|why| format!("{}: {why}", file.display()))?;
     // Before anything is fetched or built.
     let clang = find_clang()?;
+    let apps = folder();
     check_target(&apps, TARGET_FLOAT)?;
 
+    let (own, port, made) = find(what, &apps)?;
     let id = port.said("id").unwrap_or_default();
-    let made = std::path::absolute(target_folder(&apps).join(PORTS_FOLDER).join(id))?;
-    fs::create_dir_all(&made)?;
     let top = match &port.source {
         Some(source) => {
             let archive = fetch(source, &made)?;
@@ -588,10 +676,13 @@ pub fn port(what: &str, copy: Option<&str>) -> Result<()> {
     check(&code).map_err(|why| format!("{}: {why}", program.display()))?;
     look_for_the_place(&program, &apps);
     println!("{} ({} KiB)", program.display(), code.len().div_ceil(1024));
+    let package = package(&port, &program, &top, &made, &apps)?;
     if let Some(copy) = copy {
-        fs::write(copy, &code).map_err(|error| format!("cannot write {copy}: {error}"))?;
+        let is_package = Path::new(copy).extension().is_some_and(|ending| ending == duffos_pack::ENDING);
+        let from = if is_package { package.ok_or("only a program that can be installed has a package")? } else { program };
+        fs::copy(from, copy).map_err(|error| format!("cannot write {copy}: {error}"))?;
     }
-    package(&port, &program, &top, &made, &apps)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -612,6 +703,8 @@ mod tests {
         switches = -DLUA_COMPAT_5_3 -O3\n\
         licence = MIT\n\
         licence_file = lua-5.4.7/doc/licence.html\n\
+        tests_address = https://example.org/tests/lua.tgz\n\
+        tests_sha256 = ff0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\n\
         about = A language = a library.\n";
 
     /// The text of a port in which this line stands in the place of the one with the same key.
@@ -641,6 +734,10 @@ mod tests {
             "abi = 1\nid = lua\nname = Lua\nversion = 5.4.7\nabout = A language = a library.\nasks = nothing\n"
         );
         assert!(Port::parse(&with("asks = files")).unwrap().note_text().ends_with("asks = files\n"));
+        assert!(Port::parse(&with("prompt = yes")).unwrap().note_text().contains("\nprompt = yes\n"));
+        let tests = port.tests.as_ref().unwrap();
+        assert_eq!((tests.address.as_str(), tests.sum[0]), ("https://example.org/tests/lua.tgz", 255));
+        assert_eq!(tests.file(Path::new("made")), Path::new("made/lua.tgz"));
         // Without an address the sources lie beside it.
         let own = Port::parse("id = a\nname = A\nversion = 1\nlicence = ours\nfiles = a.c\n").unwrap();
         assert_eq!((own.source, own.folder.as_str(), own.switches.len()), (None, "", 0));
@@ -651,7 +748,9 @@ mod tests {
         for (line, why) in [
             ("address = http://example.org/lua.tar.gz", "https://"),
             ("address = https://example.org/lua.zip", ".tar.gz"),
-            ("sha256 = 0001", "64 digits"),
+            ("sha256 = 0001", "`sha256` is a sum of 64 digits"),
+            ("tests_address = http://example.org/tests.tgz", "`tests_address` begins"),
+            ("tests_sha256 = 0001", "`tests_sha256` is a sum of 64 digits"),
             ("sha256 = 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1D1E1x", "64 digits"),
             ("id = Lua", "is no `id`"),
             ("version = 5.4 beta", "is no `version`"),
@@ -675,14 +774,26 @@ mod tests {
             ("files", "no `files`"),
             ("sha256", "belong together"),
             ("address", "belong together"),
+            ("tests_address", "`tests_address` and `tests_sha256` belong together"),
         ] {
             let text: Vec<&str> = LUA.lines().filter(|line| !line.starts_with(key)).collect();
             let error = Port::parse(&text.join("\n")).unwrap_err();
             assert!(error.contains(why), "{key}: {error}");
         }
         for twice in ["id = lua", "folder = src", "licence = MIT"] {
-            assert_eq!(Port::parse(&format!("{LUA}{twice}\n")).unwrap_err(), "line 15: this was said before");
+            assert_eq!(Port::parse(&format!("{LUA}{twice}\n")).unwrap_err(), "line 17: this was said before");
         }
+    }
+
+    #[test]
+    fn a_licence_can_be_a_comment_in_a_source() {
+        let source = "#define SAID \"Copyright (C) 1994\"\n/****\n* Copyright (C) 1994 Lua.org.\n*\n* Permission is\n*   granted.\n****/\nint b;\n";
+        assert_eq!(comment_in(source, "Copyright (C)").unwrap(), "Copyright (C) 1994 Lua.org.\n\nPermission is\ngranted.\n");
+        assert_eq!(comment_in(source, "Copyleft"), None);
+        let port = |licence: &str| Port::parse(&with(licence));
+        assert_eq!(port("licence_begins = Copyright (C)").unwrap().licence_begins.as_deref(), Some("Copyright (C)"));
+        let nowhere = format!("{}\nlicence_begins = x\n", LUA.replace("licence_file", "# "));
+        assert!(Port::parse(&nowhere).unwrap_err().contains("not named"));
     }
 
     #[test]
@@ -697,6 +808,9 @@ mod tests {
         fs::write(folder.join("a.tgz"), b"right").unwrap();
         let source = Source { address: "https://example.org/a.tgz".into(), sum };
         assert_eq!(fetch(&source, &folder).unwrap(), b"right");
+        // And another one is not used.
+        fs::write(folder.join("a.tgz"), b"wrong").unwrap();
+        assert_eq!(source.kept(&folder), None);
         fs::remove_dir_all(folder).unwrap();
     }
 
