@@ -1,12 +1,13 @@
-//! The window with the licences of the parts of this program that others have written.
-//! Some of them want their text to go wherever the program goes, so it is part of it.
+//! The window with the licences of what others have written in this program and in the rest
+//! of the system. They are in a file on the volume, which is made with the system and
+//! belongs to its version.
 
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::mem;
 
-use duffos_sdk::Error;
+use duffos_sdk::files::{self, FsError};
 use duffos_sdk::gui::canvas::Rect;
 use duffos_sdk::gui::font::{CELL_H, CELL_W};
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
@@ -15,11 +16,9 @@ use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{Scrollbar, wrap};
 use duffos_sdk::gui::window::{Spec, Window, WindowEvent};
 use duffos_sdk::lang::tr;
-use duffos_sdk::test_line;
+use duffos_sdk::programs::LICENCES;
+use duffos_sdk::{fs, test_line};
 
-/// Licences count in the words they were written in, so nobody has put them in another
-/// language.
-const TEXT: &str = include_str!("../licences.txt");
 /// Height of a line, and the blank space around the text.
 const LINE: i32 = CELL_H as i32 + 4;
 const EDGE: i32 = 12;
@@ -28,6 +27,9 @@ const COLUMNS: i32 = 90;
 
 pub struct Licences {
     pub window: Rc<Window>,
+    /// Licences count in the words they were written in, so nobody has put them in another
+    /// language.
+    text: String,
     lines: Vec<String>,
     first: usize,
     bar: Scrollbar,
@@ -35,10 +37,11 @@ pub struct Licences {
 }
 
 impl Licences {
-    pub fn open() -> Result<Self, Error> {
-        let window = Window::open_new(&Spec::new(tr("Licences"), (680, 480)).min_size((320, 200)))?;
+    pub fn open() -> Result<Self, FsError> {
+        let text = fs::read_to_string(LICENCES).map_err(files::error)?;
+        let window = Window::open_new(&Spec::new(tr("Licences"), (680, 480)).min_size((320, 200))).map_err(files::error)?;
         test_line!("pdf", "the licences are in a window of their own");
-        let mut licences = Self { window, lines: Vec::new(), first: 0, bar: Scrollbar::new(true), is_over_bar: false };
+        let mut licences = Self { window, text, lines: Vec::new(), first: 0, bar: Scrollbar::new(true), is_over_bar: false };
         licences.arrange();
         Ok(licences)
     }
@@ -49,7 +52,8 @@ impl Licences {
         let (width, _) = self.window.size();
         let columns = ((width as i32 - 2 * EDGE - theme::SCROLLBAR) / CELL_W as i32).clamp(1, COLUMNS);
         let before = mem::take(&mut self.lines).len().max(1);
-        for text in [tr("The PDF Viewer has parts that others have written. These are their licences."), "", TEXT] {
+        let about = tr("The PDF Viewer and the rest of DuffOS have parts that others have written. These are their licences.");
+        for text in [about, "", &self.text] {
             self.lines.extend(wrap(text, columns as usize));
         }
         self.move_to((self.first * self.lines.len() / before) as isize);

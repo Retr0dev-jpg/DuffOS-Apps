@@ -26,6 +26,10 @@
 //! it. What is in a package and how it is read is in the crate
 //! `duffos-pack` of the system, which this tool makes packages with.
 //!
+//! Every package has a file `licences.txt`: what others have written in the program,
+//! and the licences they want beside it (`duffos_licences`). If a crate cannot go
+//! along, because it has no licence or one that nobody has looked at, there is no package.
+//!
 //! A version that was published never comes again with something else in it. What was
 //! published is in the list `published.txt`, which `pack` and `release` hold their
 //! packages against; how is in `duffos_pack::published`.
@@ -82,10 +86,12 @@ COMMANDS:
                with .duff (target/packages/<name of the package>)
     pack <package> [<file>]
                Build one program and make its package: the program's file,
-               what lies in <package>/files and the texts of the program
-               in other languages (languages/<tag>/<id>.txt), as one file
-               that the Installer of DuffOS installs. Without <file> it is
-               written to target/packages/<id>-<version>.duff
+               what lies in <package>/files, the licences of what others
+               have written in it (licences.txt), and the texts of the
+               program in other languages (languages/<tag>/<id>.txt), as
+               one file that the Installer of DuffOS installs. Without
+               <file> it is written to
+               target/packages/<id>-<version>.duff
     release <id>-<version>
                Build the programs and make the package of the one that says
                this id and this version of itself, as a release of that name
@@ -265,8 +271,11 @@ fn compile(folder: &Path, target: &str, programs: &[&Listed]) -> Result<()> {
 /// says what it holds. If its number was published with something else in it, that is an
 /// error for one that others will get (`goes_out`), and only said of any other.
 fn write_package(folder: &Path, program: &Listed, file: &Path, goes_out: bool) -> Result<duffos_pack::host::Made> {
+    let built = built_file(folder, program);
+    let name = duffos_pack::host::describe(&fs::read(&built)?).map_err(|error| format!("{}: {error}", built.display()))?.name;
+    let licences = duffos_licences::of_a_program(folder, &program.package, program.target(), &name)?;
     let beside = folder.join(&program.package).join(PACKED_FOLDER);
-    let made = duffos_pack::host::pack(&built_file(folder, program), Some(&beside), Some(&folder.join(LANGUAGES_FOLDER)))?;
+    let made = duffos_pack::host::pack(&built, Some(&beside), &licences, Some(&folder.join(LANGUAGES_FOLDER)))?;
     let number = published::List::read(folder)?.check(&made.bytes);
     if goes_out {
         number.as_ref().map_err(String::as_str)?;
@@ -818,6 +827,31 @@ mod tests {
         assert_eq!(version_in(workspace, "workspace.package").as_deref(), Some("0.4.0"));
         // The system these programs are built against names one.
         assert!(system_version(&folder()).is_ok_and(|version| !version.is_empty()));
+    }
+
+    /// What others have written in the programs names a licence that somebody has looked at, and its text is there
+    /// (`duffos_licences`). A crate that was taken over into this folder has to have its text beside its `Cargo.toml`.
+    #[test]
+    fn what_is_in_the_programs_can_be_given_to_others() {
+        let listed = parse_list(&fs::read_to_string(folder().join(LIST_FILE)).unwrap()).unwrap();
+        let targets = [TARGET_PLAIN, TARGET_FLOAT];
+        let workspace = duffos_licences::Workspace::read(&folder(), &targets).unwrap();
+        let mut parts = duffos_licences::Parts::default();
+        for target in targets {
+            let programs = listed.iter().filter(|program| program.target() == target);
+            workspace.add(&mut parts, &programs.map(|program| program.package.as_str()).collect::<Vec<_>>(), target).unwrap();
+        }
+        let page = parts.page("All of it").unwrap();
+        // One of the encrypted connections, one that was taken over, and the fonts in that.
+        for there in ["\nrustls 0.23.49 ", "\nhayro-font 0.6.0 ", "Copyright 2014 PDFium Authors."] {
+            assert!(page.contains(there), "{there}");
+        }
+
+        // A package has what is in its own program.
+        let clock = duffos_licences::of_a_program(&folder(), "clock", TARGET_PLAIN, "Clock").unwrap();
+        assert!(clock.starts_with("Clock: what others have written in it\n"), "{clock}");
+        assert!(clock.contains("\nnoto-sans-mono-bitmap 0.4.0 ") && clock.contains("The Noto Project Authors"), "{clock}");
+        assert!(!clock.contains("rustls") && !clock.contains("hayro"), "{clock}");
     }
 
     #[test]

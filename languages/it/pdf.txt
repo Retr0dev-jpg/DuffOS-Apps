@@ -12,7 +12,7 @@
 "Outline" = "Indice"
 "Licences..." = "Licenze..."
 "Licences" = "Licenze"
-"The PDF Viewer has parts that others have written. These are their licences." = "Visualizzatore PDF contiene parti scritte da altri. Queste sono le loro licenze."
+"The PDF Viewer and the rest of DuffOS have parts that others have written. These are their licences." = "Visualizzatore PDF e il resto di DuffOS contengono parti scritte da altri. Queste sono le loro licenze."
 
 # --- What the buttons do: one line below the pages, while the pointer is on one -----
 

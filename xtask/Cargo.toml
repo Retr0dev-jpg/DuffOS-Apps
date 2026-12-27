@@ -9,3 +9,5 @@ description = "The tools of this folder: builds the programs of DuffOS, makes th
 # Makes the package of a program, the way the Installer of DuffOS reads it.
 duffos-pack = { workspace = true, features = ["std"] }
 duffos-lang = { workspace = true, features = ["std"] }
+# Which crates of others are in a program, and the licences they want beside it.
+duffos-licences = { workspace = true }

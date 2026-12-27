@@ -19,14 +19,14 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 
-use duffos_sdk::env;
+use duffos_sdk::{env, programs};
 use duffos_sdk::gui::canvas::{Canvas, Rect};
 use duffos_sdk::gui::icons::Icon;
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::painter::Painter;
 use duffos_sdk::gui::widgets::{Chooser, Dialog, Touch};
 use duffos_sdk::gui::window::Window;
-use duffos_sdk::lang::tr;
+use duffos_sdk::lang::{tf, tr, tr_name};
 use duffos_sdk::registry::system::Settings;
 
 use crate::frame::Frame;
@@ -242,6 +242,19 @@ impl<Part: Copy + PartialEq + fmt::Debug> Place<'_, Part> {
     pub fn change(&mut self, page: &mut dyn Page<Part = Part>, apply: impl FnOnce(&mut Settings)) {
         if let Err(text) = self.frame.change(apply) {
             self.tell(page, Dialog::message(tr("Settings"), &text).warning());
+        }
+    }
+
+    /// Starts a program that comes with the system, with a file for it to open if there is one. Says so if
+    /// it was not started.
+    pub fn start(&mut self, page: &mut dyn Page<Part = Part>, id: &str, file: Option<&str>) {
+        let Some(program) = programs::file_of(id) else {
+            return;
+        };
+        if let Err((name, why)) = files::launch(&program, file) {
+            let name = tr_name(&name);
+            let text = tf!("{name} was not started: {why}.", name = name, why = why);
+            self.tell(page, Dialog::message(&tf!("{name} could not be started", name = name), &text).warning());
         }
     }
 

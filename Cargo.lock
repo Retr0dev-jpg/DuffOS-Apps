@@ -598,6 +598,10 @@ name = "duffos-lang"
 version = "0.6.0"
 
 [[package]]
+name = "duffos-licences"
+version = "0.6.0"
+
+[[package]]
 name = "duffos-media"
 version = "0.6.0"
 dependencies = [
@@ -1961,6 +1965,7 @@ name = "xtask"
 version = "0.6.0"
 dependencies = [
  "duffos-lang",
+ "duffos-licences",
  "duffos-pack",
 ]
 
