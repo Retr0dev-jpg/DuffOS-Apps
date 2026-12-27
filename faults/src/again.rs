@@ -3,15 +3,17 @@
 //! somebody else needs.
 
 use alloc::vec::Vec;
+use core::mem;
 
 use duffos_sdk::abi::{Error, WRITE_REPLACE, call};
+use duffos_sdk::fs::{File, Options};
 use duffos_sdk::process::{self, Exit};
 use duffos_sdk::{env, fs, println, registry, sys, test_line, time};
 
 use crate::shared::{own_file, write_changed};
 use crate::windows;
 
-/// A file that is no program.
+/// A file that is no program, and that everybody may read.
 const NO_PROGRAM: &str = "/samples/hello.txt";
 /// A key that belongs to another program.
 const KEY_OF_ANOTHER: &str = "apps/notepad/faults";
@@ -43,6 +45,13 @@ pub fn does(what: &str, times: &str) -> i32 {
             let child = process::spawn(env::path(), &["again", "refusals", "1"], true);
             child.and_then(|child| child.wait()) == Ok(Exit::Exited(0))
         },
+        // It stays open until the program ends.
+        "open" => || File::open(NO_PROGRAM).map(mem::forget).is_ok(),
+        // Each of them ends with a file open.
+        "files" => || {
+            let child = process::spawn(env::path(), &["again", "open", "1"], true);
+            child.and_then(|child| child.wait()) == Ok(Exit::Exited(0))
+        },
         _ => return 2,
     };
     let Ok(times) = times.parse::<usize>() else {
@@ -53,6 +62,18 @@ pub fn does(what: &str, times: &str) -> i32 {
     // It is refused something else at last, twice, and for a reason that the log has not had yet.
     let is_refused = || registry::write(KEY_OF_ANOTHER, &1.into()) == Err(Error::NotAllowed);
     i32::from(done != times || what == "refused" && !(is_refused() && is_refused()))
+}
+
+/// Opens a file `times` times so that it goes when it is closed. The program may do that where nothing can be
+/// written as well: then the file is still there each time.
+pub fn leaves(path: &str, times: &str) -> i32 {
+    let Ok(times) = times.parse::<usize>() else {
+        return 2;
+    };
+    let once = || Options::new().read().remove_when_closed().open(path).is_ok();
+    let done = (0..times).filter(|_| once()).count();
+    test_line!("faults", "opened it {done} of {times} times, and it is {}", if fs::exists(path) { "still there" } else { "gone" });
+    i32::from(done != times)
 }
 
 /// Has the system take in `kilobytes` in one piece, `times` times, as soon as there is something at `sign`. There is nothing

@@ -58,8 +58,12 @@
 //! faults.app again <what> <n>
 //!                            does something n times that every program may do: opens and
 //!                            closes a window (windows), starts a program (programs), or a file
-//!                            that is none (failures), or does what it may not (refusals), itself
-//!                            or by another one each time (refused)
+//!                            that is none (failures), leaves a file open (open), or does what it
+//!                            may not (refusals), these two also by another one each time
+//!                            (files, refused)
+//! faults.app leaves <file> <n>
+//!                            opens the file n times so that it goes when it is closed, which
+//!                            it does not on a volume that can only be read
 //! faults.app long <KiB> <n> <sign>
 //!                            hands so much over in one piece, n times, as soon as there is
 //!                            something at <sign>
@@ -986,6 +990,7 @@ fn main() -> i32 {
         ["reads-again", file] => permissions::reads_on(given::path_in(file)),
         ["pattern", mib, rounds] => pattern::fills_and_checks(mib, rounds),
         ["again", what, times] => again::does(what, times),
+        ["leaves", path, times] => again::leaves(path, times),
         ["long", kilobytes, times, sign] => again::hands_over(kilobytes, times, sign),
         ["wide", path] => again::is_wide(path),
         ["hands-on", files @ ..] => again::hands_on(files),
@@ -1028,7 +1033,8 @@ fn main() -> i32 {
             println!("  reads-again <file>             reads it until it is ended, and says when it may not");
             println!("  files keeps <file>             the same with a file that stays open");
             println!("  {:<13} fills memory with numbers, and looks n times whether they stay", "pattern <MiB> <n>");
-            println!("  again <what> <n>               does what has a line in the log n times: windows, programs, failures, refusals, refused");
+            println!("  again <what> <n>               does what has a line in the log n times: windows, programs, failures, open, files, refusals, refused");
+            println!("  leaves <file> <n>              opens it n times so that it goes when it is closed, also where nothing can be written");
             println!("  long <KiB> <n> <sign>          hands so much over n times, once there is something at the sign");
             println!("  wide <file>                    makes a copy of itself there whose note names a window of 2000x1200");
             println!("  hands-on <file>...             has a copy of itself ask about the first of these files until it is there");
