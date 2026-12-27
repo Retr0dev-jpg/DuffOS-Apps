@@ -45,6 +45,7 @@ extern crate alloc;
 
 use alloc::format;
 use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
 use core::hint::black_box;
 
@@ -71,6 +72,8 @@ const CONNECT_MS: u64 = 5_000;
 const ANSWER_MS: u64 = 5_000;
 /// How long `listen` waits for a machine to connect.
 const LISTEN_MS: u64 = 60_000;
+/// How many who say nothing `all` keeps waiting at a time.
+const MOST_GUESTS: usize = 4;
 /// How long one wait of `hold` is; it waits again after each.
 const HOLD_MS: u64 = 10_000;
 /// How many random numbers are shown in a line.
@@ -312,31 +315,84 @@ fn all_at_once(address: Ipv4, port: u16, own: u16) -> Result<(), Error> {
     door.listen(own)?;
     letters.bind(0)?;
     println!("knock: listening on port {own}, and to you");
+    let mut guests: Vec<Guest> = Vec::new();
     let mut piece = [0u8; LINE];
     loop {
-        let mut things = [Wait::to_read(&door), Wait::to_read(&letters), Wait::to_read(&input)];
+        let mut things = vec![Wait::to_read(&door), Wait::to_read(&letters), Wait::to_read(&input)];
+        things.extend(guests.iter().map(|guest| Wait::to_read(&guest.connection)));
         poll::wait(&mut things, FOREVER)?;
-        let [has_a_guest, has_a_letter, has_input] = things.map(|thing| thing.can_read());
-        if has_a_guest {
-            let (from, from_port) = door.accept(0)?;
-            let heard = line_of(&read_line(&mut door, ANSWER_MS)?);
-            println!("knock: {from}:{from_port} said: {heard}");
-            door.send_all(format!("knock heard: {heard}\n").as_bytes(), ANSWER_MS)?;
-            // The next one who comes gets a socket of his own. This one ends its connection in good order.
-            door = Tcp::open()?;
-            door.listen(own)?;
+        let can_read: Vec<bool> = things.iter().map(Wait::can_read).collect();
+        let (first, those_of_guests) = can_read.split_at(3);
+        let mut has_said_more = those_of_guests.iter();
+        guests.retain_mut(|guest| !has_said_more.next().is_some_and(|has| *has) || guest.stays());
+        if first[0] {
+            match door.accept(0) {
+                Ok((address, port)) => {
+                    println!("knock: {address}:{port} connected");
+                    // Those who say nothing make room for those who come.
+                    if guests.len() == MOST_GUESTS {
+                        guests.remove(0);
+                    }
+                    // The next one who comes gets a socket of his own.
+                    let connection = core::mem::replace(&mut door, Tcp::open()?);
+                    guests.push(Guest { connection, address, port, said: Vec::new() });
+                    door.listen(own)?;
+                }
+                // Gone again before anybody has opened.
+                Err(Error::TimedOut) => {}
+                Err(error) => return Err(error),
+            }
         }
-        if has_a_letter {
+        if first[1] {
             let (count, from, from_port) = letters.receive_from(&mut piece, 0)?;
             println!("knock: {from}:{from_port} answered over UDP: {}", line_of(&piece[..count]));
         }
-        if has_input {
+        if first[2] {
             let Some(line) = input.read_line()? else {
                 println!("knock: that was all");
                 return Ok(());
             };
             letters.send_to(line.as_bytes(), address, port, ANSWER_MS)?;
         }
+    }
+}
+
+/// Somebody who has connected and has not said a whole line yet.
+struct Guest {
+    connection: Tcp,
+    address: Ipv4,
+    port: u16,
+    said: Vec<u8>,
+}
+
+impl Guest {
+    /// Takes what he says now, and answers when that is a whole line. Returns whether there is more to
+    /// come.
+    fn stays(&mut self) -> bool {
+        let Self { connection, address, port, said } = self;
+        let mut piece = [0u8; 128];
+        let has_ended = match connection.receive(&mut piece, 0) {
+            Ok(count) => {
+                said.extend_from_slice(&piece[..count]);
+                count == 0
+            }
+            Err(Error::TimedOut) => return true,
+            Err(error) => {
+                println!("knock: {address}:{port}: {}", words(error));
+                return false;
+            }
+        };
+        let end = said.iter().position(|byte| *byte == b'\n');
+        if end.is_none() && !has_ended && said.len() < LINE {
+            return true;
+        }
+        let heard = line_of(&said[..end.unwrap_or(said.len())]);
+        println!("knock: {address}:{port} said: {heard}");
+        if let Err(error) = connection.send_all(format!("knock heard: {heard}\n").as_bytes(), ANSWER_MS) {
+            println!("knock: the answer could not be sent: {}", words(error));
+        }
+        // With the socket the connection ends, in good order.
+        false
     }
 }
 
