@@ -385,7 +385,9 @@ pub fn command(line: &str, session: &mut Session) -> bool {
         "crash picture" => pictures(session),
         "crash menu" => {
             let items = [(1, "One"), (2, "Two")].map(|(id, text)| MenuItem::new(id, text));
-            session.terminal.window().popup_menu(i32::MAX, i32::MIN, items.into());
+            if let Some(window) = session.terminal.window() {
+                window.popup_menu(i32::MAX, i32::MIN, items.into());
+            }
         }
         "crash event" => match waits_for_an_event(session) {
             Ok(()) => session.print("I waited nearly for ever, until something came.\n"),
@@ -611,7 +613,7 @@ fn start_many(session: &mut Session, count: usize, path: &str, argument: Option<
         loop {
             match child.wait_timeout(RUN_LOOK_MS) {
                 Ok(Some(exit)) => return Ok(Some(exit)),
-                Ok(None) if time::uptime_ms() < deadline && !session.terminal.window().take_interrupt() => {}
+                Ok(None) if time::uptime_ms() < deadline && !session.interrupted() => {}
                 // Ctrl+C, or a program that does not end by itself.
                 _ => {
                     let _ = child.kill();

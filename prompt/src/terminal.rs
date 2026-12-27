@@ -67,9 +67,9 @@ const UNKNOWN: Cell = Cell {
     selected: false,
 };
 
-/// A terminal that fills a window.
+/// A terminal that fills a window. If there is none, nothing of it is seen.
 pub struct Terminal {
-    window: Rc<Window>,
+    window: Option<Rc<Window>>,
     screen: Screen,
     /// The size of the window the grid was laid out for.
     size: (usize, usize),
@@ -89,8 +89,8 @@ pub struct Terminal {
 
 impl Terminal {
     /// A terminal in `window`, whose background is [`BACKGROUND`].
-    pub fn new(window: Rc<Window>) -> Self {
-        let size = window.size();
+    pub fn new(window: Option<Rc<Window>>) -> Self {
+        let size = window.as_ref().map_or((0, 0), |window| window.size());
         let (columns, rows) = grid::grid_size(size.0, size.1);
         Self {
             window,
@@ -107,8 +107,8 @@ impl Terminal {
     }
 
     /// The window the terminal is shown in.
-    pub fn window(&self) -> &Rc<Window> {
-        &self.window
+    pub fn window(&self) -> Option<&Rc<Window>> {
+        self.window.as_ref()
     }
 
     /// Adds output at the end of the text.
@@ -140,6 +140,13 @@ impl Terminal {
     pub fn drop_input(&mut self) {
         self.screen.drop_input();
         self.stale = true;
+    }
+
+    /// Takes back the line that output goes to, and the one that is typed behind
+    /// it: something else comes in their place.
+    pub fn take_line(&mut self) -> String {
+        self.stale = true;
+        self.screen.take_line()
     }
 
     /// Scrolls by rows; positive numbers go back to older output.
@@ -220,8 +227,8 @@ impl Terminal {
 
     /// Lays the grid out again if the window has a new size. Returns
     /// whether it had.
-    fn follow_window(&mut self) -> bool {
-        let size = self.window.size();
+    fn follow_window(&mut self, window: &Window) -> bool {
+        let size = window.size();
         if size == self.size {
             return false;
         }
@@ -255,12 +262,14 @@ impl Terminal {
     /// changed.
     pub fn render(&mut self) {
         self.last_render = time::uptime_ms();
-        let afresh = self.follow_window() | self.follow_look();
+        let Some(window) = self.window.clone() else {
+            return;
+        };
+        let afresh = self.follow_window(&window) | self.follow_look();
         if !core::mem::take(&mut self.stale) {
             return;
         }
         let Self {
-            window,
             screen,
             columns,
             rows,
