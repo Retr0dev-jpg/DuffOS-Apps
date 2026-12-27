@@ -3,13 +3,14 @@
 //! Each of its modes is one thing: reading memory of the kernel, dividing
 //! by zero, never ending. The system is expected to end the program, to
 //! say in the log what it did, and to go on as if nothing had happened; or,
-//! where a system call is asked something impossible, to refuse. Six modes do
+//! where a system call is asked something impossible, to refuse. Eight modes do
 //! what a program may do: `vector` and `registers`, where the system is expected to
 //! keep others out of its registers, `places`, where it is expected to load the
 //! program somewhere else each time, `shared` and `libraries`, where its copies have the
 //! same pages for its code and for that of a library, `pattern`, where its memory is
-//! expected to stay as it is although there is more of it than the computer has, and
-//! `files`, with files that stay open.
+//! expected to stay as it is although there is more of it than the computer has,
+//! `files`, with files that stay open, `pipes`, with programs that hand something to each
+//! other, and `asks`, which wants to know something from you.
 //!
 //! ```text
 //! faults.app                 lists the modes
@@ -28,6 +29,7 @@
 //! faults.app files keeps <file>
 //!                            keeps a file open and reads it until it is ended,
 //!                            and says when it may and when it may not
+//! faults.app asks <n>        asks you for names, for n seconds at the most
 //! faults.app prompt <words>  has the prompt run these words as a command
 //! faults.app together <file> <program>...
 //!                            starts these programs at once, each with the
@@ -84,6 +86,7 @@ mod libraries;
 mod notices;
 mod pattern;
 mod permissions;
+mod pipes;
 mod places;
 mod reach;
 mod registers;
@@ -125,7 +128,7 @@ const KERNEL_LOW: usize = 0x10_0000;
 /// and returns the code to end with if it was a call that is refused.
 type Mode = fn() -> i32;
 
-const MODES: [(&str, &str, Mode); 56] = [
+const MODES: [(&str, &str, Mode); 58] = [
     ("read-kernel", "reads memory of the kernel", read_kernel),
     ("write-kernel", "writes to memory of the kernel", write_kernel),
     ("jump-kernel", "jumps to an address of the kernel", jump_kernel),
@@ -177,6 +180,8 @@ const MODES: [(&str, &str, Mode); 56] = [
     ("choose-busy", "lets you choose a name in front of a window where something happens all the time", given::chooses_while_it_is_busy),
     ("registry", "changes keys of the registry that are not its own", registry_keys),
     ("files", "opens files and uses them in every way there is", handles::in_every_way),
+    ("pipes", "joins itself to copies of itself in every way, and waits for everything there is", pipes::in_every_way),
+    ("asks", "asks you for names until you press Ctrl+D", pipes::asks),
     ("replace", "puts files in the place of others, its own and the system's", replace),
     ("sound", "asks for sounds that cannot be", sound::asks_for_the_impossible),
     ("usb", "asks for devices on the USB, and for what a program does with one", usb::asks_for_what_it_must_not_have),
@@ -963,6 +968,10 @@ fn main() -> i32 {
         // The copies that `files` starts.
         ["files", "other", path, number] => handles::other(path, number),
         ["files", "writes", path] => handles::writes_on(path),
+        // The copies that `pipes` starts.
+        ["pipes", "says", "another"] => pipes::another_says(),
+        ["pipes", what] => pipes::one_of_them(what),
+        ["asks", seconds] => pipes::asks_for(seconds),
         ["given", files @ ..] => given::look_at_all(files),
         ["makes", folder] => given::makes_a_folder(folder),
         ["with", program, words @ ..] => given::starts_with(program, words),
@@ -1020,6 +1029,7 @@ fn main() -> i32 {
             println!("  long <KiB> <n> <sign>          hands so much over n times, once there is something at the sign");
             println!("  wide <file>                    makes a copy of itself there whose note names a window of 2000x1200");
             println!("  hands-on <file>...             has a copy of itself ask about the first of these files until it is there");
+            println!("  {:<13} asks you for names, for n seconds at the most", "asks <n>");
             println!("  given <file>...                says what it may do with these files");
             println!("  makes <folder>                 makes the folder and a file in it, and says what it may do with both");
             println!("  with <program> <words>...      starts the program so, and says what that says");

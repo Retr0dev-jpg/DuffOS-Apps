@@ -23,7 +23,7 @@ const MIB: usize = 1024 * 1024;
 
 /// Whether something is as it should be; says where it is not.
 #[track_caller]
-fn holds(is_so: bool) -> bool {
+pub fn holds(is_so: bool) -> bool {
     if !is_so {
         println!("faults: NOT AS IT SHOULD BE, LINE {}", Location::caller().line());
     }
@@ -31,7 +31,7 @@ fn holds(is_so: bool) -> bool {
 }
 
 /// All of them, and not only until the first one that is not.
-fn all<const N: usize>(checks: [bool; N]) -> bool {
+pub fn all<const N: usize>(checks: [bool; N]) -> bool {
     checks.into_iter().all(|is_so| is_so)
 }
 
@@ -57,7 +57,7 @@ fn at(file: &File, offset: u64, bytes: usize) -> Result<Vec<u8>, Error> {
 }
 
 /// A call about a handle by its number, which may be one that nobody has.
-fn ask(number: u64, handle: u64, [first, second, third]: [u64; 3]) -> Result<u64, Error> {
+pub fn ask(number: u64, handle: u64, [first, second, third]: [u64; 3]) -> Result<u64, Error> {
     sys::ask_plain(number, [handle, first, second, third, 0, 0])
 }
 
@@ -208,7 +208,6 @@ fn numbers(folder: &str) -> Result<bool, Error> {
     let mut state = [HandleState::default(); 1];
     let state_at = state.as_mut_ptr() as u64;
     good &= all([
-        holds(ask(call::HANDLE_READ, 0, [room_at, room_len, current]) == Ok(0)),
         holds(ask(call::HANDLE_WRITE, 0, [room_at, room_len, current]) == Err(Error::BadHandle)),
         holds(ask(call::HANDLE_READ, 1, [room_at, room_len, current]) == Err(Error::BadHandle)),
         // What is written to somebody has no place and no length.
@@ -303,7 +302,7 @@ fn copies(folder: &str) -> Result<bool, Error> {
 
 /// What a child has written, line by line, until it is over. Returns whether it has ended as one
 /// that found everything as it should be.
-fn pass_on(child: Child) -> Result<bool, Error> {
+pub fn pass_on(child: Child) -> Result<bool, Error> {
     let (mut said, mut piece) = (Vec::new(), [0; 256]);
     while let Some(count) = child.read_output(&mut piece, 10_000)? {
         said.extend_from_slice(&piece[..count]);
@@ -352,6 +351,8 @@ fn finds_locks(path: &str, number: &str) -> Result<bool, Error> {
     let mut good = holds((3..100).all(|number| {
         [call::HANDLE_READ, call::HANDLE_WRITE].iter().all(|call| ask(*call, number, [room_at, room_len, 0]) == Err(Error::BadHandle))
     }));
+    // It was given nothing to read, so it is at the end from the start.
+    good &= holds(ask(call::HANDLE_READ, 0, [room_at, room_len, handle::CURRENT]) == Ok(0));
     let file = Options::new().read().write().open(path)?;
     good &= all([
         holds(format!("{}", file.state()?.number) == number),

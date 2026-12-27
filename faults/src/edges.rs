@@ -21,10 +21,10 @@ const ROOM: usize = 4 * mem::PAGE_BYTES;
 /// nobody misses. That holds for each beginning of it as well, since a call can be told any
 /// length: one that begins with "/tmp" would sooner or later rename that folder.
 const TEXT: &[u8; 16] = b"/faults/any/one\0";
-/// Calls that are left out: the end of this program; the start of another one, which ends up in
-/// the log each time it fails; and two that would mix what is in the memory into what this
-/// program says.
-const NOT_THESE: [u64; 4] = [call::EXIT, call::SPAWN, call::WRITE, call::TEST_LINE];
+/// Calls that are left out: the end of this program; the start of another one, in its two forms, which
+/// ends up in the log each time it fails; and two that would mix what is in the memory into what
+/// this program says.
+const NOT_THESE: [u64; 5] = [call::EXIT, call::SPAWN, call::PROGRAM_START, call::WRITE, call::TEST_LINE];
 /// Calls that get memory of their own, into which no other call writes: those that change files,
 /// because what comes to stand in the rest can be the name of a file that somebody needs; and the
 /// one that starts a thread, which would begin wherever a number in the rest says.
@@ -52,9 +52,10 @@ const ABOUT_HANDLES: [u64; 9] = [
     call::HANDLE_COPY,
     call::HANDLE_CLOSE,
 ];
-/// Calls that mostly do not come back with numbers like these. They are made less often than
-/// the others, or soon there would be no thread left to make any.
-const RARELY: [u64; 11] = [
+/// Calls that mostly do not come back with numbers like these, or do not when what is open is a
+/// pipe that nobody else has. They are made less often than the others, or soon there would be no
+/// thread left to make any.
+const RARELY: [u64; 14] = [
     call::SLEEP,
     call::WINDOW_EVENT,
     call::WINDOW_EVENT_ANY,
@@ -66,6 +67,9 @@ const RARELY: [u64; 11] = [
     call::FUTEX_WAIT,
     call::SOUND_WRITE,
     call::SOUND_CONTROL,
+    call::HANDLE_READ,
+    call::HANDLE_WRITE,
+    call::POLL,
 ];
 
 /// How many calls were answered.
