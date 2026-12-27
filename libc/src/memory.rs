@@ -11,7 +11,7 @@
 //! Only if there is no memory left everything that waits goes back, so that something larger can be
 //! made of it.
 
-use alloc::alloc::{alloc, dealloc};
+use alloc::alloc::dealloc;
 use core::alloc::Layout;
 use core::ffi::c_void;
 use core::ptr::null_mut;
@@ -19,7 +19,7 @@ use core::ptr::null_mut;
 use crate::error::{self, EINVAL, ENOMEM};
 use crate::only::{Place, only};
 use crate::print::say;
-use crate::signal;
+use crate::{signal, system};
 
 /// What stands in front of a piece.
 #[repr(C, align(16))]
@@ -70,7 +70,7 @@ fn whole_bytes(bytes: usize, alignment: usize) -> Option<usize> {
 fn fetch(whole: usize, alignment: usize) -> Option<*mut u8> {
     let layout = Layout::from_size_align(whole, alignment).ok()?;
     // SAFETY: the layout has a size: that of the front, and more.
-    let ask = || Some(unsafe { alloc(layout) }).filter(|start| !start.is_null());
+    let ask = || Some(unsafe { system::memory(layout) }).filter(|start| !start.is_null());
     ask().or_else(|| {
         give_all_back();
         ask()
@@ -179,7 +179,9 @@ exported! {
         piece.cast()
     }
 
-    /// The same memory with another size. It stays where it is if it has the size, and does not waste more than half.
+    /// The same memory with another size. It stays where it is if it has the size, and does not waste more than half. Less
+    /// memory is always to be had: programs count on that (Lua does), so if there is no room for a smaller piece beside
+    /// this one it stays as well.
     fn realloc(memory: *mut c_void, bytes: usize) -> *mut c_void {
         if memory.is_null() {
             return give(bytes, USUAL_ALIGNMENT).cast();
@@ -193,10 +195,11 @@ exported! {
                 return memory;
             }
             let new = give(bytes, USUAL_ALIGNMENT);
-            if !new.is_null() {
-                new.copy_from_nonoverlapping(piece, has.min(bytes));
-                take_back(piece, "realloc");
+            if new.is_null() {
+                return if bytes <= has { memory } else { null_mut() };
             }
+            new.copy_from_nonoverlapping(piece, has.min(bytes));
+            take_back(piece, "realloc");
             new.cast()
         }
     }
@@ -327,6 +330,26 @@ mod tests {
             assert!(aligned_alloc(0, 9).is_null());
         }
         give_all_back();
+    }
+
+    #[test]
+    fn without_any_memory_what_waits_is_used_and_less_is_still_to_be_had() {
+        let has_none = |has_none| with(|system| system.has_no_memory = has_none);
+        // SAFETY: as above.
+        unsafe {
+            let (large, small) = (malloc(5000), malloc(100));
+            large.write_bytes(3, 5000);
+            free(small);
+            has_none(true);
+            // The one of 100 bytes was given back and waits. After that there is nothing.
+            assert_eq!(malloc(100), small);
+            error::set(0);
+            assert_eq!((malloc(100), error::get()), (null_mut(), ENOMEM));
+            assert_eq!((realloc(large, 6000), realloc(large, 10)), (null_mut(), large));
+            assert!(core::slice::from_raw_parts(large.cast::<u8>(), 5000).iter().all(|byte| *byte == 3));
+            has_none(false);
+            assert_ne!(realloc(large, 10), large);
+        }
     }
 
     #[test]

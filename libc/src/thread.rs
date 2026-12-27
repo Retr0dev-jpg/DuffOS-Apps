@@ -4,11 +4,11 @@
 //! does not know that. It is told to ask a function where the variable is each time (`-femulated-tls`), because
 //! the other way needs memory that somebody prepares before the program starts, and the system does that for no program.
 
-use alloc::alloc::{Layout, alloc};
+use core::alloc::Layout;
 use core::ffi::c_void;
 
 use crate::print::say;
-use crate::signal;
+use crate::{signal, system};
 
 /// What the compiler makes for each variable.
 #[repr(C)]
@@ -27,9 +27,10 @@ exported! {
         // SAFETY: the compiler hands over what it has made, and nobody else touches that.
         let variable = unsafe { &mut *variable };
         if variable.place.is_null() {
-            // SAFETY: the compiler says how large the variable is, which is not nothing, and what is in it.
+            // SAFETY: the compiler says how large the variable is and what is in it. (Clang knows structures with nothing in
+            // them, and there is no memory of no bytes.)
             unsafe {
-                variable.place = alloc(Layout::from_size_align_unchecked(variable.bytes, variable.alignment));
+                variable.place = system::memory(Layout::from_size_align_unchecked(variable.bytes.max(1), variable.alignment));
                 if variable.place.is_null() {
                     say(format_args!("there is no memory for a variable of a thread\n"));
                     signal::end_by(signal::SIGABRT);

@@ -5,6 +5,7 @@
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
+use core::alloc::Layout;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr::null_mut;
 
@@ -125,7 +126,7 @@ impl File {
     fn fetch(&mut self, to: &mut [u8]) -> usize {
         // Whoever is asked something wants to see the question: C has what was written to lines go out first.
         if self.kept() != Kept::Full {
-            show_output();
+            show_output(self);
         }
         match system::read(self.handle, to) {
             Ok(count) => {
@@ -415,7 +416,7 @@ only! {
     static INPUT: File = File::new(handle::INPUT, true, false, false, None);
     static OUTPUT: File = File::new(handle::OUTPUT, false, true, false, None);
     static ERRORS: File = File::new(handle::ERRORS, false, true, false, Some(Kept::Nothing));
-    /// The others, all of them made by `Box`.
+    /// The others, each in memory of its own ([`placed`]).
     static OPENED: Vec<*mut File> = Vec::new();
 }
 
@@ -448,29 +449,34 @@ fn from_the_start() -> [*mut File; 3] {
     [INPUT.place(), OUTPUT.place(), ERRORS.place()]
 }
 
-/// Hands over what was written to the output if that goes there line by line.
-fn show_output() {
-    // SAFETY: the pointer is that of a file that is always there. Whoever is reading has a reference to another one: the
-    // output cannot be read from.
-    let output = unsafe { &mut *OUTPUT.place() };
+/// Hands over what was written to the output if that goes there line by line, before `reader` is read from.
+fn show_output(reader: &File) {
+    let output = OUTPUT.place();
+    // `freopen` can put a file there that is read from as well. That one has nothing left to hand over: `begin_reading`.
+    if core::ptr::eq(output, reader) {
+        return;
+    }
+    // SAFETY: the pointer is that of a file that is always there. Whoever is reading has a reference to another one.
+    let output = unsafe { &mut *output };
     if output.kept == Some(Kept::Line) {
         output.flush();
     }
 }
 
-/// Every file that is open.
-fn all() -> impl Iterator<Item = *mut File> {
-    // SAFETY: the reference is gone when the list has been copied.
-    let opened = unsafe { &*OPENED.place() }.to_vec();
-    from_the_start().into_iter().chain(opened)
+/// Calls `f` for every file that is open, and says whether all of them were content. It asks for no memory: a program
+/// that has none left comes here as well, when it ends, and loses nothing of what it has written.
+fn each(f: impl Fn(&mut File) -> bool) -> bool {
+    // SAFETY: here and below, the files are open and nobody uses one at this moment, and `f` does not change the list. The
+    // reference to that is gone when the pointer has been copied.
+    let ask = |file: *mut File| f(unsafe { &mut *file });
+    let all = from_the_start().into_iter().map(&ask).fold(true, |all, one| all & one);
+    let opened = (0..).map_while(|index| unsafe { &*OPENED.place() }.get(index).copied());
+    opened.map(&ask).fold(all, |all, one| all & one)
 }
 
 /// Writes what waits anywhere, and closes everything: the end of the program.
 pub fn close_all() {
-    for file in all() {
-        // SAFETY: the list has files that are open, and nobody uses one at this moment.
-        unsafe { (*file).close() };
-    }
+    each(File::close);
 }
 
 /// What a text like `r+b` asks for.
@@ -515,14 +521,19 @@ unsafe fn open(path: *const c_char, mode: *const c_char) -> Option<File> {
 fn placed(mut file: File) -> *mut File {
     // SAFETY: the reference is gone when the function is left, and nothing here looks at the list otherwise.
     let opened = unsafe { &mut *OPENED.place() };
-    if opened.try_reserve(1).is_err() {
+    let has_room = opened.try_reserve(1).is_ok();
+    // A `Box` asks for the same, and ends the program if there is nothing. That belongs to it from here on: `let_go`.
+    // SAFETY: a file has a size.
+    let place = if has_room { unsafe { system::memory(Layout::new::<File>()) }.cast::<File>() } else { null_mut() };
+    if place.is_null() {
         file.close();
         error::told(Error::NoMemory);
         return null_mut();
     }
-    let file = Box::into_raw(Box::new(file));
-    opened.push(file);
-    file
+    // SAFETY: the memory is ours, and it was made for a file.
+    unsafe { place.write(file) };
+    opened.push(place);
+    place
 }
 
 /// Has the place of a file that is closed go.
@@ -535,7 +546,7 @@ unsafe fn let_go(file: *mut File) {
     let opened = unsafe { &mut *OPENED.place() };
     if let Some(index) = opened.iter().position(|other| *other == file) {
         opened.swap_remove(index);
-        // SAFETY: it was made by a `Box`, and the rest is the caller's promise.
+        // SAFETY: `placed` has asked for the memory as a `Box` does, and the rest is the caller's promise.
         drop(unsafe { Box::from_raw(file) });
     } else {
         // One of the three from the start, whose place stays. Its number can be that of another file soon.
@@ -635,8 +646,7 @@ exported! {
     /// Hands over what was written to a file, or to all of them.
     fn fflush(file: *mut File) -> c_int {
         if file.is_null() {
-            // SAFETY: the files of the list are open. Each is asked, whatever the one before it has said.
-            return answer(all().map(|file| unsafe { (*file).flush() }).fold(true, |all, one| all & one));
+            return answer(each(File::flush));
         }
         // SAFETY: see above.
         answer(unsafe { (*file).flush() })
@@ -1086,6 +1096,38 @@ mod tests {
             assert_eq!(fflush(null_mut()), 0);
             files.into_iter().for_each(|file| assert_eq!(fclose(file), 0));
         }
+    }
+
+    #[test]
+    fn without_memory_no_file_is_opened_and_those_that_are_open_are_still_written() {
+        begin(b"", handle::FILE, handle::FILE);
+        // SAFETY: as above.
+        unsafe {
+            let file = fopen(c"/a".as_ptr(), c"w".as_ptr());
+            fputs(c"kept".as_ptr(), file);
+            with(|system| system.has_no_memory = true);
+            assert_eq!((fopen(c"/a".as_ptr(), c"r".as_ptr()), error::get()), (null_mut(), error::ENOMEM));
+            // What the system has opened for it is closed again.
+            assert_eq!(with(|system| system.open()), 4);
+        }
+        close_all();
+        assert_eq!((text("/a").as_str(), with(|system| system.open())), ("kept", 0));
+    }
+
+    /// The output can be a file that is read from as well, and that a line at a time.
+    #[test]
+    fn the_output_can_be_read_from_if_it_was_opened_for_that() {
+        begin(b"", handle::FILE, handle::TERMINAL);
+        // SAFETY: as above.
+        unsafe {
+            assert_eq!(freopen(c"/log".as_ptr(), c"w+".as_ptr(), output()), output());
+            assert_eq!(setvbuf(output(), null_mut(), Kept::Line as c_int, 0), 0);
+            fputs(c"one\ntwo".as_ptr(), output());
+            assert_eq!(text("/log"), "one\n");
+            rewind(output());
+            assert_eq!((line(output(), 100).as_deref(), line(output(), 100).as_deref()), (Some("one\n"), Some("two")));
+        }
+        close_all();
     }
 
     #[test]

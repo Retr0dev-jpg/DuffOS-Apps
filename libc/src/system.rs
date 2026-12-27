@@ -1,4 +1,4 @@
-//! What the library asks of the system about files: by the numbers of handles, which the SDK
+//! What the library asks of the system: memory, and files by the numbers of handles, which the SDK
 //! keeps inside of its types. In C a file that nobody has closed stays open, whoever forgets it.
 
 #[cfg(not(test))]
@@ -8,6 +8,8 @@ pub use played::*;
 
 #[cfg(not(test))]
 mod real {
+    use alloc::alloc::{Layout, alloc};
+
     use duffos_sdk::abi::{FOREVER, HandleState, call, handle};
     use duffos_sdk::process::{self, Command, Exit};
     use duffos_sdk::{Error, fs, io, random, sys, time as clock};
@@ -17,6 +19,16 @@ mod real {
     /// What a shell says of a program that somebody or something has ended: 128 and the number of a signal.
     const KILLED: i32 = 128 + 9;
     const FAULTED: i32 = 128 + 11;
+
+    /// Memory of this layout with anything in it, from the allocator of the SDK. No address if there is none.
+    ///
+    /// # Safety
+    ///
+    /// The layout has a size.
+    pub unsafe fn memory(layout: Layout) -> *mut u8 {
+        // SAFETY: the caller's promise.
+        unsafe { alloc(layout) }
+    }
 
     /// Opens a file and answers with its handle.
     pub fn open(path: &str, flags: u32) -> Result<u32, Error> {
@@ -126,6 +138,7 @@ mod real {
 /// The same with files that are in the memory of a test. Each test has its own.
 #[cfg(test)]
 mod played {
+    use std::alloc::{Layout, alloc};
     use std::cell::RefCell;
     use std::collections::BTreeMap;
     use std::rc::Rc;
@@ -143,6 +156,8 @@ mod played {
         pub room: Option<usize>,
         /// The most that is read or written at a time.
         pub at_once: Option<usize>,
+        /// Nobody gets any more memory.
+        pub has_no_memory: bool,
         numbers: u64,
         pub now_ms: u64,
         pub ahead: i64,
@@ -203,6 +218,14 @@ mod played {
         fn at(&mut self, handle: u32) -> Result<&mut Handle, Error> {
             self.handles.get_mut(handle as usize).and_then(Option::as_mut).ok_or(Error::BadHandle)
         }
+    }
+
+    /// # Safety
+    ///
+    /// The layout has a size.
+    pub unsafe fn memory(layout: Layout) -> *mut u8 {
+        // SAFETY: the caller's promise.
+        if with(|system| system.has_no_memory) { std::ptr::null_mut() } else { unsafe { alloc(layout) } }
     }
 
     pub fn open(path: &str, flags: u32) -> Result<u32, Error> {
