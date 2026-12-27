@@ -450,6 +450,10 @@ impl Env for Session {
 
     fn end(&mut self, program: u32) {
         self.programs.end(program);
+        // It may still want to read, and there is no use in typing anything for it.
+        if self.programs.typing.as_ref().is_some_and(|typing| typing.program == program) {
+            self.stop_typing();
+        }
     }
 
     fn wait(&mut self, things: &mut [Awaited], waits: bool) -> Woken {
