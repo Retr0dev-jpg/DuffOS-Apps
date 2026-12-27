@@ -1,15 +1,16 @@
 //! The code and the constants of a program are in memory once, however often it runs. Each
-//! copy is to find its own there all the same, whatever becomes of the others.
+//! copy is to find its own there all the same, whatever becomes of the others. (What happens if the memory
+//! runs out while a copy is started is tried by `copies.app`, a smaller program: it is started some hundred
+//! times for that.)
 
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::hint::black_box;
-use core::ptr::NonNull;
 
-use duffos_sdk::abi::{EXIT_PANIC, Error, call};
+use duffos_sdk::abi::{Error, call};
 use duffos_sdk::process::{self, Child, Exit};
-use duffos_sdk::{env, fs, mem, println, sys, system, test_line, thread, time};
+use duffos_sdk::{env, fs, println, sys, system, test_line, thread, time};
 
 /// The copies of this program that are other ones by one byte or two.
 const CHANGED: &str = "/tmp/faults-changed.app";
@@ -301,97 +302,4 @@ pub fn with_copies() -> i32 {
         alone_as_well(&file, &mine)
     };
     verdict(&mine, all())
-}
-
-/// Pages for what a program takes besides its file and its parts: its stack, its tables, and what
-/// it asks for before it has said its line.
-const OTHER_PAGES: usize = 200;
-
-/// Starts the program at `path` until there is enough memory for it and for what it asks for
-/// itself, and gives back one of `pages` before each further attempt. So the memory runs out at
-/// each of its pages in turn. Returns how many it took.
-fn pages_needed(path: &str, pages: &mut Vec<NonNull<u8>>, expected: Option<&str>) -> Result<usize, String> {
-    let mut given_back = 0;
-    loop {
-        match process::spawn(path, &["shared", "copy", "return"], true) {
-            Ok(child) => {
-                let line = line_of(&child);
-                // One that ends in this way was loaded, and had no memory for anything else.
-                if child.wait().map_err(process::describe)? != Exit::Exited(EXIT_PANIC) {
-                    let line = line?;
-                    return match expected {
-                        Some(expected) if line != expected => Err(format!("IT SAYS \"{line}\" AND NOT \"{expected}\"")),
-                        _ => Ok(given_back),
-                    };
-                }
-            }
-            Err(Error::NoMemory) => {}
-            Err(error) => return Err(process::describe(error)),
-        }
-        let page = pages.pop().ok_or("A COPY OF ME DOES NOT START WITH ALL THE MEMORY I HAD")?;
-        // SAFETY: the page is this program's, and nobody uses it.
-        unsafe { mem::unmap(page, mem::PAGE_BYTES) }.map_err(process::describe)?;
-        given_back += 1;
-    }
-}
-
-/// Takes the pages that there are, each by itself, but no more than the list has room for.
-fn take_pages(pages: &mut Vec<NonNull<u8>>) {
-    while pages.len() < pages.capacity()
-        && let Ok(page) = mem::map(mem::PAGE_BYTES)
-    {
-        pages.push(page);
-    }
-}
-
-/// Copies are started while the memory is full, but for a page, for two, and so on.
-pub fn with_full_memory() -> i32 {
-    let mine = own_line();
-    let mut hogs = Vec::new();
-    let mut all = || {
-        let file = own_file()?;
-        write_changed(&file, ALONE, SHARED, NOT_SHARED)?;
-        // More than a copy of me takes: the whole file is in memory while its parts are made of it.
-        let most = 2 * file.len().div_ceil(mem::PAGE_BYTES) + OTHER_PAGES;
-        drop(file);
-        // What is wanted while there is no memory has to be there before.
-        let (mut pages, mut rest) = (Vec::with_capacity(most), Vec::with_capacity(most));
-        take_pages(&mut pages);
-        // A program gets no more than a part of the memory, so several take it.
-        loop {
-            match process::spawn(env::path(), &["memory-kept"], true) {
-                Ok(child) => {
-                    let mut said = line_of(&child);
-                    while said.as_ref().is_ok_and(|line| !line.ends_with("no page more for me.")) {
-                        said = line_of(&child);
-                    }
-                    hogs.push(child);
-                    // There was not even enough for the few words.
-                    if said.is_err() {
-                        break;
-                    }
-                }
-                Err(Error::NoMemory) if !hogs.is_empty() => break,
-                Err(error) => return Err(process::describe(error)),
-            }
-        }
-        take_pages(&mut rest);
-        if rest.len() == rest.capacity() {
-            return Err("THERE IS MORE MEMORY THAN I CAN TAKE".into());
-        }
-        let shared = pages_needed(env::path(), &mut pages, Some(&mine))?;
-        // What was given back is free again. It is taken once more, and there is as little as before.
-        take_pages(&mut pages);
-        let again = pages_needed(env::path(), &mut pages, Some(&mine))?;
-        take_pages(&mut pages);
-        let alone = pages_needed(ALONE, &mut pages, None)?;
-        println!("faults: a copy of me starts with {shared} pages, and once more with {again}; one that shares nothing needs {alone}.");
-        Ok(())
-    };
-    let done: Result<(), String> = all();
-    for hog in &hogs {
-        let _ = hog.kill();
-        let _ = hog.wait_timeout(PATIENCE_MS);
-    }
-    verdict(&mine, done)
 }

@@ -8,6 +8,7 @@
 hello   /samples/hello.app
 faults  /samples/faults.app
 threads /samples/threads.app
+copies  /samples/copies.app
 peek    /samples/peek.app
 knock   /samples/knock.app
 beep    /samples/beep.app
