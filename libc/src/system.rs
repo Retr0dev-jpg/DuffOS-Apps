@@ -8,7 +8,7 @@ pub use played::*;
 
 #[cfg(not(test))]
 mod real {
-    use alloc::alloc::{Layout, alloc};
+    use alloc::alloc::{Layout, alloc, dealloc};
 
     use duffos_sdk::abi::{FOREVER, HandleState, call, handle};
     use duffos_sdk::process::{self, Command, Exit};
@@ -28,6 +28,16 @@ mod real {
     pub unsafe fn memory(layout: Layout) -> *mut u8 {
         // SAFETY: the caller's promise.
         unsafe { alloc(layout) }
+    }
+
+    /// Gives it back.
+    ///
+    /// # Safety
+    ///
+    /// It came from [`memory`] with this layout, and nobody uses it any more.
+    pub unsafe fn give_back(piece: *mut u8, layout: Layout) {
+        // SAFETY: the caller's promise.
+        unsafe { dealloc(piece, layout) }
     }
 
     /// Opens a file and answers with its handle.
@@ -138,7 +148,7 @@ mod real {
 /// The same with files that are in the memory of a test. Each test has its own.
 #[cfg(test)]
 mod played {
-    use std::alloc::{Layout, alloc};
+    use std::alloc::{Layout, alloc, dealloc};
     use std::cell::RefCell;
     use std::collections::BTreeMap;
     use std::rc::Rc;
@@ -158,6 +168,8 @@ mod played {
         pub at_once: Option<usize>,
         /// Nobody gets any more memory.
         pub has_no_memory: bool,
+        /// The memory that was given back: where, and how much.
+        pub given_back: Vec<(usize, usize)>,
         numbers: u64,
         pub now_ms: u64,
         pub ahead: i64,
@@ -226,6 +238,15 @@ mod played {
     pub unsafe fn memory(layout: Layout) -> *mut u8 {
         // SAFETY: the caller's promise.
         if with(|system| system.has_no_memory) { std::ptr::null_mut() } else { unsafe { alloc(layout) } }
+    }
+
+    /// # Safety
+    ///
+    /// It came from [`memory`] with this layout, and nobody uses it any more.
+    pub unsafe fn give_back(piece: *mut u8, layout: Layout) {
+        with(|system| system.given_back.push((piece.addr(), layout.size())));
+        // SAFETY: the caller's promise.
+        unsafe { dealloc(piece, layout) }
     }
 
     pub fn open(path: &str, flags: u32) -> Result<u32, Error> {

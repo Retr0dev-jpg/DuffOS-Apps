@@ -4,14 +4,17 @@
 //! back. C does not say that, so it stands in front of each piece, in 16 bytes, because what is behind them has
 //! to begin at a multiple of 16.
 //!
-//! Small pieces do not go back there when the program gives them back, but wait here for the next one of the same size.
+//! Most pieces do not go back there when the program gives them back, but wait here for the next one of the same size.
 //! The allocator of the SDK keeps what is free as a list in the order of the addresses, and goes through it from
 //! the front each time: good for a program that asks for little at a time, and very slow for one that
-//! has tens of thousands of small things and gives them back in any order, as an interpreter does.
-//! Only if there is no memory left everything that waits goes back, so that something larger can be
-//! made of it.
+//! has tens of thousands of things and gives them back in any order, as an interpreter does. Small pieces have
+//! any size; of the larger ones there are four sizes from each power of two to the next, for what
+//! waits to fit again.
+//!
+//! Only if there is no memory left what waits goes back, so that something larger can be made of it. It goes in
+//! the order of the addresses, from the last one on: each piece is then in front of all the others in the list of the SDK,
+//! which does not have to look for its place. In any other order half a million small things would take hours.
 
-use alloc::alloc::dealloc;
 use core::alloc::Layout;
 use core::ffi::c_void;
 use core::ptr::null_mut;
@@ -36,18 +39,53 @@ const FRONT_BYTES: usize = size_of::<Front>();
 /// What a piece begins at a multiple of if nobody asks for more.
 const USUAL_ALIGNMENT: usize = 16;
 
-/// The largest whole piece that waits here for the next one of its size.
+/// Up to this a whole piece has any size, in steps of 16 bytes.
 const SMALL_BYTES: usize = 1024;
-const SIZES: usize = SMALL_BYTES / USUAL_ALIGNMENT + 1;
+/// The largest whole piece that waits here for the next one of its size.
+const MOST_WAITING_BYTES: usize = 128 * 1024;
+const SMALL_SIZES: usize = SMALL_BYTES / USUAL_ALIGNMENT + 1;
+/// So many sizes of larger pieces there are until one is twice as large.
+const STEPS: usize = 4;
+const SIZES: usize = SMALL_SIZES + STEPS * (MOST_WAITING_BYTES / SMALL_BYTES).ilog2() as usize;
 
-/// A piece that nobody has, in a list of those of the same size.
+/// A piece that nobody has, in a list of those of the same size, or of all of them. The smallest one has room for this.
+#[repr(C)]
 struct Free {
     next: *mut Free,
+    /// What stands there in the front as well. The mark in it says that nobody has the piece.
+    _front: u64,
+    whole: usize,
 }
+
+const _: () = assert!(core::mem::offset_of!(Free, _front) == core::mem::offset_of!(Front, alignment));
+const _: () = assert!(size_of::<Free>() <= FRONT_BYTES + USUAL_ALIGNMENT);
 
 only! {
     /// The first free piece of each size.
     static WAITING: [*mut Free; SIZES] = [null_mut(); SIZES];
+}
+
+/// How far the sizes are from each other where a larger piece is, and the power of two that they begin at.
+fn step_at(whole: usize) -> (usize, usize) {
+    let from = 1 << (whole - 1).ilog2();
+    (from / STEPS, from)
+}
+
+/// The next size that there is, for a piece that has the usual alignment.
+fn size_for(whole: usize) -> usize {
+    if whole > SMALL_BYTES && whole <= MOST_WAITING_BYTES { whole.next_multiple_of(step_at(whole).0) } else { whole }
+}
+
+/// Which list a piece of one of these sizes waits in, if it waits.
+fn list_of(whole: usize, alignment: usize) -> Option<usize> {
+    if alignment != USUAL_ALIGNMENT || whole > MOST_WAITING_BYTES {
+        return None;
+    }
+    if whole <= SMALL_BYTES {
+        return Some(whole / USUAL_ALIGNMENT);
+    }
+    let (step, from) = step_at(whole);
+    Some(SMALL_SIZES + STEPS * (from / SMALL_BYTES).ilog2() as usize + (whole - from) / step - 1)
 }
 
 impl Front {
@@ -62,8 +100,10 @@ impl Front {
 /// can be.
 fn whole_bytes(bytes: usize, alignment: usize) -> Option<usize> {
     let front = alignment.max(FRONT_BYTES);
-    // At least one step, where a piece that waits has the address of the next one.
-    bytes.max(1).checked_next_multiple_of(USUAL_ALIGNMENT)?.checked_add(front).filter(|whole| *whole <= isize::MAX as usize / 2)
+    // At least one step, where a piece that waits has its size.
+    let whole = bytes.max(1).checked_next_multiple_of(USUAL_ALIGNMENT)?.checked_add(front)?;
+    let whole = if alignment == USUAL_ALIGNMENT { size_for(whole) } else { whole };
+    (whole <= isize::MAX as usize / 2).then_some(whole)
 }
 
 /// Takes a piece from the SDK. If there is no memory, what waits here is given back first, and it is asked again.
@@ -71,28 +111,95 @@ fn fetch(whole: usize, alignment: usize) -> Option<*mut u8> {
     let layout = Layout::from_size_align(whole, alignment).ok()?;
     // SAFETY: the layout has a size: that of the front, and more.
     let ask = || Some(unsafe { system::memory(layout) }).filter(|start| !start.is_null());
-    ask().or_else(|| {
-        give_all_back();
+    let give_back_and_ask = |least| {
+        give_back(least);
         ask()
-    })
+    };
+    // Something small has room in what is left of others. Nothing larger has, and the SDK
+    // would go through all these scraps from then on whenever it is asked for something.
+    ask()
+        .or_else(|| give_back_and_ask(SMALL_BYTES + 1))
+        .or_else(|| if whole <= SMALL_BYTES { give_back_and_ask(0) } else { None })
 }
 
-/// Gives everything back that waits here.
-fn give_all_back() {
-    for size in 0..SIZES {
-        while let Some(start) = take_waiting(size * USUAL_ALIGNMENT) {
-            // SAFETY: the piece came from `fetch` with this size and alignment, and nobody has it.
-            unsafe { dealloc(start, Layout::from_size_align_unchecked(size * USUAL_ALIGNMENT, USUAL_ALIGNMENT)) };
+/// Gives back to the SDK what waits here. Pieces that have less than `least` bytes together with those right beside
+/// them go on waiting.
+fn give_back(least: usize) {
+    let mut rest = take_all_waiting();
+    while !rest.is_null() {
+        // SAFETY: these are pieces that nobody has, each with its size and the address of the next one. Each came from
+        // `fetch` with this size and the usual alignment, and is not looked at any more when it is given away.
+        unsafe {
+            let (mut bytes, mut first, mut next) = ((*rest).whole, rest, (*rest).next);
+            while !next.is_null() && next.byte_add((*next).whole) == first {
+                bytes += (*next).whole;
+                (first, next) = (next, (*next).next);
+            }
+            while rest != next {
+                let Free { next: following, whole, .. } = rest.read();
+                match list_of(whole, USUAL_ALIGNMENT) {
+                    Some(list) if bytes < least => wait(rest.cast(), whole, list),
+                    _ => system::give_back(rest.cast(), Layout::from_size_align_unchecked(whole, USUAL_ALIGNMENT)),
+                }
+                rest = following;
+            }
         }
     }
 }
 
-/// Takes a piece of this size out of those that wait: where its front is.
-fn take_waiting(whole: usize) -> Option<*mut u8> {
-    // SAFETY: no reference to the lists outlives a line here. Each piece in one was put there by `free`, and
+/// Takes everything out of the lists, and makes one of it in the order of the addresses. The last one is the first.
+fn take_all_waiting() -> *mut Free {
+    // How it goes: the list with the number n is empty or has two to the power of n pieces, and two of the same length
+    // become one of the next. No memory is needed for this, and there is none.
+    let mut sorted: [*mut Free; usize::BITS as usize] = [null_mut(); usize::BITS as usize];
+    for list in 0..SIZES {
+        while let Some(piece) = take_waiting(list) {
+            let mut run = piece.cast::<Free>();
+            // SAFETY: nobody has the piece, and the lists here have nothing else in them.
+            unsafe {
+                (*run).next = null_mut();
+                for place in &mut sorted {
+                    if place.is_null() {
+                        *place = run;
+                        break;
+                    }
+                    run = one_of(core::mem::replace(place, null_mut()), run);
+                }
+            }
+        }
+    }
+    // SAFETY: as above.
+    sorted.into_iter().fold(null_mut(), |all, run| unsafe { one_of(run, all) })
+}
+
+/// Makes one list of two that are in the order of the addresses, the last one first.
+///
+/// # Safety
+///
+/// Nobody has the pieces in them.
+unsafe fn one_of(mut one: *mut Free, mut other: *mut Free) -> *mut Free {
+    let mut first: *mut Free = null_mut();
+    let mut end = &raw mut first;
+    // SAFETY: the caller's promise. `end` is where the address of the next piece belongs: here, or in the last one.
+    unsafe {
+        while !one.is_null() && !other.is_null() {
+            let from = if one > other { &mut one } else { &mut other };
+            let piece = *from;
+            *from = (*piece).next;
+            end.write(piece);
+            end = &raw mut (*piece).next;
+        }
+        end.write(if one.is_null() { other } else { one });
+    }
+    first
+}
+
+/// Takes a piece out of this list: where its front is.
+fn take_waiting(list: usize) -> Option<*mut u8> {
+    // SAFETY: no reference to the lists outlives a line here. Each piece in one was put there by `wait`, and
     // holds the address of the next.
     unsafe {
-        let list = (&raw mut (*WAITING.place())[whole / USUAL_ALIGNMENT]).cast::<*mut Free>();
+        let list = (&raw mut (*WAITING.place())[list]).cast::<*mut Free>();
         let first = list.read();
         if first.is_null() {
             return None;
@@ -102,12 +209,28 @@ fn take_waiting(whole: usize) -> Option<*mut u8> {
     }
 }
 
+/// Puts a piece into the list of its size.
+///
+/// # Safety
+///
+/// It came from `fetch` with this size and the usual alignment, and nobody uses it any more.
+unsafe fn wait(start: *mut u8, whole: usize, list: usize) {
+    // SAFETY: the caller's promise, and as in `take_waiting`.
+    unsafe {
+        let list = (&raw mut (*WAITING.place())[list]).cast::<*mut Free>();
+        let piece = start.cast::<Free>();
+        // The mark between the two stays, for a program that gives the piece back again.
+        (*piece).next = list.read();
+        (*piece).whole = whole;
+        list.write(piece);
+    }
+}
+
 /// Memory for the program, with anything in it. Zero, and `errno`, if there is none.
 fn give(bytes: usize, alignment: usize) -> *mut u8 {
     let whole = whole_bytes(bytes, alignment);
     let start = whole.and_then(|whole| {
-        let waits = if alignment == USUAL_ALIGNMENT && whole <= SMALL_BYTES { take_waiting(whole) } else { None };
-        waits.or_else(|| fetch(whole, alignment))
+        list_of(whole, alignment).and_then(take_waiting).or_else(|| fetch(whole, alignment))
     });
     let (Some(whole), Some(start)) = (whole, start) else {
         error::set(ENOMEM);
@@ -153,13 +276,9 @@ unsafe fn take_back(piece: *mut u8, caller: &str) {
         (*front).mark = 0;
         let alignment = alignment as usize;
         let start = piece.sub(alignment.max(FRONT_BYTES));
-        if alignment == USUAL_ALIGNMENT && whole <= SMALL_BYTES {
-            let list = (&raw mut (*WAITING.place())[whole / USUAL_ALIGNMENT]).cast::<*mut Free>();
-            // That takes the place of the size. The mark behind it stays, for a program that gives the piece back again.
-            start.cast::<Free>().write(Free { next: list.read() });
-            list.write(start.cast());
-        } else {
-            dealloc(start, Layout::from_size_align_unchecked(whole, alignment));
+        match list_of(whole, alignment) {
+            Some(list) => wait(start, whole, list),
+            None => system::give_back(start, Layout::from_size_align_unchecked(whole, alignment)),
         }
     }
 }
@@ -284,7 +403,7 @@ mod tests {
         assert!(pieces.iter().all(is_whole));
         // SAFETY: as above.
         pieces.into_iter().for_each(|piece| unsafe { free(piece.place.cast()) });
-        give_all_back();
+        give_back(0);
     }
 
     #[test]
@@ -309,7 +428,7 @@ mod tests {
             free(nothing);
             free(realloc(null_mut(), 5));
         }
-        give_all_back();
+        give_back(0);
     }
 
     #[test]
@@ -329,7 +448,7 @@ mod tests {
             assert_eq!((aligned_alloc(3, 9), error::get()), (null_mut(), EINVAL));
             assert!(aligned_alloc(0, 9).is_null());
         }
-        give_all_back();
+        give_back(0);
     }
 
     #[test]
@@ -353,6 +472,54 @@ mod tests {
     }
 
     #[test]
+    fn every_size_has_its_list() {
+        let mut lists = Vec::new();
+        let mut whole = 2 * USUAL_ALIGNMENT;
+        while whole <= MOST_WAITING_BYTES {
+            let size = size_for(whole);
+            assert!(size >= whole && (size - whole) * STEPS < whole, "{whole} is {size}");
+            assert_eq!(size_for(size), size);
+            lists.push((list_of(size, USUAL_ALIGNMENT).unwrap(), size));
+            whole += USUAL_ALIGNMENT;
+        }
+        lists.dedup();
+        // One size for each, and none is left out but the two that are too small for anything.
+        assert!(lists.iter().map(|(list, _)| *list).eq(2..SIZES));
+        assert_eq!((size_for(whole), list_of(whole, USUAL_ALIGNMENT), list_of(64, 64)), (whole, None, None));
+    }
+
+    #[test]
+    fn what_waits_goes_back_from_the_last_address_on_and_what_is_too_small_stays() {
+        let mut chance = Chance(33);
+        // SAFETY: as above. The pieces of the arena are not used by anything else, and are taken out of the lists again.
+        unsafe {
+            let mut pieces: Vec<*mut c_void> = (0..3000).map(|_| malloc(chance.below(4000) as usize)).collect();
+            while !pieces.is_empty() {
+                free(pieces.swap_remove(chance.below(pieces.len() as u64) as usize));
+            }
+            with(|system| system.given_back.clear());
+            give_back(0);
+            let given = with(|system| std::mem::take(&mut system.given_back));
+            assert_eq!(given.len(), 3000);
+            assert!(given.is_sorted_by(|(one, _), (next, _)| one > next));
+            assert_eq!(take_all_waiting(), null_mut());
+
+            // Four pieces, of which the last three lie side by side.
+            let mut arena = vec![0u128; 256];
+            let start = arena.as_mut_ptr().cast::<u8>();
+            for (place, whole) in [(1024, 512), (0, 640), (1536, 448), (1984, 64)] {
+                wait(start.add(place), whole, list_of(whole, USUAL_ALIGNMENT).unwrap());
+            }
+            give_back(1025);
+            assert_eq!(with(|system| std::mem::take(&mut system.given_back)).len(), 0);
+            let together: Vec<usize> = core::iter::successors(take_all_waiting().as_ref(), |piece| piece.next.as_ref())
+                .map(|piece| core::ptr::from_ref(piece).addr() - start.addr())
+                .collect();
+            assert_eq!(together, [1984, 1536, 1024, 0]);
+        }
+    }
+
+    #[test]
     fn what_was_given_back_already_ends_the_program() {
         with(|system| (0..3).for_each(|_| system.begin(duffos_sdk::abi::handle::FILE, duffos_sdk::abi::handle::WRITE, b"")));
         let mut own = [0u64; 8];
@@ -365,6 +532,6 @@ mod tests {
         }
         let words = "free: this memory did not come from malloc, or was given back before\n";
         assert_eq!(with(|system| system.written(2)), words.repeat(2));
-        give_all_back();
+        give_back(0);
     }
 }
