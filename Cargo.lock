@@ -649,6 +649,8 @@ dependencies = [
  "duffos-fs",
  "duffos-gfx",
  "duffos-lang",
+ "duffos-net",
+ "duffos-registry",
 ]
 
 [[package]]
