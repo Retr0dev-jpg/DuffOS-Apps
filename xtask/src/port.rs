@@ -5,7 +5,7 @@
 //!
 //! ```text
 //! id = lua                         what its note says of the program: these three have to be there, and
-//! name = Lua                       `about`, `prompt`, `icon`, `asks` and the others that a note has may be
+//! name = Lua                       `about`, `prompt`, `asks`, `reaches` and the others that a note has may be
 //! version = 5.4.7
 //! address = https://.../lua.tar.gz where the sources come from, and the sum they must have
 //! sha256 = 9fbf5e28...
@@ -68,8 +68,9 @@ const MOST_UNPACKED: u64 = 2 << 30;
 const LICENCE_FILE: &str = "licence.txt";
 
 /// What a note says of its program that a port can say as well.
-const NOTE_KEYS: [&str; 13] =
-    ["id", "name", "version", "about", "window", "window_min", "single", "prompt", "opens", "icon", "asks", "share", "needs"];
+const NOTE_KEYS: [&str; 14] = [
+    "id", "name", "version", "about", "window", "window_min", "single", "prompt", "opens", "icon", "asks", "reaches", "share", "needs",
+];
 
 /// What clang is told for every program.
 const SWITCHES: [&str; 12] = [
@@ -522,12 +523,13 @@ fn link(folder: &Path, objects: &[PathBuf], library: &Path, program: &Path) -> R
 }
 
 /// Holds a program against what the system asks of one, and against what the programs of DuffOS are.
-fn check(code: &[u8]) -> std::result::Result<(), String> {
+pub fn check(code: &[u8]) -> std::result::Result<(), String> {
     let refused = |error| format!("it is not a program DuffOS would start: {error}");
     let image = duffos_exe::parse(code).map_err(refused)?;
     if !image.program.is_movable() {
         return Err("it only runs at one address".into());
     }
+    duffos_permits::reach::check_note(image.manifest.get("asks"), image.manifest.get("reaches"))?;
     let mut parts = image.program;
     duffos_exe::relocate(&mut code.to_vec(), &mut parts, duffos_exe::Places::FIXED.image).map_err(refused)?;
     Ok(())

@@ -301,7 +301,10 @@ fn look_for_the_place(file: &Path, folder: &Path) {
 /// error for one that others will get (`goes_out`), and only said of any other.
 fn write_package(folder: &Path, program: &Listed, file: &Path, goes_out: bool) -> Result<duffos_pack::host::Made> {
     let built = built_file(folder, program);
-    let name = duffos_pack::host::describe(&fs::read(&built)?).map_err(|error| format!("{}: {error}", built.display()))?.name;
+    let code = fs::read(&built)?;
+    let wrong = |error| format!("{}: {error}", built.display());
+    let name = duffos_pack::host::describe(&code).map_err(|error| wrong(error.to_string()))?.name;
+    port::check(&code).map_err(wrong)?;
     let licences = duffos_licences::of_a_program(folder, &program.package, program.target(), &name)?;
     let beside = folder.join(&program.package).join(PACKED_FOLDER);
     let made = duffos_pack::host::pack(&built, Some(&beside), &licences, Some(&folder.join(LANGUAGES_FOLDER)))?;
@@ -594,6 +597,9 @@ duffos_sdk::program! {
     // What the program may do beyond its window, its settings and its own folder: the user is asked whether he
     // allows it. The words for it are listed at `duffos_sdk::program!`.
     // asks: "documents, network",
+    // Which servers it uses, 16 at the most: the user allows them together with the program. About any other one he
+    // is asked.
+    // reaches: "api.example.com, *.example.com:443",
 }
 
 const WORDS: &str = "Hello from {name}.";

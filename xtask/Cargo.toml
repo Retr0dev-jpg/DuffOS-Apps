@@ -16,3 +16,5 @@ duffos-licences = { workspace = true }
 duffos-archive = { workspace = true }
 duffos-abi = { path = "../../DuffOS/crates/abi" }
 duffos-exe = { path = "../../DuffOS/crates/exe" }
+# What a note says of the permissions and the servers of its program.
+duffos-permits = { path = "../../DuffOS/crates/permits" }
