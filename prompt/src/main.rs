@@ -56,6 +56,7 @@ use alloc::vec::Vec;
 
 use duffos_sdk::boot::{self, NextStart};
 use duffos_sdk::drag::{self, Carried, Effect};
+use duffos_sdk::firewall::{self, Connection, KeptOut, Traffic};
 use duffos_sdk::files::{self as fs, Access, FsError, Metadata, Timestamp, WriteMode};
 use duffos_sdk::gui::grid;
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
@@ -611,6 +612,30 @@ impl Env for Session {
 
     fn net_sockets(&mut self) -> Result<Vec<SocketInfo>, NetError> {
         net::sockets().map_err(net_error)
+    }
+
+    fn firewall_programs(&mut self) -> Result<Vec<Traffic>, NetError> {
+        firewall::programs().map_err(net_error)
+    }
+
+    fn firewall_connections(&mut self) -> Result<Vec<Connection>, NetError> {
+        firewall::connections().map_err(net_error)
+    }
+
+    fn firewall_kept_out(&mut self) -> Result<Vec<KeptOut>, NetError> {
+        firewall::kept_out().map_err(net_error)
+    }
+
+    fn firewall_forget(&mut self) -> Result<(), NetError> {
+        firewall::forget_kept_out().map_err(net_error)
+    }
+
+    fn firewall_end(&mut self, connection: u64) -> Result<bool, NetError> {
+        match firewall::end(connection) {
+            Ok(()) => Ok(true),
+            Err(Error::NotFound) => Ok(false),
+            Err(error) => Err(net_error(error)),
+        }
     }
 
     fn power(&mut self) -> (power::Status, Vec<power::Battery>) {

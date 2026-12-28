@@ -88,6 +88,7 @@
 "no address yet: asking a DHCP server" = "nessun indirizzo: in attesa di un server DHCP"
 "no address yet" = "ancora nessun indirizzo"
 "the cable is out" = "il cavo è scollegato"
+"blocked by the firewall" = "bloccata dal firewall"
 "no network adapter that DuffOS knows" = "nessuna scheda di rete riconosciuta"
 "not started in safe mode" = "non avviata in modalità provvisoria"
 "Address from a DHCP server" = "Indirizzo da un server DHCP"

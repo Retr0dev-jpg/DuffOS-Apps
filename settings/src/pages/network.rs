@@ -137,6 +137,7 @@ fn state_words(status: &Status) -> Said {
         State::NoAddress if status.released => t!("no address: it was given back"),
         State::NoAddress if status.automatic => t!("no address yet: asking a DHCP server"),
         State::NoAddress => t!("no address yet"),
+        State::NoCable if status.blocked => t!("blocked by the firewall"),
         State::NoCable => t!("the cable is out"),
         State::NoAdapter if status.safe_mode => t!("not started in safe mode"),
         State::NoAdapter => match status.unused {
