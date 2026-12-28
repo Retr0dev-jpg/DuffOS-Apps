@@ -9,6 +9,12 @@
 //! knock.app listen <port>                   waits for a machine to
 //!                                           connect, takes a line from it
 //!                                           and answers it
+//! knock.app guests <port>                   lets one machine after the other
+//!                                           connect, and keeps each connection
+//!                                           until the other side ends it or the
+//!                                           system does, until Ctrl+C
+//! knock.app letters <port>                  waits for datagrams, shows them and
+//!                                           answers each, until Ctrl+C
 //! knock.app hold <machine> <port>           connects and stays connected
 //!                                           until the other side ends it,
 //!                                           or Ctrl+C
@@ -285,6 +291,80 @@ fn listen(port: &str) -> i32 {
         Err(error) => {
             println!("knock: {from}:{from_port}: {}", words(error));
             1
+        }
+    }
+}
+
+/// Lets others in, one after the other, for as long as each of them stays.
+fn guests(port: &str) -> i32 {
+    let Some(port) = port_of(port) else {
+        return 1;
+    };
+    match let_guests_in(port) {
+        Ok(()) => 0,
+        Err(error) => {
+            println!("knock: port {port}: {}", net::describe(error));
+            1
+        }
+    }
+}
+
+fn let_guests_in(port: u16) -> Result<(), Error> {
+    let mut piece = [0u8; 128];
+    loop {
+        let mut door = Tcp::open()?;
+        door.listen(port)?;
+        println!("knock: waiting for guests at port {port}");
+        let (from, from_port) = loop {
+            match door.accept(HOLD_MS) {
+                Err(Error::TimedOut) => {}
+                come => break come?,
+            }
+        };
+        println!("knock: {from}:{from_port} connected");
+        let gone = loop {
+            match door.receive(&mut piece, HOLD_MS) {
+                Ok(0) => break "it has ended the connection",
+                Ok(count) => println!("knock: {from}:{from_port} said: {}", line_of(&piece[..count])),
+                Err(Error::TimedOut) => {}
+                Err(error) => break net::describe(error),
+            }
+        };
+        println!("knock: {from}:{from_port} is gone: {gone}");
+    }
+}
+
+/// Waits for datagrams that others send to a port of its own, and answers them.
+fn letters(port: &str) -> i32 {
+    let Some(port) = port_of(port) else {
+        return 1;
+    };
+    match answer_letters(port) {
+        Ok(()) => 0,
+        Err(error) => {
+            println!("knock: port {port}: {}", net::describe(error));
+            1
+        }
+    }
+}
+
+fn answer_letters(port: u16) -> Result<(), Error> {
+    let mut socket = Udp::open()?;
+    socket.bind(port)?;
+    println!("knock: waiting for datagrams on port {port}");
+    let mut letter = [0u8; LINE];
+    loop {
+        match socket.receive_from(&mut letter, HOLD_MS) {
+            Ok((count, from, from_port)) => {
+                let said = line_of(&letter[..count]);
+                println!("knock: {from}:{from_port} said over UDP: {said}");
+                let answer = format!("knock heard: {said}");
+                if let Err(error) = socket.send_to(answer.as_bytes(), from, from_port, ANSWER_MS) {
+                    println!("knock: the answer could not be sent: {}", words(error));
+                }
+            }
+            Err(Error::TimedOut) => {}
+            Err(error) => return Err(error),
         }
     }
 }
@@ -615,6 +695,8 @@ fn main() -> i32 {
         ["tcp", machine, port, said @ ..] if !said.is_empty() => tcp(machine, port, said),
         ["udp", machine, port, said @ ..] if !said.is_empty() => udp(machine, port, said),
         ["listen", port] => listen(port),
+        ["guests", port] => guests(port),
+        ["letters", port] => letters(port),
         ["hold", machine, port] => hold(machine, port),
         ["each", port, machines @ ..] if !machines.is_empty() => each(port, machines),
         ["all", machine, port, own] => all(machine, port, own),
@@ -631,6 +713,8 @@ fn main() -> i32 {
             println!("  tcp <machine> <port> <words>   connect, send the words, show the answer");
             println!("  udp <machine> <port> <words>   the same with one datagram");
             println!("  listen <port>                  wait for a machine to connect and answer it");
+            println!("  guests <port>                  let one after the other connect, for as long as each stays");
+            println!("  letters <port>                 wait for datagrams and answer them");
             println!("  hold <machine> <port>          connect and stay connected");
             println!("  each <port> <machine>...       connect to one after the other");
             println!("  all <machine> <port> <own>     send what you type, and answer who connects, at once");

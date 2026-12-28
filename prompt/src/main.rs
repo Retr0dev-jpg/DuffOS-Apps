@@ -56,7 +56,7 @@ use alloc::vec::Vec;
 
 use duffos_sdk::boot::{self, NextStart};
 use duffos_sdk::drag::{self, Carried, Effect};
-use duffos_sdk::firewall::{self, Connection, KeptOut, Traffic};
+use duffos_sdk::firewall::{self, Connection, Here, KeptOut, Traffic};
 use duffos_sdk::files::{self as fs, Access, FsError, Metadata, Timestamp, WriteMode};
 use duffos_sdk::gui::grid;
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
@@ -624,6 +624,10 @@ impl Env for Session {
 
     fn firewall_kept_out(&mut self) -> Result<Vec<KeptOut>, NetError> {
         firewall::kept_out().map_err(net_error)
+    }
+
+    fn firewall_networks(&mut self) -> Result<Vec<Here>, NetError> {
+        firewall::networks().map_err(net_error)
     }
 
     fn firewall_forget(&mut self) -> Result<(), NetError> {
