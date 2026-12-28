@@ -50,12 +50,13 @@ pub fn subject(about: &About) -> String {
     }
 }
 
-/// Which ports a rule is about, and how.
-fn ports(ports: Ports, protocol: Option<Protocol>) -> String {
+/// Which ports a rule is about, and how. What a port is for is said if there is room for that.
+fn ports(ports: Ports, protocol: Option<Protocol>, is_room: bool) -> String {
     let ports = match ports {
         Ports::Every => String::from(tr("all ports")),
         Ports::Web => String::from(tr("ports 80 and 443 (web)")),
-        Ports::Range(first, last) if first == last => tf!("port {port}", port = port_shown(first)),
+        Ports::Range(first, last) if first == last && is_room => tf!("port {port}", port = port_shown(first)),
+        Ports::Range(first, last) if first == last => tf!("port {port}", port = first),
         Ports::Range(first, last) => tf!("ports {first} to {last}", first = first, last = last),
     };
     match protocol {
@@ -69,9 +70,10 @@ fn ports(ports: Ports, protocol: Option<Protocol>) -> String {
 pub fn of_rule(about: &About, stand: Stand) -> String {
     let (ports, at_home) = match about {
         About::Out(Reach { server, ports: own, protocol }) => {
-            (ports(*own, *protocol), matches!(server, Server::Named { at_home: true, .. }))
+            let at_home = matches!(server, Server::Named { at_home: true, .. });
+            (ports(*own, *protocol, !at_home), at_home)
         }
-        About::In { ports: own, protocol, .. } => (ports(*own, *protocol), false),
+        About::In { ports: own, protocol, .. } => (ports(*own, *protocol, true), false),
     };
     let stand = match stand {
         Stand::NoForAll => tr("Blocked for everybody"),

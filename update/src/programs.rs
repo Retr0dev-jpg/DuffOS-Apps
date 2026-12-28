@@ -660,8 +660,7 @@ fn some_of(programs: &[Program]) -> String {
 fn what_it_may(agreed: &Agreed, is_new: bool) -> String {
     let words: Vec<&str> = agreed.new.words().map(|word| tr(word.shown())).collect();
     let servers: Vec<String> = agreed.new_servers.shown().collect();
-    let names = servers.join(", ");
-    test_line!("update", "it may then: {}; servers: {names}", agreed.new);
+    test_line!("update", "it may then: {}; servers: {}", agreed.new, servers.join(", "));
     let mut text = String::new();
     let mut add = |paragraph: &str| text += &format!("\n\n{paragraph}");
     if !words.is_empty() {
@@ -672,10 +671,12 @@ fn what_it_may(agreed: &Agreed, is_new: bool) -> String {
         });
     }
     if !servers.is_empty() {
-        add(&match is_new {
-            true => tf!("It uses these servers: {servers}. You are asked about any other one.", servers = names),
-            false => tf!("It uses more servers than the installed one: {servers}.", servers = names),
-        });
+        // Each in a line of its own: a name can be longer than half a line.
+        let above = match is_new {
+            true => tr("It uses these servers, and you are asked about any other one:"),
+            false => tr("It uses these servers as well, which are new:"),
+        };
+        add(&format!("{above}\n{}", servers.join("\n")));
     } else if agreed.new.has(Word::Network) {
         add(tr("You are asked about each server."));
     }
