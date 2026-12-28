@@ -43,7 +43,7 @@ type Tried = (&'static str, Result<(), Error>);
 /// is to know.
 fn asked<T>(result: Result<T, Error>) -> Result<(), Error> {
     match result {
-        Err(Error::NotAllowed) => Err(Error::NotAllowed),
+        Err(error @ (Error::NotAllowed | Error::Blocked)) => Err(error),
         _ => Ok(()),
     }
 }
