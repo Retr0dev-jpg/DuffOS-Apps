@@ -6,6 +6,11 @@
 //! So a network that fails has changed nothing, and between two packages it can be stopped.
 //! The user has been asked before, about all of them at once, and so has an administrator.
 //!
+//! What the program may do that the user has chosen, and to which servers it may go, the
+//! question has said, from what the catalogue has about it. That is allowed with the yes, as
+//! with the Installer, if the package that came says the same. About everything else, and for
+//! what comes along or is only brought up to date, the user is asked when it is needed.
+//!
 //! The key of the catalogue vouches for the packages in it. A package that somebody has
 //! signed is looked at all the same: a version of another maker does not take the place of
 //! one that is installed.
@@ -22,6 +27,7 @@ use duffos_desk::standard;
 use duffos_sdk::catalogue::{self, Program};
 use duffos_sdk::gui::widgets;
 use duffos_sdk::lang::{Say, Speaker, say, tr_name};
+use duffos_sdk::permissions::{Agreed, Agreement};
 use duffos_sdk::packages::{self, ENDING, Here, InstallError, Keyring, Maker, Recovered, Refusal};
 use duffos_sdk::system::{self, LogLevel};
 use duffos_sdk::test_line;
@@ -37,6 +43,8 @@ pub struct Order {
     /// The id of the one the user has chosen. The others come with it, and without one of
     /// them it is not installed. `None`: these are newer versions, each for itself.
     pub wanted: Option<String>,
+    /// What the user agrees to with that, if the catalogue says what the program asks for.
+    pub agreed: Option<Agreed>,
     /// The chosen one gets a shortcut on the desktop.
     pub on_desktop: bool,
 }
@@ -196,7 +204,8 @@ impl Work {
                 return;
             }
             test_line!("update", "installs {} {}", program.id, program.version);
-            let installed = install(program, file, &keys, |copied| self.tell(Far { done: before + copied, ..far.clone() }));
+            let agreed = order.agreed.as_ref().filter(|_| order.wanted.as_ref() == Some(&program.id));
+            let installed = install(program, file, &keys, agreed, |copied| self.tell(Far { done: before + copied, ..far.clone() }));
             fetch::forget(file);
             before += program.file.bytes;
             match installed {
@@ -232,8 +241,14 @@ fn put_right() {
     let _ = system::write_log(LogLevel::Warn, &format!("Update — {what}"));
 }
 
-/// Installs one package, and writes that down.
-fn install(program: &Program, file: &str, keys: &Keyring, mut progress: impl FnMut(u64)) -> Result<(), NotInstalled> {
+/// Installs one package, and writes that down. `agreed` is what the user has said yes to.
+fn install(
+    program: &Program,
+    file: &str,
+    keys: &Keyring,
+    agreed: Option<&Agreed>,
+    mut progress: impl FnMut(u64),
+) -> Result<(), NotInstalled> {
     let mut here = Here;
     let (head, plan) = packages::check_file(&mut here, file, keys).map_err(NotInstalled::Refused)?;
     let description = &head.description;
@@ -244,6 +259,8 @@ fn install(program: &Program, file: &str, keys: &Keyring, mut progress: impl FnM
     if plan.order != Ordering::Greater {
         return Ok(());
     }
+    // The version before has to be there still for this one to be held against it.
+    let agreement = agreed.and_then(|agreed| Agreement::to(file, &head, &plan).filter(|agreement| agreement.agreed == *agreed));
     packages::install_file(&mut here, file, &head, &plan, |_, copied| progress(copied)).map_err(NotInstalled::Broken)?;
     let (name, version, folder) = (&description.name, &description.version, &plan.folder);
     let done = match &plan.replaces {
@@ -256,7 +273,22 @@ fn install(program: &Program, file: &str, keys: &Keyring, mut progress: impl FnM
         maker => format!(", signed by {maker}"),
     };
     let _ = system::write_log(LogLevel::Ok, &format!("{done}{from}{signed}"));
+    if let Some(agreement) = agreement {
+        keep(&agreement, name);
+    }
     Ok(())
+}
+
+/// Writes down what the user has agreed to. Without that he is asked when the program needs something.
+fn keep(agreement: &Agreement, name: &str) {
+    let what = agreement.told();
+    let _ = match agreement.keep() {
+        Ok(()) if what.is_empty() => return,
+        Ok(()) => system::write_log(LogLevel::Info, &format!("Allowed {name}: {what} (when it was installed)")),
+        Err(error) => {
+            system::write_log(LogLevel::Warn, &format!("Update — what {name} may do was not written down: {}", error.message()))
+        }
+    };
 }
 
 /// Puts a shortcut to a program on the desktop. That it did not work is only for the log: the

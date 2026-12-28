@@ -19,6 +19,7 @@ use duffos_sdk::gui::widgets::{Dialog, Edited, Scrollbar, TextField};
 use duffos_sdk::lang::{locale, said, shown, t, tf, tr, tr_name, Name, Plain};
 use duffos_sdk::notify::Kind;
 use duffos_sdk::packages::{Installed, compare_versions};
+use duffos_sdk::permissions::{self, Agreed, Word};
 use duffos_sdk::{boot, programs, test_line};
 
 use super::app::{Act, Acts, App, News, Panel, Stock, Tab};
@@ -332,6 +333,11 @@ impl App {
             None => (tf!("Install {name} {version}?", name = name, version = version), tr("Install")),
         };
         test_line!("update", "asks about {}", told(&programs));
+        // A catalogue from before there were such lines says nothing, and the user is asked later.
+        let agreed = program.asks.as_deref().map(|asks| permissions::agreed(Some(asks), program.reaches.as_deref(), before));
+        if let Some(agreed) = &agreed {
+            text += &what_it_may(agreed, before.is_none());
+        }
         let mut dialog = Dialog::confirm(&title, &text, &[action, tr("Cancel")]);
         let is_new = before.is_none();
         if is_new {
@@ -342,7 +348,7 @@ impl App {
         let wish = said!("Install {name} {version}", name = Name(&program.name), version = Plain(version));
         if answer == 0 && self.is_allowed(&wish) {
             let on_desktop = is_new && dialog.ticked();
-            self.install_these(Order { wanted: Some(id.into()), on_desktop, programs });
+            self.install_these(Order { wanted: Some(id.into()), agreed, on_desktop, programs });
         }
     }
 
@@ -371,7 +377,7 @@ impl App {
         test_line!("update", "asks about {}", told(&programs));
         let answer = self.ask(&mut Dialog::confirm(&title, &text, &[tr("Update now"), tr("Cancel")]));
         if answer == 0 && self.is_allowed(&said!("Bring the installed programs up to date")) {
-            self.install_these(Order { wanted: None, on_desktop: false, programs });
+            self.install_these(Order { wanted: None, agreed: None, on_desktop: false, programs });
         }
     }
 
@@ -647,6 +653,33 @@ fn with_version(program: &Program) -> String {
 fn some_of(programs: &[Program]) -> String {
     let names: Vec<String> = programs.iter().map(with_version).collect();
     several::listed(&names.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// What the user agrees to when he installs a program, in paragraphs of their own below the question. All of it is
+/// there, however much it is: the text can be scrolled.
+fn what_it_may(agreed: &Agreed, is_new: bool) -> String {
+    let words: Vec<&str> = agreed.new.words().map(|word| tr(word.shown())).collect();
+    let servers: Vec<String> = agreed.new_servers.shown().collect();
+    let names = servers.join(", ");
+    test_line!("update", "it may then: {}; servers: {names}", agreed.new);
+    let mut text = String::new();
+    let mut add = |paragraph: &str| text += &format!("\n\n{paragraph}");
+    if !words.is_empty() {
+        let words = words.join(", ");
+        add(&match is_new {
+            true => tf!("This program will be able to: {words}.", words = words),
+            false => tf!("This version asks for more than the installed one: {words}.", words = words),
+        });
+    }
+    if !servers.is_empty() {
+        add(&match is_new {
+            true => tf!("It uses these servers: {servers}. You are asked about any other one.", servers = names),
+            false => tf!("It uses more servers than the installed one: {servers}.", servers = names),
+        });
+    } else if agreed.new.has(Word::Network) {
+        add(tr("You are asked about each server."));
+    }
+    text
 }
 
 /// Why programs with a newer version stay as they are. Of many some are counted here as well.

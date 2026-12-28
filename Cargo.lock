@@ -1986,6 +1986,7 @@ dependencies = [
  "duffos-lang",
  "duffos-licences",
  "duffos-pack",
+ "duffos-permits",
 ]
 
 [[package]]
