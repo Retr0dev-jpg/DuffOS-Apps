@@ -132,8 +132,8 @@
 "Where programs go on the network, and who comes in." = "Dove vanno i programmi in rete, e chi entra."
 # What the firewall does, in two lines of 38 letters beside "Cambia".
 "You are asked about new servers" = "Si chiede per ogni nuovo server"
-"Programs go only where you said yes." = "I programmi vanno solo dove vuoi tu."
-"Only what was allowed gets out" = "Esce solo ciò che è stato consentito"
+"No program goes anywhere unasked." = "Nessuno va in rete senza chiedere."
+"Only what was allowed gets out" = "Esce solo ciò che è consentito"
 "Nobody is asked about the rest." = "Per il resto non si chiede niente."
 "Nothing gets out or in" = "Non esce e non entra niente"
 "As if the cable was not there." = "Come se il cavo non ci fosse."
@@ -199,7 +199,7 @@
 "all ports" = "tutte le porte"
 "ports 80 and 443 (web)" = "porte 80 e 443 (web)"
 "port {port}" = "porta {port}"
-"ports {first} to {last}" = "porte da {first} a {last}"
+"ports {first}-{last}" = "porte {first}-{last}"
 # The field for one more: 26 letters.
 "Server: api.example.com" = "Server: api.example.com"
 "This is no server. These are:\n\napi.example.com\n*.example.com:443\n203.0.113.7:web" = "Questo non è un server. Questi lo sono:\n\napi.example.com\n*.example.com:443\n203.0.113.7:web"

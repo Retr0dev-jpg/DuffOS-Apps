@@ -14,7 +14,7 @@ use duffos_sdk::time;
 /// What a mode is called, and what it is like.
 pub fn of_mode(mode: Mode) -> (&'static str, &'static str) {
     match mode {
-        Mode::Ask => (t!("You are asked about new servers"), t!("Programs go only where you said yes.")),
+        Mode::Ask => (t!("You are asked about new servers"), t!("No program goes anywhere unasked.")),
         Mode::Allowed => (t!("Only what was allowed gets out"), t!("Nobody is asked about the rest.")),
         Mode::Blocked => (t!("Nothing gets out or in"), t!("As if the cable was not there.")),
     }
@@ -50,14 +50,15 @@ pub fn subject(about: &About) -> String {
     }
 }
 
-/// Which ports a rule is about, and how. What a port is for is said if there is room for that.
+/// Which ports a rule is about, and how. What a port is for is only said if there `is_room` for that.
 fn ports(ports: Ports, protocol: Option<Protocol>, is_room: bool) -> String {
     let ports = match ports {
         Ports::Every => String::from(tr("all ports")),
-        Ports::Web => String::from(tr("ports 80 and 443 (web)")),
+        Ports::Web if is_room => String::from(tr("ports 80 and 443 (web)")),
+        Ports::Web => String::from(tr("web")),
         Ports::Range(first, last) if first == last && is_room => tf!("port {port}", port = port_shown(first)),
         Ports::Range(first, last) if first == last => tf!("port {port}", port = first),
-        Ports::Range(first, last) => tf!("ports {first} to {last}", first = first, last = last),
+        Ports::Range(first, last) => tf!("ports {first}-{last}", first = first, last = last),
     };
     match protocol {
         None => ports,
@@ -66,14 +67,13 @@ fn ports(ports: Ports, protocol: Option<Protocol>, is_room: bool) -> String {
     }
 }
 
-/// What holds for it.
-pub fn of_rule(about: &About, stand: Stand) -> String {
-    let (ports, at_home) = match about {
-        About::Out(Reach { server, ports: own, protocol }) => {
-            let at_home = matches!(server, Server::Named { at_home: true, .. });
-            (ports(*own, *protocol, !at_home), at_home)
+/// What holds for it, in so many `letters` if that can be.
+pub fn of_rule(about: &About, stand: Stand, letters: usize) -> String {
+    let (own, protocol, at_home) = match about {
+        About::Out(Reach { server, ports, protocol }) => {
+            (*ports, *protocol, matches!(server, Server::Named { at_home: true, .. }))
         }
-        About::In { ports: own, protocol, .. } => (ports(*own, *protocol, true), false),
+        About::In { ports, protocol, .. } => (*ports, *protocol, false),
     };
     let stand = match stand {
         Stand::NoForAll => tr("Blocked for everybody"),
@@ -82,7 +82,8 @@ pub fn of_rule(about: &About, stand: Stand) -> String {
         Stand::Yes | Stand::Open if at_home => tr("Allowed at home"),
         Stand::Yes | Stand::Open => tr("Allowed"),
     };
-    format!("{stand}, {ports}")
+    let whole = format!("{stand}, {}", ports(own, protocol, true));
+    if whole.chars().count() <= letters { whole } else { format!("{stand}, {}", ports(own, protocol, false)) }
 }
 
 /// The picture of a rule, or of a connection.

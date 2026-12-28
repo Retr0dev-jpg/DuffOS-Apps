@@ -30,7 +30,7 @@ const VIEW_GAP: i32 = 22;
 const VIEW_LINE: i32 = 2;
 /// Height of what stands above everything else of a program, and of one of its wide switches.
 const HEAD: i32 = 44;
-const WIDE_ROW: i32 = 30;
+const WIDE_ROW: i32 = 28;
 /// Room between two things, and between a text and what stands at the right of it.
 const GAP: i32 = 10;
 const TEXT_GAP: i32 = 12;
@@ -63,9 +63,14 @@ fn paint_lines(painter: &mut Painter<'_, '_>, row: Rect, icon: Icon, lines: [&st
     painter.text_fitted(row.x, top + 18, lines[1], room, theme::TEXT_MUTED, Weight::Regular);
 }
 
+/// How many letters fit side by side.
+fn letters_in(room: i32) -> usize {
+    (room / CELL_W as i32).max(8) as usize
+}
+
 /// The name of a server in one line. Of a long one its end is seen: that says whose it is.
 fn fitted(text: &str, room: i32) -> String {
-    widgets::shortened(text, (room / CELL_W as i32).max(8) as usize)
+    widgets::shortened(text, letters_in(room))
 }
 
 impl Firewall {
@@ -97,8 +102,8 @@ impl Firewall {
 
     pub(super) fn list_rect(&self, area: Rect) -> Rect {
         let (top, bottom) = match self.inside {
-            // So that four rows fit at the size the window opens with.
-            Some(_) => (area.y + HEAD + 2 * WIDE_ROW + 2, Self::server_line(area).y - GAP),
+            // So that four rows fit at the size the window opens with, and three on the smallest screen.
+            Some(_) => (area.y + HEAD + 2 * WIDE_ROW + 2, Self::server_line(area).y - GAP + 4),
             None => (area.y + LIST_TOP, area.bottom()),
         };
         Rect::new(area.x, top, area.w, (bottom - top).max(TALL_ROW + 2))
@@ -267,8 +272,9 @@ impl Firewall {
         // One of an administrator, among those of the user.
         let is_of_others = !self.for_everybody && button.is_none();
         let icon = if is_of_others { Icon::Users } else { words::icon_of(about) };
-        let subject = fitted(&words::subject(about), knob.x - TEXT_GAP - row.x);
-        paint_lines(painter, row, icon, [&subject, &words::of_rule(about, stand)], knob.x);
+        let room = knob.x - TEXT_GAP - row.x;
+        let lines = [fitted(&words::subject(about), room), words::of_rule(about, stand, letters_in(room))];
+        paint_lines(painter, row, icon, lines.each_ref().map(String::as_str), knob.x);
     }
 
     /// Paints what is about one of the wide switches.
