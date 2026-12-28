@@ -109,6 +109,16 @@ impl SettingsWindow {
         }
     }
 
+    /// Goes where the page that shows has led to, if it has.
+    fn follow(&mut self) {
+        if let Some((title, what)) = self.frame.take_wish()
+            && let Some(row) = self.frame.row_named(title)
+        {
+            self.show(row);
+            self.pages[row].come_for(&mut self.frame, &what);
+        }
+    }
+
     /// The page that shows, and the window around it.
     fn shown(&mut self) -> (&mut dyn Held, &mut Frame) {
         (&mut *self.pages[self.frame.chosen()], &mut self.frame)
@@ -275,6 +285,7 @@ fn run(window: Rc<Window>) {
             if settings.handle(event) == Flow::End {
                 return;
             }
+            settings.follow();
             match window.poll_event() {
                 Some(next) => event = next,
                 None => break,

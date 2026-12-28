@@ -78,6 +78,8 @@ pub struct Frame {
     stale: bool,
     /// What the tests were last told.
     told: String,
+    /// The page that the one that shows leads to, and what is to be shown there.
+    wish: Option<(&'static str, String)>,
 }
 
 impl Frame {
@@ -94,6 +96,7 @@ impl Frame {
             pointer: None,
             stale: true,
             told: String::new(),
+            wish: None,
         };
         this.fit();
         this
@@ -144,6 +147,16 @@ impl Frame {
     /// The row of the page with this name, in English.
     pub fn row_named(&self, name: &str) -> Option<usize> {
         self.rows.iter().position(|row| row.title.eq_ignore_ascii_case(name))
+    }
+
+    /// The page that shows leads to another one.
+    pub fn wish_for(&mut self, title: &'static str, what: &str) {
+        self.wish = Some((title, String::from(what)));
+    }
+
+    /// Where the page that shows has led to since this was asked last.
+    pub fn take_wish(&mut self) -> Option<(&'static str, String)> {
+        self.wish.take()
     }
 
     /// How many rows the window has room for.

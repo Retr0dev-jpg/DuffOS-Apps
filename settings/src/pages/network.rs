@@ -1,6 +1,6 @@
 //! The page "Network" of Settings.
 //!
-//! Three groups, from what the computer has to what can be set, each under
+//! Four groups, from what the computer has to what can be set, each under
 //! a heading of its own:
 //!
 //! * **Connection**: the state, with the speed of the cable; the adapter;
@@ -12,13 +12,15 @@
 //!   and "Renew" becomes "Apply": nothing else on the page moves.
 //! * **This computer**: its name, which the DHCP server is told, and
 //!   whether the clock is set from the network.
+//! * **Firewall**: whether this network is one at home, whether its devices
+//!   get an answer to a ping, and the way to the page with the rules.
 //!
 //! What the page did, or why it could not, is said where it was done:
 //! about the address beside its button, in two lines if need be, in the
 //! place of the lease; about the name and the clock beside the heading
-//! "This computer".
+//! "This computer", and about the firewall beside that heading.
 //!
-//! In a window that is too low for the three groups the page scrolls, and the part
+//! In a window that is too low for the four groups the page scrolls, and the part
 //! the keyboard comes to is brought into view.
 //!
 //! Like every setting, these are values of the registry, in the branch
@@ -33,6 +35,7 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 
+use duffos_sdk::firewall::{self, Here};
 use duffos_sdk::gui::canvas::Rect;
 use duffos_sdk::gui::color::Color;
 use duffos_sdk::gui::font::{self, Weight};
@@ -46,8 +49,9 @@ use duffos_sdk::net::{self, Clock, Ipv4, MAX_COMPUTER_NAME, Manual, Source, Stat
 use duffos_sdk::registry::network::{self as stored, Address, Network};
 use duffos_sdk::registry::system::Settings;
 use duffos_sdk::registry::{self, Value};
-use duffos_sdk::{Error, rights};
+use duffos_sdk::{Error, rights, servers};
 
+use super::firewall::{say_home, shown_of, words as rules, write as write_one};
 use crate::page::{self, Page, Press};
 use crate::switch;
 
@@ -63,6 +67,7 @@ const FACT_ROW: i32 = 19;
 const RENEW: &str = t!("Renew");
 const APPLY: &str = t!("Apply");
 const SET: &str = t!("Set|value");
+const RULES: &str = t!("Rules of the programs");
 /// How many such lines the group "Connection" has.
 const FACTS: i32 = 3;
 /// Where a value begins, from the left edge of the page. The text of a
@@ -80,12 +85,14 @@ const ACTION_ROW: i32 = 36;
 const LINE_SPACE: i32 = 2;
 /// Height of the row of the switch for the time, which has two lines.
 const TIME_ROW: i32 = 44;
-/// Height of the three groups together.
-const HEIGHT: i32 = HEADING + FACTS * FACT_ROW + GAP + HEADING + 3 * ROW + ACTION_ROW + GAP + HEADING + ROW + TIME_ROW;
+/// Height of the four groups together.
+const HEIGHT: i32 = HEADING + FACTS * FACT_ROW + GAP + HEADING + 3 * ROW + ACTION_ROW + GAP + HEADING + ROW + TIME_ROW + FIREWALL;
+/// Height of the last of them: two switches, and the button.
+const FIREWALL: i32 = GAP + HEADING + TIME_ROW + ROW + ACTION_ROW;
 /// How far a row of a switch reaches to both sides of the page.
 const EDGE: i32 = 8;
 /// How far the page reaches into the empty edge of the window below it: that much, and
-/// nothing has to be scrolled at the size the window opens with.
+/// only the firewall has to be scrolled to at the size the window opens with.
 const BELOW: i32 = 10;
 /// Width of a field for an address: fifteen characters and the room
 /// around them.
@@ -108,6 +115,8 @@ enum About {
     Address,
     /// The name and the clock: beside the heading "This computer".
     Computer,
+    /// The firewall: beside that heading.
+    Firewall,
 }
 
 /// What the page shows of the network, as words: compared to know
@@ -209,6 +218,12 @@ pub enum Control {
     SetName,
     /// The switch: the clock is set from the network.
     Time,
+    /// The switch: this network is one at home.
+    Home,
+    /// The switch: the devices of such a network get an answer to a ping.
+    Pings,
+    /// The button that leads to the page of the firewall.
+    Rules,
     /// The scroll bar, under the pointer.
     Bar,
 }
@@ -223,6 +238,9 @@ pub struct NetworkPage {
     status: Status,
     /// The settings as the registry last had them.
     stored: Network,
+    /// The network the computer is in, as the firewall sees it.
+    here: Option<Here>,
+    answers_pings: bool,
     /// What the switch for the address shows. It is off as soon as the
     /// user turns it off; the registry hears of it with "Apply".
     automatic: bool,
@@ -245,7 +263,7 @@ pub struct NetworkPage {
     /// when the page is drawn next.
     follow: Option<Control>,
     bar: Scrollbar,
-    /// Where the three groups are in the window: as wide as [`Self::view`], and above it with what is
+    /// Where the four groups are in the window: as wide as [`Self::view`], and above it with what is
     /// scrolled away.
     content: Rect,
 }
@@ -359,7 +377,10 @@ impl NetworkPage {
     fn look(&mut self) -> bool {
         let status = net::status();
         let stored = stored_network();
-        let mut changed = false;
+        let here = shown_of(&firewall::networks().unwrap_or_default()).copied();
+        let answers_pings = servers::answers_pings();
+        let mut changed = here != self.here || answers_pings != self.answers_pings;
+        (self.here, self.answers_pings) = (here, answers_pings);
         if stored != self.stored {
             self.stored = stored;
             self.take_stored();
@@ -453,6 +474,11 @@ impl NetworkPage {
         self.computer_heading() + HEADING
     }
 
+    /// The top of the heading "Firewall".
+    fn firewall_heading(&self) -> i32 {
+        self.name_top() + ROW + TIME_ROW + GAP
+    }
+
     fn rect_of(&self, control: Control) -> Rect {
         let content = self.content;
         let height = theme::CONTROL_HEIGHT;
@@ -485,6 +511,15 @@ impl NetworkPage {
                 Rect::new(name.right() + 8, name.y, widgets::button_width(tr(SET)), height)
             }
             Control::Time => Rect::new(content.x - EDGE, self.name_top() + ROW, content.w + 2 * EDGE, TIME_ROW - 4),
+            Control::Home => Rect::new(content.x - EDGE, self.firewall_heading() + HEADING, content.w + 2 * EDGE, TIME_ROW - 4),
+            Control::Pings => {
+                let top = self.rect_of(Control::Home).y + TIME_ROW;
+                Rect::new(content.x - EDGE, top, content.w + 2 * EDGE, ROW - 2)
+            }
+            Control::Rules => {
+                let top = self.rect_of(Control::Pings).y + ROW + (ACTION_ROW - height) / 2;
+                Rect::new(content.x, top, widgets::button_width(tr(RULES)), height)
+            }
             // It stands in the empty edge of the window, and takes no room away.
             Control::Bar => Rect::new(self.view.right() + EDGE - 2, self.view.y, theme::SCROLLBAR, self.view.h),
         }
@@ -497,6 +532,11 @@ impl NetworkPage {
         self.bar.set(self.rect_of(Control::Bar), HEIGHT as usize, self.view.h.max(0) as usize, self.top as usize);
     }
 
+    /// Whether it can be said of the network that it is one at home: its router has said which one it is.
+    fn can_be_home(&self) -> bool {
+        self.here.is_some_and(|here| here.place.is_some())
+    }
+
     /// What can be used now, in the order of Tab: from the top down, as the
     /// page shows it.
     fn controls(&self) -> Vec<Control> {
@@ -507,6 +547,10 @@ impl NetworkPage {
             stops.push(Control::Renew);
         }
         stops.extend([Control::Name, Control::SetName, Control::Time]);
+        if self.can_be_home() {
+            stops.push(Control::Home);
+        }
+        stops.extend([Control::Pings, Control::Rules]);
         stops
     }
 
@@ -725,6 +769,23 @@ impl NetworkPage {
         }
     }
 
+    /// Turns one of the switches of the firewall round.
+    fn flip_firewall(&mut self, control: Control) {
+        let done = match self.here {
+            Some(here) if control == Control::Home => say_home(&here, !here.is_home),
+            _ => {
+                let wish = Word(t!("Change whether pings are answered at home"));
+                write_one(&wish, servers::ANSWER_PINGS, &Value::from(!self.answers_pings))
+            }
+        };
+        self.look();
+        (self.about, self.wrong) = (About::Firewall, done.is_err_and(|error| error != Error::Cancelled));
+        self.said = match done {
+            Err(error) if self.wrong => tf!("Not changed: {error}.", error = shown(&error)),
+            _ => String::new(),
+        };
+    }
+
     // --- Painting -------------------------------------------------------------
 
     /// A row with a name, a line below it if there is one, and a switch at
@@ -748,14 +809,14 @@ impl NetworkPage {
         let content = self.content;
         painter.text_fitted(content.x, y, title, content.w, theme::TEXT_MUTED, Weight::Bold);
         painter.fill(Rect::new(content.x, y + font::CELL_H as i32 + 2, content.w, 1), theme::DIVIDER);
-        if about == About::Computer && self.about == About::Computer && !self.said.is_empty() {
+        if about != About::Address && self.about == about && !self.said.is_empty() {
             let x = content.x + font::text_width(title) + 16;
             let color = if self.wrong { theme::DANGER } else { theme::TEXT_MUTED };
             painter.text_fitted(x, y, &self.said, content.right() - x, color, Weight::Regular);
         }
     }
 
-    /// The three groups, wherever they are now.
+    /// The four groups, wherever they are now.
     fn paint_groups(&self, painter: &mut Painter<'_, '_>, place: &Place<'_>) {
         let content = self.content;
         let touch = |control: Control| place.touch(control);
@@ -862,6 +923,25 @@ impl NetworkPage {
             self.stored.time_from_network,
             touch(Control::Time),
         );
+        self.paint_firewall(painter, place);
+    }
+
+    fn paint_firewall(&self, painter: &mut Painter<'_, '_>, place: &Place<'_>) {
+        self.paint_heading(painter, self.firewall_heading(), tr("Firewall"), About::Firewall);
+        let row = self.rect_of(Control::Home);
+        match &self.here {
+            Some(here) if self.can_be_home() => {
+                let title = tf!("Home network ({addresses})", addresses = rules::addresses(here));
+                self.paint_switch(painter, row, &title, Some(rules::of_network(here)), here.is_home, place.touch(Control::Home));
+            }
+            here => {
+                let words = here.as_ref().map_or(tr("The computer is in no network."), rules::of_network);
+                paint_lines(painter, Rect::new(self.content.x, row.y, self.content.w, row.h), words, theme::TEXT_MUTED);
+            }
+        }
+        let pings = self.rect_of(Control::Pings);
+        self.paint_switch(painter, pings, tr("Answer pings at home"), None, self.answers_pings, place.touch(Control::Pings));
+        widgets::button(painter, self.rect_of(Control::Rules), tr(RULES), Look::Plain, place.touch(Control::Rules));
     }
 }
 
@@ -872,6 +952,8 @@ impl Page for NetworkPage {
         let mut page = Self {
             status: net::status(),
             stored: stored_network(),
+            here: None,
+            answers_pings: true,
             automatic: true,
             address: TextField::new("192.168.1.50"),
             mask: TextField::new("255.255.255.0"),
@@ -971,7 +1053,7 @@ impl Page for NetworkPage {
     }
 
     fn is_button(&self, control: Control) -> bool {
-        matches!(control, Control::Renew | Control::Apply | Control::SetName)
+        matches!(control, Control::Renew | Control::Apply | Control::SetName | Control::Rules)
     }
 
     fn act(&mut self, place: &mut Place<'_>, control: Control) {
@@ -981,6 +1063,12 @@ impl Page for NetworkPage {
             Control::Address | Control::Mask | Control::Gateway | Control::Dns | Control::Apply => self.apply(),
             Control::Name | Control::SetName => self.set_name(),
             Control::Time => self.flip_time(),
+            Control::Home | Control::Pings => {
+                // The page as it is, should there be a question now.
+                place.draw(self);
+                self.flip_firewall(control);
+            }
+            Control::Rules => place.lead_to("Firewall", ""),
             Control::Bar => {}
         }
         // What the keyboard was on may be gone: the fields of an address
@@ -1019,7 +1107,7 @@ impl Page for NetworkPage {
         match control {
             // A switch turns when the button goes down, like the switches
             // of the other pages.
-            Control::Automatic | Control::Time => self.act(place, control),
+            Control::Automatic | Control::Time | Control::Home | Control::Pings => self.act(place, control),
             _ if Self::is_field(control) => {
                 self.set_focus(Some(control), false);
                 if let Some(field) = self.field_mut(control) {
@@ -1130,6 +1218,13 @@ impl Page for NetworkPage {
         // What a field holds while the keyboard is on it.
         if let Some(field) = place.focus().and_then(|control| self.field(control)) {
             told.push_str(&format!(" holding \"{}\"", field.text()));
+        }
+        if matches!(place.focus(), Some(Control::Home | Control::Pings | Control::Rules)) {
+            let kind = match &self.here {
+                Some(here) => format!("{} {}", rules::addresses(here), if here.is_home { "home" } else { "public" }),
+                None => none(),
+            };
+            told.push_str(&format!(", network {kind}, pings {}", if self.answers_pings { "answered" } else { "not answered" }));
         }
         told
     }

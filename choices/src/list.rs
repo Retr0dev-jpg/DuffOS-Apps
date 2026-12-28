@@ -109,6 +109,12 @@ impl List {
         Rect::new(self.rect.x + 1, y, self.rect.w - 2 - bar, self.row)
     }
 
+    /// The part of a row that is there for what stands in it.
+    pub fn inside(&self, row: usize) -> Rect {
+        let area = self.row_rect(row);
+        Rect::new(area.x + TEXT_LEFT, area.y, area.w - TEXT_LEFT - TEXT_RIGHT, area.h)
+    }
+
     /// What of the list is at a point of the window.
     pub fn at(&self, x: i32, y: i32) -> Option<Spot> {
         if self.bar.needed() && self.bar.contains(x, y) {
@@ -130,6 +136,13 @@ impl List {
         } else if self.cursor >= self.top.saturating_add(visible) {
             self.top = self.cursor + 1 - visible;
         }
+    }
+
+    /// What the keyboard is on is in this row now, because others have come before it, or have gone. It stays where it
+    /// is on the screen as far as that is possible.
+    pub fn follow(&mut self, row: usize) {
+        self.top = self.top.saturating_add_signed(row as isize - self.cursor as isize);
+        self.cursor = row;
     }
 
     fn scroll_to(&mut self, top: usize) {
@@ -218,7 +231,7 @@ impl List {
                 let y = area.y + (area.h - icons::SMALL as i32) / 2;
                 painter.icon(Icon::Check, icons::SMALL, area.x + 8, y, theme::ACCENT_MARK);
             }
-            row(painter, index, Rect::new(area.x + TEXT_LEFT, area.y, area.w - TEXT_LEFT - TEXT_RIGHT, area.h));
+            row(painter, index, self.inside(index));
         }
         if self.bar.needed() {
             self.bar.paint(painter, marks.over == Some(Spot::Bar));

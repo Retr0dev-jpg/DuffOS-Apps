@@ -30,6 +30,7 @@ pages! {
     taskbar::Taskbar,
     keyboard::Keyboard,
     network::NetworkPage,
+    firewall::Firewall,
     apps::Apps,
     about::About,
     // Those that came later stand below: each page keeps its row.

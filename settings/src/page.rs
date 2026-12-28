@@ -98,6 +98,9 @@ pub trait Page {
     /// still said.
     fn enter(&mut self, _place: &mut Place<'_, Self::Part>) {}
 
+    /// Another page has led the user here ([`Place::lead_to`]), for `what`. The page has been entered already.
+    fn come_for(&mut self, _place: &mut Place<'_, Self::Part>, _what: &str) {}
+
     /// The window has come to the front or left it: reads again what may
     /// have been changed elsewhere, whether the page shows or not. (The
     /// settings of the system are read again without it.)
@@ -258,6 +261,12 @@ impl<Part: Copy + PartialEq + fmt::Debug> Place<'_, Part> {
         }
     }
 
+    /// Shows another page as soon as this one is done with what it is doing: the one with this title, and on it
+    /// `what`, if it knows something by that name.
+    pub fn lead_to(&mut self, title: &'static str, what: &str) {
+        self.frame.wish_for(title, what);
+    }
+
     /// Shows a dialog over the window as it is, and returns the number of
     /// the button that was chosen.
     pub fn tell(&mut self, page: &mut dyn Page<Part = Part>, mut dialog: Dialog) -> usize {
@@ -347,6 +356,7 @@ pub trait Held {
     fn icon(&self) -> Icon;
     fn every_ms(&self) -> Option<u64>;
     fn enter(&mut self, frame: &mut Frame);
+    fn come_for(&mut self, frame: &mut Frame, what: &str);
     fn read(&mut self, frame: &mut Frame);
     fn tick(&mut self, frame: &mut Frame);
     fn draw(&mut self, frame: &mut Frame);
@@ -414,6 +424,12 @@ impl<P: Page> Held for Holder<P> {
         place.redraw();
         page.enter(&mut place);
         page.arrange(&mut place);
+    }
+
+    fn come_for(&mut self, frame: &mut Frame, what: &str) {
+        let (page, mut place) = self.both(frame);
+        page.come_for(&mut place, what);
+        place.redraw();
     }
 
     fn read(&mut self, frame: &mut Frame) {
