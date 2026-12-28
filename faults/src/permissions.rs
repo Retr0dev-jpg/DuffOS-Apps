@@ -11,7 +11,8 @@
 //!
 //! The other modes here are about the question itself: several programs that ask at the same time, one that
 //! is ended while the user looks at its question, one whose permission is taken away while it runs, and one
-//! that has a program of the system do what it may not do itself.
+//! that has a program of the system do what it may not do itself. `named` makes a copy of this program that says which
+//! servers it wants to reach.
 
 use alloc::format;
 use alloc::string::String;
@@ -23,6 +24,8 @@ use duffos_sdk::net::{Ipv4, Tcp, Udp};
 use duffos_sdk::process::{Child, Exit};
 use duffos_sdk::registry::{self, Value};
 use duffos_sdk::{clipboard, env, files, fs, net, println, process, time, volumes};
+
+use crate::shared::{own_file, write_changed};
 
 /// A file of the user, which is there from the beginning.
 const DOCUMENT: &str = "/Home/Documents/Welcome.txt";
@@ -165,6 +168,24 @@ pub fn has_itself_started() -> i32 {
     let _ = fs::remove(MINE);
     println!("faults: {}", if all { "nothing of mine starts, and I am still here." } else { "THE NEXT START MAY BE MINE." });
     if all { 0 } else { 3 }
+}
+
+/// The line of this program's note that means nothing, and the one that names the servers it wants to reach.
+const WISHES: &[u8] = b"wishes = ";
+const REACHES: &[u8] = b"reaches= ";
+
+/// Writes a copy of this program to `path` that says in its note where on the network it wants to go.
+pub fn write_named(path: &str) -> i32 {
+    match own_file().and_then(|file| write_changed(&file, path, WISHES, REACHES)) {
+        Ok(()) => {
+            println!("faults: {path} names the servers that it wants to reach.");
+            0
+        }
+        Err(why) => {
+            println!("faults: {why}");
+            1
+        }
+    }
 }
 
 fn connects() -> bool {

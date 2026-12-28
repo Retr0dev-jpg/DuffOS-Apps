@@ -12,6 +12,9 @@
 //! knock.app hold <machine> <port>           connects and stays connected
 //!                                           until the other side ends it,
 //!                                           or Ctrl+C
+//! knock.app each <port> <machine>...        connects to the port of one machine
+//!                                           after the other, and says what came of
+//!                                           it
 //! knock.app all <machine> <port> <own port> sends each line that you type as a
 //!                                           datagram and shows what answers,
 //!                                           and answers whoever connects to
@@ -102,13 +105,13 @@ fn words(error: Error) -> &'static str {
     }
 }
 
-/// The address of a machine that is named by its address or by its name.
+/// The address of a machine that is named by its address or by its name, to connect to this port there.
 /// Says what is wrong if there is none.
-fn address_of(machine: &str) -> Option<Ipv4> {
+fn address_of(machine: &str, port: u16) -> Option<Ipv4> {
     if let Some(address) = Ipv4::parse(machine) {
         return Some(address);
     }
-    match net::resolve(machine, NAME_MS) {
+    match net::resolve_for(machine, port, NAME_MS) {
         Ok(addresses) => match addresses.first() {
             Some(address) => {
                 println!("knock: {machine} is {address}");
@@ -137,6 +140,12 @@ fn port_of(text: &str) -> Option<u16> {
     }
 }
 
+/// Both of them.
+fn place_of(machine: &str, port: &str) -> Option<(Ipv4, u16)> {
+    let port = port_of(port)?;
+    Some((address_of(machine, port)?, port))
+}
+
 /// What was received, as a line: without its end, and with what is not
 /// text made visible.
 fn line_of(bytes: &[u8]) -> String {
@@ -163,7 +172,8 @@ fn read_line(connection: &mut Tcp, timeout_ms: u64) -> Result<Vec<u8>, Error> {
 
 /// Connects to a port of a machine and says so.
 fn connect(machine: &str, port: &str) -> Option<(Tcp, Ipv4, u16)> {
-    let (address, port) = (address_of(machine)?, port_of(port)?);
+    let port = port_of(port)?;
+    let address = address_of(machine, port)?;
     match Tcp::connect(address, port, CONNECT_MS) {
         Ok(connection) => {
             println!("knock: connected to {address}:{port}");
@@ -203,7 +213,7 @@ fn tcp(machine: &str, port: &str, said: &[&str]) -> i32 {
 }
 
 fn udp(machine: &str, port: &str, said: &[&str]) -> i32 {
-    let (Some(address), Some(port)) = (address_of(machine), port_of(port)) else {
+    let Some((address, port)) = place_of(machine, port) else {
         return 1;
     };
     let mut socket = match Udp::open() {
@@ -301,9 +311,18 @@ fn hold(machine: &str, port: &str) -> i32 {
     }
 }
 
+/// Connects to one machine after the other, whatever comes of it.
+fn each(port: &str, machines: &[&str]) -> i32 {
+    for machine in machines {
+        connect(machine, port);
+    }
+    println!("knock: that were all");
+    0
+}
+
 /// Waits for a machine that connects, for datagrams and for what is typed, whatever comes first.
 fn all(machine: &str, port: &str, own: &str) -> i32 {
-    let (Some(address), Some(port), Some(own)) = (address_of(machine), port_of(port), port_of(own)) else {
+    let (Some((address, port)), Some(own)) = (place_of(machine, port), port_of(own)) else {
         return 1;
     };
     match all_at_once(address, port, own) {
@@ -410,7 +429,7 @@ impl Guest {
 /// Sends the longest datagrams there are to a machine, best to an address that nobody has, until there is no
 /// room for another one. Then waits for some.
 fn fill(machine: &str, port: &str) -> i32 {
-    let (Some(address), Some(port)) = (address_of(machine), port_of(port)) else {
+    let Some((address, port)) = place_of(machine, port) else {
         return 1;
     };
     match fill_with_datagrams(address, port) {
@@ -597,6 +616,7 @@ fn main() -> i32 {
         ["udp", machine, port, said @ ..] if !said.is_empty() => udp(machine, port, said),
         ["listen", port] => listen(port),
         ["hold", machine, port] => hold(machine, port),
+        ["each", port, machines @ ..] if !machines.is_empty() => each(port, machines),
         ["all", machine, port, own] => all(machine, port, own),
         ["fill", machine, port] => fill(machine, port),
         ["page", address] => page(address),
@@ -612,6 +632,7 @@ fn main() -> i32 {
             println!("  udp <machine> <port> <words>   the same with one datagram");
             println!("  listen <port>                  wait for a machine to connect and answer it");
             println!("  hold <machine> <port>          connect and stay connected");
+            println!("  each <port> <machine>...       connect to one after the other");
             println!("  all <machine> <port> <own>     send what you type, and answer who connects, at once");
             println!("  fill <machine> <port>          send datagrams until no more can wait, and wait for room");
             println!("  page <address> [<file>]        fetch a page from the web, to show it or into a file");

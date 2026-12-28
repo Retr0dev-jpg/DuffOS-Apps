@@ -69,6 +69,8 @@
 //!                            something at <sign>
 //! faults.app wide <file>     makes a copy of itself there, whose note names a window that is
 //!                            larger than the screen
+//! faults.app named <file>    makes a copy of itself there, whose note names servers that it
+//!                            wants to reach
 //! faults.app hands-on <file>...
 //!                            starts itself with these files, and the copy asks about the first of
 //!                            them until it is there
@@ -122,6 +124,9 @@ duffos_sdk::program! {
     // So it is without this line too. `shared` makes a copy with another word here.
     share: "yes",
     asks: "files, network, network-listen, programs",
+    // This means nothing. In the copy that `named` makes it is the line with the servers that a program says it
+    // wants to reach. Nobody has either of these.
+    wishes: "faults.example, 192.0.2.1",
 }
 
 /// An address in the half of the address space that is the kernel's: the
@@ -996,6 +1001,7 @@ fn main() -> i32 {
         ["hands-on", files @ ..] => again::hands_on(files),
         // The copy that this starts.
         ["uses", files @ ..] => again::uses(files),
+        ["named", path] => permissions::write_named(path),
         // The copy that `vector` starts.
         ["vector", "other"] => registers::keep_others(),
         // One of those that `places` starts.
