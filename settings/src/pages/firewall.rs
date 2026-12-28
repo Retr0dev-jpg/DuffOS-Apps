@@ -34,8 +34,8 @@ use duffos_sdk::permissions::{Stand, Whose, Word};
 use duffos_sdk::registry::system::Settings;
 use duffos_sdk::registry::{self, Value};
 use duffos_sdk::servers::{
-    self, About, Asked, Choice, Goal, Host, MODE, Mode, NoRoom, Ports, Program, Protocol, Reach, Rule, Ruled, Rules, Server, Subnet,
-    Wish, stand_of,
+    self, About, Asked, Choice, Host, MODE, Mode, NoRoom, Ports, Program, Protocol, Reach, Rule, Ruled, Rules, Said, Server, Subnet,
+    stand_of,
 };
 use duffos_sdk::{Error, rights, test_line, users};
 
@@ -200,17 +200,6 @@ fn asked_of(kept: &KeptOut) -> Option<Asked> {
     Some(Asked { host, address: *address, port: Some(*port).filter(|port| *port != 0), is_local: *is_local, is_for_many: false })
 }
 
-/// Reads what was typed into the field: a server as it stands in a rule. An address of a page is one as well, as far
-/// as it says which server that is.
-fn rule_of(typed: &str, allows: bool) -> Option<Rule> {
-    let typed = typed.trim();
-    let server = match typed.split_once("://") {
-        Some((_, page)) => page.split(['/', '?', '#']).next().unwrap_or(page),
-        None => typed,
-    };
-    Rule::read(&format!("{} {}", if allows { "allow" } else { "block" }, server.to_ascii_lowercase()))
-}
-
 impl Firewall {
     fn all(&self) -> &[Program] {
         self.programs.as_ref().map_or(&[], Ruled::all)
@@ -228,13 +217,15 @@ impl Firewall {
     }
 
     /// How the switch stands that is about just this. For everybody it is what the administrators have said, and for the
-    /// user what it comes to for him.
+    /// user what it comes to for him. Where nobody has an account there is no administrator, and every no is his own.
     fn stand(&self, program: &Program, about: &About) -> Stand {
         let common = program.rules_of(Whose::Computer);
         if self.for_everybody {
-            stand_of(common, &Rules::default(), about)
-        } else {
-            stand_of(program.rules_of(Whose::User), common, about)
+            return stand_of(common, &Rules::default(), about);
+        }
+        match stand_of(program.rules_of(Whose::User), common, about) {
+            Stand::NoForAll if !users::has_accounts() => Stand::No,
+            stand => stand,
         }
     }
 
@@ -317,6 +308,27 @@ impl Firewall {
         has_changed
     }
 
+    /// What the rules of the user and those of the administrators say now to something that was kept out.
+    fn judged(&self, kept: &KeptOut, own: &Rules, common: &Rules) -> Said {
+        if kept.has_come_in {
+            let said = servers::judge_entrance(own, common, kept.to.port, kept.kind.map_or(Protocol::Tcp, protocol_of));
+            return if kept.to.is_local { said.local } else { said.internet };
+        }
+        let networks: Vec<Subnet> =
+            self.now.networks.iter().map(|here| Subnet { address: here.address, prefix: here.prefix }).collect();
+        asked_of(kept).map_or(Said::Nothing, |asked| asked.judged(own, common, kept.kind.map(protocol_of), &networks))
+    }
+
+    /// The lists in which it is to be allowed: that of the user, and where nobody has an account also what was agreed to at
+    /// the installation, if a no stands there. He has said that himself, and there is nobody else who could take it back.
+    fn lists_against(&self, program: &Program, kept: &KeptOut) -> Vec<Whose> {
+        let common = program.rules_of(Whose::Computer);
+        if !users::has_accounts() && self.judged(kept, common, &Rules::default()) == Said::No {
+            return vec![Whose::Computer, Whose::User];
+        }
+        vec![Whose::User]
+    }
+
     /// Whether what was kept out gets through by the rules there are now, and by the mode.
     fn is_let_through(&self, kept: &KeptOut) -> bool {
         let Some(program) = self.programs.as_ref().map(|programs| programs.at(&kept.rules, &kept.name)) else {
@@ -332,23 +344,9 @@ impl Firewall {
             let open = self.now.mode.decide_entrance(said, program.comes_with_the_system).unwrap_or_default();
             return self.now.is_home() && if kept.to.is_local { open.local } else { open.internet };
         }
-        let Some(asked) = asked_of(kept) else {
-            return false;
-        };
-        let (names, address) = match asked.host {
-            Host::Name(name) => (vec![name], asked.address),
-            Host::Address(address) => (Vec::new(), Some(address)),
-        };
-        let goal = match (address, names.first()) {
-            (Some(address), _) => Goal::Address { address, names: &names },
-            (None, Some(name)) => Goal::Name(name),
-            (None, None) => return false,
-        };
-        let networks: Vec<Subnet> =
-            self.now.networks.iter().map(|here| Subnet { address: here.address, prefix: here.prefix }).collect();
-        let wish = Wish { goal, port: asked.port, protocol: kept.kind.map(protocol_of) };
-        let said = servers::judge(own, common, wish, &networks);
-        self.now.mode.decide(said, program.comes_with_the_system) == servers::Decision::Yes
+        // What no rule can be about nobody can allow either.
+        let said = self.judged(kept, own, common);
+        asked_of(kept).is_some() && self.now.mode.decide(said, program.comes_with_the_system) == servers::Decision::Yes
     }
 
     // --- What can be done -----------------------------------------------------
@@ -478,13 +476,15 @@ impl Firewall {
             return;
         };
         let stand = self.stand(&program, about);
-        if stand == Stand::NoForAll && users::has_accounts() {
+        if stand == Stand::NoForAll {
             self.tell_refused(place, &program);
             return;
         }
         let is_on = stand == Stand::Yes || stand == Stand::Open && unsaid == Some(true);
         let lists = self.lists(&program, about);
-        self.change(place, &program, &lists, None, |rules, besides| rules.turn(besides, about, !is_on, unsaid));
+        // Whoever turns it on has said that the program may use the network.
+        let needs = Rule { allows: !is_on, about: about.clone() }.needs();
+        self.change(place, &program, &lists, needs, |rules, besides| rules.turn(besides, about, !is_on, unsaid));
     }
 
     fn tell_refused(&mut self, place: &mut Place<'_>, program: &Program) {
@@ -516,14 +516,15 @@ impl Firewall {
             place.redraw();
             return;
         }
-        let Some(rule) = rule_of(&typed, allows) else {
+        let Some(rule) = Rule::typed(&typed, allows) else {
             test_line!("settings", "no server: {typed}");
             let text = tr("This is no server. These are:\n\napi.example.com\n*.example.com:443\n203.0.113.7:web");
             place.tell(self, Dialog::message(tr_name(&program.name), text));
             place.focus_on(Part::Server);
             return;
         };
-        let is_done = self.change(place, &program, &[self.whose()], Some(Word::Network), |rules, _| rules.say(rule.clone()));
+        let lists = self.lists(&program, &rule.about);
+        let is_done = self.change(place, &program, &lists, rule.needs(), |rules, _| rules.say(rule.clone()));
         if is_done {
             self.server.set_text("");
             // What was added is to be seen, and it is the last one of the user's own.
@@ -585,9 +586,9 @@ impl Firewall {
             }
             let protocol = kept.kind.map_or(Protocol::Tcp, protocol_of);
             let how = |rules: &mut Rules, _: &Rules| rules.allow_entrance(kept.to.port, protocol, choice);
-            self.change(place, &program, &[Whose::User], Some(needs), how)
+            self.change(place, &program, &self.lists_against(&program, &kept), Some(needs), how)
         } else if let Some(asked) = asked_of(&kept) {
-            self.change(place, &program, &[Whose::User], Some(needs), |rules, _| rules.allow(&asked))
+            self.change(place, &program, &self.lists_against(&program, &kept), Some(needs), |rules, _| rules.allow(&asked))
         } else {
             false
         };
@@ -699,6 +700,10 @@ impl Page for Firewall {
     }
 
     fn arrange(&mut self, place: &mut Place<'_>) {
+        // What the keyboard was on can be gone, with the network or with the program that the page was about.
+        if place.focus().is_some_and(|part| !self.stops(place).contains(&part)) {
+            place.focus_on(Part::List);
+        }
         let (rect, count) = (self.list_rect(place.area()), self.count());
         self.list.arrange(rect, count);
         self.server.set_hint(tr("Server: api.example.com"));

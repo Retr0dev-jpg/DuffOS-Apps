@@ -267,7 +267,7 @@ impl Firewall {
             widgets::icon_button(painter, button, Icon::Close, touch[1]);
         }
         let knob = knob(Rect::new(row.x, row.y, left - SWITCH_GAP - row.x, row.h));
-        let is_fixed = stand == Stand::NoForAll && users::has_accounts();
+        let is_fixed = stand == Stand::NoForAll;
         widgets::switch(painter, knob, stand == Stand::Yes, if is_fixed { Touch::default() } else { touch[0] });
         // One of an administrator, among those of the user.
         let is_of_others = !self.for_everybody && button.is_none();
@@ -283,7 +283,7 @@ impl Firewall {
         let stand = self.stand(program, &about);
         let may_unsaid = program.comes_with_the_system;
         let knob = knob(row);
-        let is_fixed = stand == Stand::NoForAll && users::has_accounts();
+        let is_fixed = stand == Stand::NoForAll;
         let is_on = stand == Stand::Yes || stand == Stand::Open && may_unsaid;
         widgets::switch(painter, knob, is_on, if is_fixed { Touch::default() } else { touch });
         let side = icons::SMALL as i32;

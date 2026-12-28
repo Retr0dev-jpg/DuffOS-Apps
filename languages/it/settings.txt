@@ -132,7 +132,7 @@
 "Where programs go on the network, and who comes in." = "Dove vanno i programmi in rete, e chi entra."
 # What the firewall does, in two lines of 38 letters beside "Cambia".
 "You are asked about new servers" = "Si chiede per ogni nuovo server"
-"No program goes anywhere unasked." = "Nessuno va in rete senza chiedere."
+"Not for the programs of DuffOS." = "Non per i programmi di DuffOS."
 "Only what was allowed gets out" = "Esce solo ciò che è consentito"
 "Nobody is asked about the rest." = "Per il resto non si chiede niente."
 "Nothing gets out or in" = "Non esce e non entra niente"

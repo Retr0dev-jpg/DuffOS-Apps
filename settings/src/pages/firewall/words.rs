@@ -14,7 +14,7 @@ use duffos_sdk::time;
 /// What a mode is called, and what it is like.
 pub fn of_mode(mode: Mode) -> (&'static str, &'static str) {
     match mode {
-        Mode::Ask => (t!("You are asked about new servers"), t!("No program goes anywhere unasked.")),
+        Mode::Ask => (t!("You are asked about new servers"), t!("Not for the programs of DuffOS.")),
         Mode::Allowed => (t!("Only what was allowed gets out"), t!("Nobody is asked about the rest.")),
         Mode::Blocked => (t!("Nothing gets out or in"), t!("As if the cable was not there.")),
     }
