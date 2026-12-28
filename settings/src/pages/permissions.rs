@@ -389,7 +389,7 @@ impl Permissions {
             Stand::Open if self.for_everybody => tr("Each user is asked when it is needed."),
             Stand::Open => tr("You are asked when it is needed."),
             Stand::Yes if word == Word::Network && matches!(self.shows, Shows::Program(_)) => {
-                tr("Allowed, as far as the page Firewall says")
+                tr("Allowed, server by server")
             }
             Stand::Yes => tr("Allowed"),
             Stand::No => tr("Refused"),

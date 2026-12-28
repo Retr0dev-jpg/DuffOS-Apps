@@ -296,8 +296,9 @@ impl Firewall {
     fn look(&mut self) -> bool {
         let marked = self.rows().get(self.list.cursor).cloned();
         let now = Now::read();
+        let is_first = self.programs.is_none();
         let programs = self.programs.get_or_insert_default();
-        let is_other = programs.is_out_of_date();
+        let is_other = is_first || programs.is_out_of_date();
         if is_other || !programs.take(&now.traffic) {
             programs.read(now.traffic.clone());
         }

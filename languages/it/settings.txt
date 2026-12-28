@@ -167,14 +167,14 @@
 "From {address}" = "Da {address}"
 "Port {port}" = "Porta {port}"
 "From {address} to port {port}" = "Da {address} alla porta {port}"
-"{program}: sent {sent}, received {received}" = "{program}: inviati {sent}, ricevuti {received}"
+"{program}: {size} so far" = "{program}: {size} finora"
 "{program}: open to nobody" = "{program}: aperta a nessuno"
-"{program}: open, but nobody comes in here" = "{program}: aperta, ma qui non entra nessuno"
-"{program}: open to devices at home" = "{program}: aperta ai dispositivi di casa"
+"{program}: nobody comes in here" = "{program}: qui non entra nessuno"
+"{program}: open at home" = "{program}: aperta in casa"
 "{program}: open to everybody" = "{program}: aperta a tutti"
-"{program}: open to the Internet alone" = "{program}: aperta solo a Internet"
-"{program}: {last}, {times} times" = "{program}: {last}, {times} volte"
-"{program}: {times} times" = "{program}: {times} volte"
+"{program}: open to the Internet" = "{program}: aperta a Internet"
+"{last}, {times} times: {program}" = "{last}, {times} volte: {program}"
+"{times} times: {program}" = "{times} volte: {program}"
 "allowed now" = "ora può"
 "No program uses the network." = "Nessun programma usa la rete."
 "No program has a connection." = "Nessun programma ha una connessione."
@@ -194,11 +194,12 @@
 "Everybody comes in" = "Entrano tutti"
 "Blocked" = "Bloccato"
 "Blocked for everybody" = "Bloccato per tutti"
+"Allowed at home" = "Consentito in casa"
+"Blocked at home" = "Bloccato in casa"
 "all ports" = "tutte le porte"
 "ports 80 and 443 (web)" = "porte 80 e 443 (web)"
 "port {port}" = "porta {port}"
 "ports {first} to {last}" = "porte da {first} a {last}"
-"at home" = "in casa"
 # The field for one more: 26 letters.
 "Server: api.example.com" = "Server: api.example.com"
 "This is no server. These are:\n\napi.example.com\n*.example.com:443\n203.0.113.7:web" = "Questo non è un server. Questi lo sono:\n\napi.example.com\n*.example.com:443\n203.0.113.7:web"
@@ -215,7 +216,7 @@
 # On the page of the network, and on the one of the permissions (42 letters).
 "Answer pings at home" = "Rispondi ai ping in casa"
 "Rules of the programs" = "Regole dei programmi"
-"Allowed, as far as the page Firewall says" = "Consentito, come dice la pagina Firewall"
+"Allowed, server by server" = "Consentito, server per server"
 
 # --- Apps -------------------------------------------------------------------------
 

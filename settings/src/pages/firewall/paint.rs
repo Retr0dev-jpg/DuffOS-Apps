@@ -97,7 +97,8 @@ impl Firewall {
 
     pub(super) fn list_rect(&self, area: Rect) -> Rect {
         let (top, bottom) = match self.inside {
-            Some(_) => (area.y + HEAD + 2 * WIDE_ROW + 6, Self::server_line(area).y - GAP),
+            // So that four rows fit at the size the window opens with.
+            Some(_) => (area.y + HEAD + 2 * WIDE_ROW + 2, Self::server_line(area).y - GAP),
             None => (area.y + LIST_TOP, area.bottom()),
         };
         Rect::new(area.x, top, area.w, (bottom - top).max(TALL_ROW + 2))

@@ -67,19 +67,20 @@ fn ports(ports: Ports, protocol: Option<Protocol>) -> String {
 
 /// What holds for it.
 pub fn of_rule(about: &About, stand: Stand) -> String {
-    let stand = match stand {
-        Stand::NoForAll => tr("Blocked for everybody"),
-        Stand::No => tr("Blocked"),
-        Stand::Yes | Stand::Open => tr("Allowed"),
-    };
     let (ports, at_home) = match about {
         About::Out(Reach { server, ports: own, protocol }) => {
             (ports(*own, *protocol), matches!(server, Server::Named { at_home: true, .. }))
         }
         About::In { ports: own, protocol, .. } => (ports(*own, *protocol), false),
     };
-    let words = format!("{stand}, {ports}");
-    if at_home { format!("{words}, {}", tr("at home")) } else { words }
+    let stand = match stand {
+        Stand::NoForAll => tr("Blocked for everybody"),
+        Stand::No if at_home => tr("Blocked at home"),
+        Stand::No => tr("Blocked"),
+        Stand::Yes | Stand::Open if at_home => tr("Allowed at home"),
+        Stand::Yes | Stand::Open => tr("Allowed"),
+    };
+    format!("{stand}, {ports}")
 }
 
 /// The picture of a rule, or of a connection.
@@ -121,15 +122,16 @@ pub fn of_connection(connection: &Connection) -> String {
 pub fn about_connection(connection: &Connection, is_home: bool) -> String {
     let program = tr_name(&connection.name);
     let Some(Open { local, internet }) = connection.open else {
-        let (sent, received) = (Amount(connection.sent), Amount(connection.received));
-        return tf!("{program}: sent {sent}, received {received}", program = program, sent = shown(&sent), received = shown(&received));
+        // There is no room for both: they are among the rules of the program, for all of its connections.
+        let all = Amount(connection.sent.saturating_add(connection.received));
+        return tf!("{program}: {size} so far", program = program, size = shown(&all));
     };
     match (local, internet) {
         (false, false) => tf!("{program}: open to nobody", program = program),
-        _ if !is_home => tf!("{program}: open, but nobody comes in here", program = program),
-        (true, false) => tf!("{program}: open to devices at home", program = program),
+        _ if !is_home => tf!("{program}: nobody comes in here", program = program),
+        (true, false) => tf!("{program}: open at home", program = program),
         (true, true) => tf!("{program}: open to everybody", program = program),
-        (false, true) => tf!("{program}: open to the Internet alone", program = program),
+        (false, true) => tf!("{program}: open to the Internet", program = program),
     }
 }
 
@@ -143,7 +145,7 @@ pub fn of_kept_out(kept: &KeptOut) -> String {
     tf!("From {address} to port {port}", address = end(&from), port = kept.to.port)
 }
 
-/// Which program it was, when, and how often.
+/// Which program it was, when, and how often. The name is behind that: it can be too long for the line.
 pub fn about_kept_out(kept: &KeptOut) -> String {
     let program = tr_name(&kept.name);
     let last = kept.last.zip(time::now()).map(|(last, now)| {
@@ -152,8 +154,8 @@ pub fn about_kept_out(kept: &KeptOut) -> String {
         locale().when(&last, &now)
     });
     match (last, kept.times) {
-        (Some(last), 0 | 1) => format!("{program}: {last}"),
-        (Some(last), times) => tf!("{program}: {last}, {times} times", program = program, last = last, times = times),
-        (None, times) => tf!("{program}: {times} times", program = program, times = times),
+        (Some(last), 0 | 1) => format!("{last}: {program}"),
+        (Some(last), times) => tf!("{last}, {times} times: {program}", last = last, times = times, program = program),
+        (None, times) => tf!("{times} times: {program}", times = times, program = program),
     }
 }
