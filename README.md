@@ -235,6 +235,7 @@ fn main() -> i32 {
   | `opens: "txt, md"` | The endings of the files the program opens; `"*"` for every file. The File Explorer offers the program under "Open with" for them, and hands it the path of the file as its first argument. |
   | `needs: "clock >= 2.1.0, system >= 0.7.0"` | What has to be there before the program can be installed: other programs by their id, each with the first version that will do or without one, and `system` for DuffOS itself; 32 at most. See [What a program needs](#what-a-program-needs). |
   | `asks: "network, files-read"` | What the program may do beyond its window, its settings and its own folders. The user is asked once whether he allows it, and a call that needs a word he has not allowed, or that is not named here, answers `Error::NotAllowed`. The words: `files`, `files-read`, `documents`, `pictures`, `network`, `network-listen`, `programs`, `printer`, `camera`, `usb`, `microphone`. Without the line the program asks for nothing. See [What a program may do](#what-a-program-may-do). |
+  | `reaches: "api.example.com, *.example.com:443"` | Which servers the program uses, 16 at most. The user allows them when he installs it; about any other one he is asked. See [Which servers a program uses](#which-servers-a-program-uses). |
   | `share: "no"` | The program shares nothing with a copy of itself. Without this line its code and its constants are in memory once, however often it runs, and every run is at a place of its own all the same. For a program that is told secrets, such as a password: a copy that somebody else has started could find out otherwise, by measuring how fast its own code is there, which part of it was used last. |
   | `about` | A sentence about the program. It goes into the package, and the Installer shows it, translated if the program has it in the language of the user. |
 
@@ -446,6 +447,29 @@ the user.
 * No permission lets a program change `/System`, `/Apps`, the settings of the
   system or the keys of another program, or leads it to the files of another
   user. Those are for the programs of the system.
+
+### Which servers a program uses
+
+The firewall of DuffOS asks the user about every server that a program wants to reach for the first time. If your
+program uses the network, say in its note which ones it needs, below `asks`:
+
+```rust
+asks: "network",
+reaches: "api.example.com, *.example.com:443",
+```
+
+Whoever installs the program sees these servers and allows them with it, and is not asked while it runs. About any other
+server he is asked the first time. Without the line he is asked about each.
+
+* At most 16, with commas between them: a name, an address, or `*.` before a name with at least two parts, for all that is
+  below it. Behind it, if you want to be that precise, a port, a range (`5000-5010`) or `web` (80 and 443).
+* `*` alone cannot be asked for, nor can a device in the network of the user, such as `192.168.1.20`: nobody
+  can know that one beforehand, so he is asked.
+* A version that names more servers shows the new ones when it is installed.
+* `cargo xtask pack`, `cargo xtask release` and `cargo xtask port` say what is wrong with the line. In a `port.txt` it is
+  `reaches = ...`.
+* Treat `Error::Blocked` like `Error::NotAllowed`: the user has said no, or takes back what he had allowed while the
+  connection stands. A program that listens is not told that nobody may come in.
 
 ### Files that the user chooses
 
@@ -1112,7 +1136,7 @@ use duffos_sdk::println;
 
 fn knock(machine: &str, port: u16, words: &str) -> Result<(), duffos_sdk::Error> {
     // The addresses of a name, from the name servers; five seconds at most.
-    let address = net::resolve(machine, 5000)?[0];
+    let address = net::resolve_for(machine, port, 5000)?[0];
     let mut connection = Tcp::connect(address, port, 10_000)?;
     connection.send_all(words.as_bytes(), 5000)?;
     let mut answer = [0u8; 512];
@@ -1126,8 +1150,11 @@ fn knock(machine: &str, port: u16, words: &str) -> Result<(), duffos_sdk::Error>
 * `net::status()` says how the network stands: whether there is an
   adapter DuffOS knows, whether the cable is in, the address with its
   mask, gateway and name servers and who gave it, the time from the
-  network, and what was sent and received. `net::resolve` asks the name
-  servers (an address in writing is answered without asking),
+  network, and what was sent and received. `net::resolve_for` asks the name
+  servers (an address in writing is answered without asking), and
+  `net::resolve` does so for whoever does not say which port he wants to go to;
+  the firewall asks the user before, and can name the port with the first one.
+  A server that he has refused answers `Error::Blocked`.
   `net::ping` sends one echo request, `net::neighbours` and
   `net::sockets` are the lists `arp` and `netstat` show. `net::renew` and
   `net::release`, which `ipconfig` and Settings use, are for the
