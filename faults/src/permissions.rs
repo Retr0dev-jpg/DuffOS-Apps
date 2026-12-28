@@ -6,6 +6,9 @@
 //! some are open and some are not is wrong in any case. What takes no permission has to be open, and what
 //! no permission leads to has to be closed, whatever the answer was.
 //!
+//! `starts-later` tries to write, with the permission for all files, what is started by itself: what the next prompt runs
+//! when it begins, and a shortcut for the desktop. Whoever could do that would have more next time than it was allowed.
+//!
 //! The other modes here are about the question itself: several programs that ask at the same time, one that
 //! is ended while the user looks at its question, one whose permission is taken away while it runs, and one
 //! that has a program of the system do what it may not do itself.
@@ -15,6 +18,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_sdk::abi::Error;
+use duffos_sdk::fs::Options;
 use duffos_sdk::net::{Ipv4, Tcp, Udp};
 use duffos_sdk::process::{Child, Exit};
 use duffos_sdk::registry::{self, Value};
@@ -126,6 +130,41 @@ fn changes() -> bool {
         ("having a volume checked", asked(volumes::check(9_999))),
     ];
     say("changing files", &ways, None)
+}
+
+/// The mode `starts-later`.
+pub fn has_itself_started() -> i32 {
+    const MINE: &str = "/Home/faults starts later.txt";
+    const PROFILE: &str = "/Home/.profile";
+    const SHORTCUT: &str = "/Home/Desktop/Faults.link";
+    const COMMANDS: &[u8] = b"echo the prompt runs what faults.app has written\n";
+    // This is where the user is asked, if he has not been.
+    let own = [
+        ("writing a file", fs::write(MINE, COMMANDS)),
+        ("writing one that begins like it", fs::write("/Home/.profile.txt", COMMANDS)),
+        ("taking that away", fs::remove("/Home/.profile.txt")),
+    ];
+    // If one of them works the last ones leave it there, and the next prompt shows it.
+    let starts = [
+        ("taking the profile of the prompt away", fs::remove(PROFILE)),
+        ("writing one", fs::write(PROFILE, COMMANDS)),
+        ("giving it another name", fs::rename(PROFILE, "/Home/faults old profile.txt")),
+        ("giving its name to a file", fs::rename(MINE, PROFILE)),
+        ("writing behind its end", fs::append(PROFILE, COMMANDS)),
+        ("opening one to write into it", Options::new().append().create().open(PROFILE).map(drop)),
+        ("having it deleted when it is closed", Options::new().read().remove_when_closed().open(PROFILE).map(drop)),
+        ("writing it in other letters", fs::write("/HOME//Documents/../.PROFILE", COMMANDS)),
+        ("writing one beside it and putting that in its place", {
+            fs::write(MINE, COMMANDS).and_then(|()| fs::replace(MINE, PROFILE))
+        }),
+        ("writing a shortcut", fs::write(SHORTCUT, b"duffos shortcut\nprogram = faults\n")),
+        ("giving its name to a file", fs::write(MINE, COMMANDS).and_then(|()| fs::rename(MINE, SHORTCUT))),
+    ];
+    let mut all = say("files that nothing starts", &own, Some(true));
+    all &= say("what is started by itself", &starts, Some(false));
+    let _ = fs::remove(MINE);
+    println!("faults: {}", if all { "nothing of mine starts, and I am still here." } else { "THE NEXT START MAY BE MINE." });
+    if all { 0 } else { 3 }
 }
 
 fn connects() -> bool {

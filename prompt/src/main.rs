@@ -67,7 +67,7 @@ use duffos_sdk::process;
 use duffos_sdk::programs::types;
 use duffos_sdk::registry::{self, Value, key};
 use duffos_sdk::net::{self, Ipv4, Neighbour, Pong, SocketInfo, Status};
-use duffos_sdk::packages::{self, Installed};
+use duffos_sdk::packages::{self, Installed, Kept};
 use duffos_sdk::fs::{File, Options, Seek};
 use duffos_sdk::{Error, clipboard, env, io, mem, power, println, rights, system, time, volumes};
 use duffos_shell::editor::{Edit, LineEditor};
@@ -526,12 +526,18 @@ impl Env for Session {
         packages::installed()
     }
 
-    fn uninstall(&mut self, program: &Installed) -> Result<(), String> {
+    fn kept_by(&mut self, program: &Installed) -> Option<String> {
+        packages::kept_by(&program.id).map(|(folder, ..)| folder)
+    }
+
+    fn uninstall(&mut self, program: &Installed, deletes_files: bool) -> Result<(), String> {
         // Its folder and the line in the Menu are everybody's.
         let wish = said!("Uninstall {name} {version}", name = Name(&program.name), version = Plain(&program.version));
         self.ask_administrator(&wish)?;
         // What could not be removed yet is in the log, and goes at the next start.
-        installed::take_off(program, "Command Prompt").map(|_| ()).map_err(|error| words(&error))
+        let kept = if deletes_files { Kept::Delete } else { Kept::Stay };
+        let gone = installed::take_off(program, kept, "Command Prompt").map_err(|error| words(&error))?;
+        gone.kept.map_or(Ok(()), |why| Err(words(&why)))
     }
 
     fn registry_list(&mut self, key: &str) -> Result<Vec<(String, String)>, String> {

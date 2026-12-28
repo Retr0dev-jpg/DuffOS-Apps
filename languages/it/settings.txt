@@ -143,6 +143,9 @@
 "Its shortcut on the desktop goes too." = "Sparisce anche il suo collegamento sul desktop."
 "Its shortcuts on the desktop go too." = "Spariscono anche i suoi collegamenti sul desktop."
 "It is needed by {programs}." = "Serve a {programs}."
+"What it has saved in {folder} stays, unless you say so here." = "Quello che ha salvato in {folder} resta, se qui sotto non si dice altro."
+"Delete its files as well ({files})" = "Eliminare anche i suoi file ({files})"
+"{name} was taken off the system. What it has saved could not all be deleted: {error}." = "{name} è stato tolto dal sistema. Quello che ha salvato non si è potuto eliminare del tutto: {error}."
 "{name} was taken off the system. Some of its files could not be removed yet ({left}); the system removes them when it starts next." = "{name} è stato tolto dal sistema. Alcuni suoi file non si sono ancora potuti eliminare ({left}): il sistema li eliminerà al prossimo avvio."
 "{name} could not be taken off the system: {error}." = "{name} non si è potuto togliere dal sistema: {error}."
 

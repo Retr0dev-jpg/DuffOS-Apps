@@ -43,6 +43,9 @@
 //! choose another language meanwhile. What the package says of its program is in
 //! the language of the user if the package brings it.
 //!
+//! What an earlier program with the same id has saved in the home folder is not for one of another maker. It is put
+//! aside, and the window says where it is.
+//!
 //! How a package is read and how an installation is kept whole is not
 //! here: it is `duffos_pack`, which is tested on the build machine, and
 //! which the system uses too when it starts, to undo an installation that
@@ -74,7 +77,7 @@ use duffos_sdk::gui::widgets::{self, Dialog, Look, Scrollbar, Touch, pick_file};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
 use duffos_sdk::lang::{Name, Plain, Word, locale, said, shown, t, tf, tr, tr_name};
 use duffos_sdk::notify::{self, Kind, Notification};
-use duffos_sdk::packages::{self, Description, Failure, Head, Here, Key as MakerKey, Maker, Plan, Recovered, fingerprint};
+use duffos_sdk::packages::{self, Aside, Description, Failure, Head, Here, Key as MakerKey, Maker, Plan, Recovered, fingerprint};
 use duffos_sdk::permissions::{self, Agreement, Word as Permission};
 use duffos_sdk::system::{self, LogLevel};
 use duffos_sdk::{Error, boot, env, println, rights, test_line, users};
@@ -1112,7 +1115,7 @@ fn main() -> i32 {
     });
     view.progress = None;
     match result {
-        Ok(()) => {
+        Ok(aside) => {
             // Who has done it is everybody's business where there are users, and what his files are
             // called is not.
             let whence = users::signed_in().map_or_else(|| format!("from {file}"), |user| format!("by {}", user.name));
@@ -1181,6 +1184,16 @@ fn main() -> i32 {
                     let told = format!("{told} Its maker could not be remembered: {why}.");
                     let both =
                         move || tf!("{done} Its maker could not be remembered: {why}.", done = found(), why = shown(&why));
+                    (Box::new(both), told)
+                }
+                None => (found, told),
+            };
+            let (found, told): (Words, String) = match aside {
+                Some(Aside { to, .. }) => {
+                    let told = format!("{told} What an earlier program had saved under the same name is in {to} now.");
+                    let both = move || {
+                        tf!("{done} What an earlier program had saved under the same name is in {folder} now.", done = found(), folder = to)
+                    };
                     (Box::new(both), told)
                 }
                 None => (found, told),
