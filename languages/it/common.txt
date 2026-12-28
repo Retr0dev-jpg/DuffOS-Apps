@@ -194,6 +194,10 @@
 # Afterwards, in the window of the program.
 "No administrator has allowed it." = "Nessun amministratore lo ha consentito."
 
+# --- What a program that is installed may do ----------------------------------------
+
+"You are asked about each server." = "Per ogni server ti viene chiesto."
+
 # --- What Settings and Welcome both offer -----------------------------------------
 
 "The setting could not be changed: {error}." = "L'impostazione non si è potuta modificare: {error}."

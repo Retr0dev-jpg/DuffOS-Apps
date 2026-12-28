@@ -39,6 +39,9 @@
 //! computer, and each of them can take it back for himself in Settings. A version that takes the place of another
 //! one says what it asks for beyond that, and nothing that was refused before is allowed with it.
 //!
+//! Below the network stand the servers that the program names, and to those it may go then. If it names none the window says
+//! that the user is asked about each one.
+//!
 //! What the window says is put together whenever it is drawn, for the user may
 //! choose another language meanwhile. What the package says of its program is in
 //! the language of the user if the package brings it.
@@ -147,6 +150,34 @@ fn size_words(bytes: u64) -> String {
 /// The last name of a path.
 fn name_of(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
+}
+
+/// A line of what the user agrees to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Asked {
+    Permission(Permission),
+    /// The program may go to this server, as it stands in a rule: `*.chat.example:443`.
+    Server(String),
+    /// It says of none that it uses it.
+    EachServer,
+}
+
+impl Asked {
+    fn icon(&self) -> Icon {
+        match self {
+            Asked::Permission(word) => word.icon(),
+            Asked::Server(_) => Icon::Link,
+            Asked::EachServer => Icon::Shield,
+        }
+    }
+
+    fn words(&self) -> String {
+        match self {
+            Asked::Permission(word) => permissions::sentence(*word),
+            Asked::Server(server) => server.clone(),
+            Asked::EachServer => String::from(tr("You are asked about each server.")),
+        }
+    }
 }
 
 /// One of the things at the bottom of the window that the mouse presses
@@ -301,16 +332,32 @@ impl View {
         bounds.h - INSET - theme::CONTROL_HEIGHT - BUTTONS_GAP - self.ticks_height(bounds)
     }
 
-    /// The permissions that the window names: what is new in this version, or all of them for a program that is new.
-    fn asked(&self) -> Vec<Permission> {
-        self.agreement.iter().flat_map(|agreement| agreement.agreed.new.words()).collect()
+    /// What the window names: what is new in this version, or all of it for a program that is new. The servers stand below
+    /// the network, or alone if only they are new.
+    fn asked(&self) -> Vec<Asked> {
+        let Some(agreement) = &self.agreement else {
+            return Vec::new();
+        };
+        let mut servers: Vec<Asked> = agreement.agreed.new_servers.shown().map(Asked::Server).collect();
+        let mut asked = Vec::new();
+        for word in agreement.agreed.new.words() {
+            asked.push(Asked::Permission(word));
+            if word == Permission::Network {
+                asked.append(&mut servers);
+                if !agreement.names_servers {
+                    asked.push(Asked::EachServer);
+                }
+            }
+        }
+        asked.append(&mut servers);
+        asked
     }
 
     /// The sentence above them.
     fn about_asks(&self) -> Option<&'static str> {
         let agreement = self.agreement.as_ref()?;
         let is_update = self.package.as_ref().is_some_and(|package| package.plan.replaces.is_some());
-        Some(match (agreement.agreed.new.is_empty(), is_update) {
+        Some(match (self.asked().is_empty(), is_update) {
             _ if agreement.asks.is_empty() => t!("It asks for no permissions."),
             (true, _) => t!("It asks for nothing more than the installed version."),
             (false, true) => t!("This version asks for more than the installed one:"),
@@ -379,13 +426,18 @@ impl View {
         painter.text_fitted(INSET, rect.y - LINE, tr(about), room, theme::TEXT, font::Weight::Regular);
         let is_update = self.package.as_ref().is_some_and(|package| package.plan.replaces.is_some());
         let side = icons::SMALL as i32;
-        for (word, row) in asked.iter().skip(self.first_asked).take(rows).zip(0..) {
+        for (asked, row) in asked.iter().skip(self.first_asked).take(rows).zip(0..) {
             let y = rect.y + row * LINE;
-            painter.icon(word.icon(), icons::SMALL, INSET + 4, y + (CELL_H as i32 - side) / 2, theme::TEXT);
-            let words = permissions::sentence(*word);
-            let words = if is_update { tf!("New: {what}", what = words) } else { words };
-            let x = INSET + 4 + side + 8;
-            painter.text_fitted(x, y, &words, rect.right() - theme::SCROLLBAR - x, theme::TEXT, font::Weight::Regular);
+            // What is about the network stands a little to the right below it.
+            let x = INSET + 4 + if matches!(asked, Asked::Permission(_)) { 0 } else { side + 8 };
+            let (icon, x) = (asked.icon(), x + side + 8);
+            painter.icon(icon, icons::SMALL, x - side - 8, y + (CELL_H as i32 - side) / 2, theme::TEXT);
+            let room = rect.right() - theme::SCROLLBAR - x;
+            let words = asked.words();
+            let words = if is_update && *asked != Asked::EachServer { tf!("New: {what}", what = words) } else { words };
+            // Of a long name the end says whose server it is.
+            let words = widgets::shortened(&words, (room / CELL_W as i32).max(8) as usize);
+            painter.text(x, y, &words, theme::TEXT);
         }
         if self.asks_bar.needed() {
             self.asks_bar.paint(painter, false);
@@ -781,6 +833,10 @@ impl View {
         };
         let old = if agreement.is_old { " (its file does not say so)" } else { "" };
         test_line!("installer", "the program asks for: {}{old}; new are: {}", agreement.asks, agreement.agreed.new);
+        if agreement.names_servers {
+            let servers: Vec<String> = agreement.agreed.new_servers.shown().collect();
+            test_line!("installer", "the program names servers; new are: {}", servers.join(", "));
+        }
     }
 
     /// Says what the package is for in the language in use, if that is another
@@ -828,7 +884,7 @@ fn mark(ticked: bool) -> char {
 
 /// Writes down what the user has agreed to. Without that he is asked when the program needs something.
 fn keep(agreement: &Agreement, name: &str) {
-    let words = agreement.agreed.new.words().map(Permission::shown).collect::<Vec<_>>().join(", ");
+    let words = agreement.told();
     match agreement.keep() {
         Ok(()) if words.is_empty() => {}
         Ok(()) => log(LogLevel::Info, &format!("Allowed {name}: {words} (when it was installed)")),

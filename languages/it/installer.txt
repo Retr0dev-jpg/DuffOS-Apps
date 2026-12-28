@@ -37,6 +37,7 @@
 # A line of 60 letters, and below it what the program asks for, a line for each: "Usare la rete".
 
 "This program will be able to:" = "Questo programma potrà:"
+# Below "Usare la rete", if the program does not say where it goes: 57 letters.
 "It asks for no permissions." = "Non chiede nessun permesso."
 "It asks for nothing more than the installed version." = "Non chiede nulla di più della versione installata."
 "This version asks for more than the installed one:" = "Questa versione chiede di più di quella installata:"
