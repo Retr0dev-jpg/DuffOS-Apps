@@ -934,6 +934,13 @@ mod tests {
         fs::write(wrong.join("wrong.c"), format!("{before}\nint main(void) {{ return 0; }}\n")).unwrap();
         let error = port(wrong.to_str().unwrap(), None).unwrap_err().to_string();
         assert!(error.contains("it is not a program DuffOS would start"), "{error}");
+
+        // One whose note names a server that no maker can know.
+        let note = "id = wrong\nname = Wrong\nversion = 1\nlicence = ours\nfiles = wrong.c\nasks = network\n";
+        fs::write(wrong.join("port.txt"), format!("{note}reaches = api.example.com, 192.168.1.20\n")).unwrap();
+        fs::write(wrong.join("wrong.c"), "int main(void) { return 0; }\n").unwrap();
+        let error = port(wrong.to_str().unwrap(), None).unwrap_err().to_string();
+        assert!(error.contains("\"192.168.1.20\" is in the network of whoever uses the program"), "{error}");
         fs::remove_dir_all(made).unwrap();
     }
 
