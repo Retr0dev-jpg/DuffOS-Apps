@@ -138,10 +138,10 @@ struct View {
     /// Files are carried over the window, and would be added.
     takes: bool,
     message: Option<Said>,
-    /// The copies that were opened, and whether somebody has changed one of them, by the count of
-    /// the changes of the volume when that was looked at last.
+    /// The copies that were opened, and what says that somebody may have changed one of them, or
+    /// may have saved something beside them.
     opened: Opened,
-    looked: u64,
+    copies: Follower,
     stale: bool,
     title: String,
     /// What the tests were told last.
@@ -175,7 +175,7 @@ impl View {
             takes: false,
             message: None,
             opened: Opened::new(),
-            looked: 0,
+            copies: Follower::new(),
             stale: true,
             title: String::new(),
             told: String::new(),
@@ -596,10 +596,11 @@ impl View {
 
     /// Says that there is something to be lost if a copy was changed: it goes with the window.
     fn follow_copies(&mut self) {
-        let generation = fs::generation();
-        if generation != self.looked {
-            self.looked = generation;
-            self.window.set_unsaved(!self.opened.own(&mut Disk).is_empty());
+        if self.copies.has_news() {
+            self.copies.look_at([]);
+            let copies = &mut self.copies;
+            let own = self.opened.own_and_follow(&mut Disk, &mut |folder| copies.and_at(folder));
+            self.window.set_unsaved(!own.is_empty());
         }
     }
 
@@ -796,6 +797,7 @@ impl View {
         let copy = path::join(&into, &name);
         // Also if it did not come to its end: its folder is to go as well.
         self.opened.note(&mut Disk, &copy);
+        self.copies = Follower::new();
         result.map(|()| copy)
     }
 
