@@ -327,7 +327,7 @@ impl App {
         painter.fill(bounds, theme::SURFACE);
         match (self.page, &self.form, &self.running) {
             (Page::Form, Some(form), _) => self.paint_form(&mut painter, bounds, form),
-            (Page::Working, _, Some(UnderWay { running, doing, disk })) => {
+            (Page::Working, _, Some(UnderWay { running, doing, disk, .. })) => {
                 picture::heading(&mut painter, bounds, icon_of(disk), tr(doing.heading), &name_of(disk));
                 let content = Rect::new(INSET, TOP, bounds.w - 2 * INSET, Self::buttons_top(bounds) - 12 - TOP);
                 running.paint(&mut painter, content, self.was_warned);

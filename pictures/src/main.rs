@@ -500,8 +500,19 @@ impl Viewer {
     fn look_at_folder(&mut self) {
         let Some(file) = &self.path else { return };
         self.follower.look_at([path::parent(file)]);
-        let entries = fs::list(path::parent(file)).inspect_err(|error| self.follower.was_refused(*error));
-        self.row = Row::of(entries.unwrap_or_default(), |name| types::claims(ENDINGS, &types::ending(name)));
+        let entries = match fs::list_readable(path::parent(file)) {
+            Ok(listing) => {
+                if let Some(why) = listing.missing {
+                    self.follower.was_refused(why);
+                }
+                listing.entries
+            }
+            Err(error) => {
+                self.follower.was_refused(error);
+                Vec::new()
+            }
+        };
+        self.row = Row::of(entries, |name| types::claims(ENDINGS, &types::ending(name)));
         self.stale = true;
     }
 

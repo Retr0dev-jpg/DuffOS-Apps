@@ -111,6 +111,8 @@
 "The disk for the backup is not here" = "Il disco per il backup non è collegato"
 "In the backup: {files}. New on the disk: {size}." = "Nel backup: {files}. Aggiunti sul disco: {size}."
 "1 file could not be read and is not in the backup." = "1 file non si è potuto leggere e non è nel backup."
+"Could not be read whole" = "Non letta per intero"
+"Some folders could not be read whole. What is missing in them is not in the backup." = "Alcune cartelle non si sono potute leggere per intero. Quello che manca non è nel backup."
 "{count} files could not be read and are not in the backup." = "{count} file non si sono potuti leggere e non sono nel backup."
 "{files} changed while being read, and may be of no use in this backup." = "Modificati durante la lettura, e forse inutilizzabili in questo backup: {files}."
 "What is not needed any more could not be deleted: {why}" = "Quello che non serve più non si è potuto eliminare: {why}"

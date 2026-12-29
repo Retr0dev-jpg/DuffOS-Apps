@@ -57,7 +57,7 @@ use alloc::vec::Vec;
 use duffos_sdk::boot::{self, NextStart};
 use duffos_sdk::drag::{self, Carried, Effect};
 use duffos_sdk::firewall::{self, Connection, Here, KeptOut, Traffic};
-use duffos_sdk::files::{self as fs, Access, FsError, Metadata, Timestamp, WriteMode};
+use duffos_sdk::files::{self as fs, Access, FsError, Listing, Metadata, Timestamp, WriteMode};
 use duffos_sdk::gui::grid;
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::menu::MenuItem;
@@ -326,6 +326,10 @@ impl Env for Session {
 
     fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
         fs::list(path)
+    }
+
+    fn list_readable(&mut self, path: &str) -> Result<Listing, FsError> {
+        fs::list_readable(path)
     }
 
     fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {

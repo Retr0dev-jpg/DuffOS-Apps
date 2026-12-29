@@ -78,7 +78,13 @@
 "Stop now?" = "Interrompere adesso?"
 "Stop" = "Interrompi"
 "What was on the disk is gone already, and nothing starts from it." = "Quello che c'era sul disco non c'è già più, e da lì non si avvia niente."
-"Nothing on the disk was changed, and what there is of the file is deleted." = "Sul disco non è cambiato niente, e quello che c'è del file viene eliminato."
+"Nothing on the disk was changed. What was read until now can be kept, with a list of what is missing." = "Sul disco non è cambiato niente. Quello che si è letto finora si può tenere, con un elenco di quello che manca."
+"Keep what there is" = "Tieni quello che c'è"
+"Delete the file" = "Elimina il file"
+"The image is not whole" = "L'immagine non è completa"
+"The image is made, but {missing} of {all} could not be read. In {name} there are zeros there." = "L'immagine è pronta, ma {missing} su {all} non si sono potuti leggere. In {name} lì ci sono zeri."
+"{name} is kept, but {missing} of {all} are missing in it." = "{name} resta, ma mancano {missing} su {all}."
+"What is missing is listed in {list}." = "Che cosa manca è scritto in {list}."
 
 # --- What came of it --------------------------------------------------------------
 
@@ -101,7 +107,7 @@
 # --- Looking for damage -----------------------------------------------------------
 
 "You can go on with something else: this window says what was found when it is done." = "Puoi continuare con altro: alla fine questa finestra dirà che cosa è stato trovato."
-"DuffOS runs from this disk, so it is checked when the computer starts the next time." = "DuffOS è in esecuzione da questo disco, perciò si controlla al prossimo avvio del computer."
+"DuffOS runs from this disk, so it is checked when the computer starts the next time, and repaired if it is damaged. If it is too full for that, files that are damaged anyway are deleted." = "DuffOS è in esecuzione da questo disco, perciò si controlla al prossimo avvio del computer, e si ripara se è danneggiato. Se è troppo pieno per ripararlo, i file che sono comunque danneggiati vengono eliminati."
 "At the next start" = "Al prossimo avvio"
 "Check the disk of the system at the next start" = "Controllare il disco del sistema al prossimo avvio"
 "The disk is checked when the computer starts the next time." = "Il disco verrà controllato al prossimo avvio del computer."

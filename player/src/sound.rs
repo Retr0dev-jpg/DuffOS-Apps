@@ -236,10 +236,10 @@ impl Work {
         let file = found.map_or_else(|_| String::from(file), |found| path::join(folder, &found.name));
         let mut follower = Follower::new();
         follower.look_at([folder]);
-        let others = fs::list(folder).inspect_err(|error| follower.was_refused(*error));
+        let others = songs_in(folder, &mut follower).unwrap_or_default();
         self.folder = Some((folder.into(), follower));
         // It was opened by name, whatever that ends with; or it is not there, and he is told.
-        self.player.set_list(with(&file, songs_among(folder, others.unwrap_or_default())));
+        self.player.set_list(with(&file, others));
         self.player.play(self.player.list().find(&file).unwrap_or(0));
     }
 
@@ -270,8 +270,8 @@ impl Work {
         }
         let mut now = Follower::new();
         now.look_at([folder.as_str()]);
-        let mut files = match fs::list(folder) {
-            Ok(entries) => songs_among(folder, entries),
+        let mut files = match songs_in(folder, &mut now) {
+            Ok(files) => files,
             // The folder was deleted.
             Err(FsError::NotFound) if volumes::of(folder).is_ok() => Vec::new(),
             // Its disk was taken out, is being checked or does not answer. That says nothing
@@ -288,6 +288,15 @@ impl Work {
     }
 }
 
+/// The songs of a folder, as far as it can be read. `follower`, which looks at that folder, hears of what cannot.
+fn songs_in(folder: &str, follower: &mut Follower) -> Result<Vec<String>, FsError> {
+    let listing = fs::list_readable(folder).inspect_err(|error| follower.was_refused(*error))?;
+    if let Some(why) = listing.missing {
+        follower.was_refused(why);
+    }
+    Ok(songs_among(folder, listing.entries))
+}
+
 /// The files with this one, in front if it is not among them.
 fn with(file: &str, mut files: Vec<String>) -> Vec<String> {
     if !files.iter().any(|other| other == file) {
@@ -298,7 +307,7 @@ fn with(file: &str, mut files: Vec<String>) -> Vec<String> {
 
 /// The files of a folder that are played, in the order in which the File Explorer has them.
 fn songs_of(folder: &str) -> Vec<String> {
-    songs_among(folder, fs::list(folder).unwrap_or_default())
+    songs_among(folder, fs::list_readable(folder).map(|listing| listing.entries).unwrap_or_default())
 }
 
 fn songs_among(folder: &str, entries: Vec<Metadata>) -> Vec<String> {

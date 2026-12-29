@@ -111,10 +111,13 @@ fn beside(here: &Here) -> [(&'static str, String); 2] {
     [(extras::SETTINGS, settings), (extras::PROGRAMS, extras::programs_text(&programs))]
 }
 
-/// The volumes with any of `paths` that are known to be damaged.
-fn damaged_among(paths: &[String]) -> Vec<String> {
+/// The volumes with any of `paths` that are known to be damaged, or on which something was damaged
+/// or could not be read by the disk.
+fn damaged_among(paths: &[String], done: &Done) -> Vec<String> {
     let mut names = Vec::new();
-    for volume in paths.iter().filter_map(|path| volumes::of(path).ok()).filter(|volume| volume.is_damaged) {
+    let known = paths.iter().filter_map(|path| volumes::of(path).ok()).filter(|volume| volume.is_damaged);
+    let unread = done.unread.iter().chain(&done.cut).filter(|(_, why)| why.is_of_one_place());
+    for volume in known.chain(unread.filter_map(|(path, _)| volumes::of(path).ok())) {
         let name = String::from(volume.title());
         if !names.contains(&name) {
             names.push(name);
@@ -138,11 +141,11 @@ fn back_up(here: &mut Here, store: &str, opening: Opening, say: Say<'_>) -> Resu
     let mut store = Store::open(&mut target, store);
     let done = store.back_up(&mut source, &plan, &extras, now, say)?;
     // That a disk is damaged is often found when it is read.
-    let damaged = damaged_among(&paths);
+    let damaged = damaged_among(&paths, &done);
     // What cannot be tidied up this time is tidied up the next time. Nor is it when files are
     // missing from the new backup: the old ones may be all there is of them.
     let removed = if damaged.is_empty() { store.thin(now).unwrap_or_default() } else { Removed::default() };
-    let Done { files, unchanged, written, torn, unread, untidy, .. } = &done;
+    let Done { files, unchanged, written, torn, unread, cut, untidy, .. } = &done;
     log(
         if damaged.is_empty() { LogLevel::Ok } else { LogLevel::Warn },
         &format!(
@@ -151,7 +154,7 @@ fn back_up(here: &mut Here, store: &str, opening: Opening, say: Say<'_>) -> Resu
             time::uptime_ms() - begun,
             written.div_ceil(1024),
             torn.len(),
-            unread.len(),
+            unread.len() + cut.len(),
             removed.names.len(),
             if untidy.is_some() { "; what is not needed any more is still there" } else { "" },
             if damaged.is_empty() { "" } else { "; the disk with the files is damaged, and more of them can be missing" }

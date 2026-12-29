@@ -577,14 +577,17 @@ impl View {
         self.stale = false;
         self.asked = None;
         self.asked_program = None;
-        let entries = match fs::list(FOLDER) {
-            Ok(mut entries) => {
+        let (entries, missing) = match fs::list_readable(FOLDER) {
+            Ok(mut listing) => {
                 // What the Desktop moves here from another disk gets its name once it is all there.
                 let is_coming = |job: &Job| job.coming.is_some();
                 if self.jobs.iter().any(is_coming) {
-                    entries.retain(|entry| !ops::is_unfinished(&entry.name));
+                    listing.entries.retain(|entry| !ops::is_unfinished(&entry.name));
                 }
-                entries
+                if let Some(why) = listing.missing {
+                    self.follower.was_refused(why);
+                }
+                (listing.entries, listing.missing)
             }
             Err(error) => {
                 self.follower.was_refused(error);
@@ -631,8 +634,13 @@ impl View {
             let kept: Vec<(Cell, &str)> = kept.iter().map(|(cell, name)| (*cell, name.as_str())).collect();
             places::lay_out(&self.grid, &names, &kept)
         };
-        for cell in &layout.stale {
-            let _ = registry::remove(&places::key(*cell));
+        if let Some(why) = missing {
+            // What is not to be seen keeps its place: a repair may bring it back.
+            test_line!("icons", "{FOLDER} is not shown whole ({why})");
+        } else {
+            for cell in &layout.stale {
+                let _ = registry::remove(&places::key(*cell));
+            }
         }
         // The Recycle Bin shows whether something is in it.
         let bin_full = bin::holds(&mut Disk, &mut |folder| self.follower.and_at(folder));
@@ -1502,7 +1510,7 @@ impl View {
                         }
                         return;
                     }
-                    Pasted::Done { names: done, cut } => {
+                    Pasted::Done { names: done, cut, unread } => {
                         let how = match (is_paste, cut) {
                             (true, _) => "pasted",
                             (false, true) => "moved",
@@ -1510,7 +1518,8 @@ impl View {
                         };
                         test_line!("icons", "{how} {} into {into}", done.join(", "));
                         names = done;
-                        None
+                        // What of them could not be read.
+                        unread.map(Notice::Tell)
                     }
                     Pasted::Stopped { words, is_news } => {
                         test_line!("icons", "{}", words.text);

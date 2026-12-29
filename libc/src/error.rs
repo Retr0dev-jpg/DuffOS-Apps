@@ -84,7 +84,7 @@ pub fn number_of(error: Error) -> c_int {
         Error::InvalidName | Error::IntoItself | Error::BadArgument => EINVAL,
         Error::NotAllowed | Error::VolumeLocked => EACCES,
         Error::RootFolder | Error::InUse => EBUSY,
-        Error::NoSpace => ENOSPC,
+        Error::NoSpace | Error::TooManyFiles => ENOSPC,
         Error::FileTooLarge => EFBIG,
         Error::ReadOnlyVolume => EROFS,
         Error::OtherVolume => EXDEV,

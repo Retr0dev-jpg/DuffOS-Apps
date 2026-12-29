@@ -2,11 +2,13 @@
 
 use alloc::format;
 use alloc::string::{String, ToString};
+use alloc::sync::Arc;
 use alloc::vec::Vec;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use check::{Findings, NotBegun, Refused};
 use drives::disks::{is_carried, model_of, name_of};
-use duffos_disks::{Failed, Left, Obstacle, Plan, Wish, Why, Writing, can, is_not_ours, is_the_word, word};
+use duffos_disks::{Failed, Left, Made, Obstacle, Plan, Wish, Why, Writing, can, is_not_ours, is_the_word, word};
 use duffos_fs::VolumeKind;
 use duffos_fs::probe::Content;
 use duffos_sdk::disk::{Disk, NotTaken};
@@ -139,6 +141,9 @@ pub struct UnderWay {
     pub running: Running,
     pub doing: Doing,
     pub disk: Disk,
+    /// For an image that is made: its file, and where it hears that what there is of it is to
+    /// be kept.
+    image: Option<(String, Arc<AtomicBool>)>,
 }
 
 /// What a volume does on a thread of its own, because its disk can take its time.
@@ -161,6 +166,32 @@ const DOCUMENTS: &str = "/Home/Documents";
 /// Why an administrator is asked. It is one reason for everything, because his yes holds for
 /// everything that is done here afterwards.
 const REASON: Word = Word(t!("Look at the disks, and change what is on them"));
+
+/// What somebody hears whose image is not all of the disk, and who may throw the disk away
+/// after that.
+fn what_is_missing(made: &Made, file: String) -> String {
+    let (name, list) = (path::file_name(&file).unwrap_or(&file), NewImage::list_of(&file));
+    let bytes = |sectors: u64| locale().size(sectors * 512);
+    let (missing, all) = (bytes(made.missing.sectors()), bytes(made.missing.on_disk()));
+    let mut words = match made.ended {
+        None => tf!(
+            "The image is made, but {missing} of {all} could not be read. In {name} there are zeros there.",
+            missing = missing,
+            all = all,
+            name = name
+        ),
+        Some(why) => format!(
+            "{} {}",
+            shown(&why),
+            tf!("{name} is kept, but {missing} of {all} are missing in it.", name = name, missing = missing, all = all)
+        ),
+    };
+    if files::metadata(&list).is_ok() {
+        words.push(' ');
+        words.push_str(&tf!("What is missing is listed in {list}.", list = path::file_name(&list).unwrap_or(&list)));
+    }
+    words
+}
 
 impl App {
     // --- What can be done -------------------------------------------------------------
@@ -731,7 +762,14 @@ impl App {
                 self.ask(Dialog::message(tr("The image was not made"), &why).warning());
             }
             // Everything on it is claimed, so that nobody writes there while it is read.
-            None => self.begin(Action::MakeImage, Job::Read(NewImage::at(&file)), &[Run { first: 0, sectors }]),
+            None => {
+                let image = NewImage::at(&file);
+                let keep = image.keep();
+                self.begin(Action::MakeImage, Job::Read(image), &[Run { first: 0, sectors }]);
+                if let Some(work) = &mut self.running {
+                    work.image = Some((file, keep));
+                }
+            }
         }
     }
 
@@ -747,7 +785,7 @@ impl App {
         match work::start(job, disk.clone(), takes, self.window.poster()) {
             Ok(running) => {
                 self.page = Page::Working;
-                self.running = Some(UnderWay { running, doing, disk });
+                self.running = Some(UnderWay { running, doing, disk, image: None });
                 self.was_warned = false;
                 self.focus_on(Stop::Button(0));
                 // From here on the system asks before it ends this program.
@@ -780,13 +818,22 @@ impl App {
             let writes = self.running.as_ref().is_some_and(|work| work.running.wait());
             let action = self.running.as_ref().map(|work| work.doing.action);
             let text = match action {
-                Some(Action::MakeImage) => t!("Nothing on the disk was changed, and what there is of the file is deleted."),
+                Some(Action::MakeImage) => {
+                    t!("Nothing on the disk was changed. What was read until now can be kept, with a list of what is missing.")
+                }
                 _ if !writes => t!("Nothing on the disk was changed yet."),
                 _ => t!("What was on the disk is gone already, and nothing starts from it."),
             };
-            let dialog = Dialog::confirm(tr("Stop now?"), tr(text), &[tr("Stop"), tr("Continue")]);
-            let stops = self.ask(dialog.warning().careful().for_closing()).0 == 0;
-            if let Some(UnderWay { running, .. }) = &self.running {
+            let is_image = action == Some(Action::MakeImage);
+            let buttons = [tr("Keep what there is"), tr("Delete the file"), tr("Continue")];
+            let buttons = if is_image { &buttons[..] } else { &[tr("Stop"), tr("Continue")] };
+            let dialog = Dialog::confirm(tr("Stop now?"), tr(text), buttons);
+            let answer = self.ask(dialog.warning().careful().for_closing()).0;
+            let stops = answer + 1 < buttons.len();
+            if let Some(UnderWay { running, image, .. }) = &self.running {
+                if let Some((_, keep)) = image {
+                    keep.store(answer == 0, Ordering::Release);
+                }
                 // It can have come to its end before it heard that it was to wait.
                 if stops && running.may_stop() {
                     running.stop();
@@ -803,7 +850,7 @@ impl App {
 
     /// What was being done may be over.
     pub fn follow_work(&mut self) {
-        let Some(UnderWay { running, doing, disk }) = self.running.take_if(|work| work.running.is_over()) else {
+        let Some(UnderWay { running, doing, disk, image }) = self.running.take_if(|work| work.running.is_over()) else {
             return;
         };
         let result = running.end();
@@ -813,22 +860,26 @@ impl App {
         let result = match result {
             Err(NotDone::Refused(why)) => return self.tell_refusal(&disk, &why),
             Err(NotDone::Failed(failed)) => Err(failed),
-            Ok(()) => Ok(()),
+            Ok(made) => Ok(made.filter(|made| !made.missing.is_nothing())),
         };
         (self.form, self.page) = (None, Page::Disks);
         self.focus_on(Stop::Pieces);
         let (title, words) = match &result {
-            Ok(()) => (tr("Disks"), String::from(tr(doing.done))),
+            Ok(None) => (tr("Disks"), String::from(tr(doing.done))),
+            Ok(Some(made)) => (tr("The image is not whole"), what_is_missing(made, image.map_or(String::new(), |(file, _)| file))),
             Err(Failed { why: Why::Stopped, left }) => (tr("Disks"), format!("{} {}", shown(&Why::Stopped), shown(left))),
             Err(failed) => (tr(doing.failed), shown(failed).to_string()),
         };
         if !self.in_front {
-            let kind = if result.is_ok() { Kind::Info } else { Kind::Warning };
+            let kind = if matches!(result, Ok(None)) { Kind::Info } else { Kind::Warning };
             self.told = notify::show(&Notification { title, text: &words, kind, argument: None }).ok();
         }
         match result {
             Err(failed) if failed.why != Why::Stopped || failed.left != Left::Untouched => {
                 self.ask(Dialog::message(tr(doing.failed), &words).warning());
+            }
+            Ok(Some(_)) => {
+                self.ask(Dialog::message(title, &words).warning());
             }
             _ => self.say(words),
         }
@@ -879,7 +930,7 @@ impl App {
     fn check_at_start(&mut self, volume: &Volume) {
         let question = Dialog::confirm(
             &tf!("Check {disk} for errors?", disk = volume.title()),
-            tr("DuffOS runs from this disk, so it is checked when the computer starts the next time."),
+            tr("DuffOS runs from this disk, so it is checked when the computer starts the next time, and repaired if it is damaged. If it is too full for that, files that are damaged anyway are deleted."),
             &[tr("Restart now"), tr("At the next start"), tr("Cancel")],
         );
         let chosen = self.ask(question).0;

@@ -28,6 +28,9 @@
 # In front of a number, in the properties of a disk.
 "Disk size" = "Capacità"
 "Free space" = "Libero"
+# How many files and folders there are on a disk, and how many there can be.
+"Files" = "File"
+"{count} of {most}" = "{count} su {most}"
 "Where" = "Posizione"
 "Select a disk first." = "Seleziona prima un disco."
 

@@ -84,6 +84,9 @@ impl Browse {
                     remark: None,
                     is_empty: false,
                 });
+            } else if thing.kind == Kind::Unread && let Some(folder) = inside.get_mut(&key(false)) {
+                // The rest of the folder is in the backup.
+                folder.remark = Some(tr("Could not be read whole"));
             } else {
                 let line = line(thing, name);
                 inside.insert(key(!line.is_folder), line);

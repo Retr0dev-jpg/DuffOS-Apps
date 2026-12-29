@@ -454,7 +454,7 @@ impl App {
         }
         self.offer_restart(
             line,
-            tr("The next start looks through the whole disk before anything uses it, and repairs what it can. A notification says what was found, and names the file with the report."),
+            tr("The next start looks through the whole disk before anything uses it, and repairs what it can. If the disk is too full for that, files that are damaged anyway are deleted. A notification says what was found, and names the file with the report."),
         );
     }
 

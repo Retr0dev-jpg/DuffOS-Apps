@@ -450,7 +450,7 @@
 "The computer shows what it can start and waits half a minute for you." = "Il computer mostra che cosa può avviare e ti aspetta per mezzo minuto."
 "It runs once. The version that is used every day stays the same." = "Vale una volta. La versione che si usa ogni giorno resta la stessa."
 "The computer shows its own settings before it starts anything." = "Il computer mostra le sue impostazioni prima di avviare qualcosa."
-"The disk of the system is looked through for damage." = "Si cercano danni sul disco del sistema."
+"The disk is checked and repaired. If it is full, damaged files may be deleted for that." = "Controlla e ripara il disco. Se è pieno, può eliminare file danneggiati per farlo."
 # How this start came about, and what is missing in the list.
 "This system was started from a live medium." = "Questo sistema è partito da un supporto live."
 "The boot manager has started this system from {disk}." = "Il gestore di avvio ha avviato questo sistema da {disk}."

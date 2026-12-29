@@ -12,10 +12,9 @@
 //! is put into a home folder is that user's.
 
 use alloc::string::String;
-use alloc::vec::Vec;
 
 use duffos_fs::{FileSystem, Health, VolumeKind, path};
-use duffos_sdk::files::{self, Access, FsError, Metadata, VolumeInfo, WriteMode};
+use duffos_sdk::files::{self, Access, FsError, Listing, Metadata, VolumeInfo, WriteMode};
 use duffos_sdk::lang::Said;
 use duffos_sdk::rights;
 use duffos_sdk::volumes::{self, Content};
@@ -82,8 +81,8 @@ impl Tree {
 }
 
 impl FileSystem for Tree {
-    fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
-        self.why(path, files::list(path))
+    fn list_readable(&mut self, path: &str) -> Result<Listing, FsError> {
+        self.why(path, files::list_readable(path))
     }
 
     fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {
@@ -143,6 +142,7 @@ impl FileSystem for Tree {
             total_bytes: volume.total_bytes,
             free_bytes: volume.free_bytes,
             cluster_bytes: volume.cluster_bytes,
+            files: volume.files,
         })
     }
 
