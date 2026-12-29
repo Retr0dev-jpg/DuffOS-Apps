@@ -1131,17 +1131,16 @@ ask for a name and to connect, `network-listen` to have others connect ([What a
 program may do](#what-a-program-may-do)). `knock/` is the example:
 
 ```rust
-use duffos_sdk::net::{self, Tcp};
+use duffos_sdk::net::Tcp;
 use duffos_sdk::println;
 
 fn knock(machine: &str, port: u16, words: &str) -> Result<(), duffos_sdk::Error> {
-    // The addresses of a name, from the name servers; five seconds at most.
-    let address = net::resolve_for(machine, port, 5000)?[0];
-    let mut connection = Tcp::connect(address, port, 10_000)?;
+    // Ten seconds for the name servers, and ten for all addresses of the machine together.
+    let mut connection = Tcp::connect_by_name(machine, port, 10_000)?;
     connection.send_all(words.as_bytes(), 5000)?;
     let mut answer = [0u8; 512];
     let read = connection.receive(&mut answer, 5000)?;
-    println!("{address} answered {read} bytes");
+    println!("{machine} answered {read} bytes");
     Ok(())
     // The connection is closed here, where it goes out of scope.
 }
@@ -1165,7 +1164,22 @@ fn knock(machine: &str, port: u16, words: &str) -> Result<(), duffos_sdk::Error>
   to take the next, the program listens again with a new one.
 * `Udp`: `open`, `bind` (port 0 lets the system choose one), `send_to`
   and `receive_from`. A datagram carries `net::MAX_DATAGRAM` (1472)
-  bytes at most.
+  bytes at most, and `net::MAX_DATAGRAM_SIX` (1232) to an address of IPv6.
+* **Two kinds of addresses.** The system speaks IPv4 and, where a router offers it, IPv6. `Tcp::connect_by_name`
+  tries whatever addresses a name has, and one that does not answer costs two seconds at most if another one follows. A
+  program that names the other computer needs no more than that, and the modules `web` and `tls` do it for you. If your
+  program shows or keeps addresses, use `net::IpAddress`: `net::resolve_all` gives all addresses of a name in the
+  order to try them, `Tcp::connect_first` connects to the first one that answers and says which one it was,
+  `Tcp::connect_any` to the one you give. `IpAddress::parse` reads both kinds. `Tcp::connect`, `net::resolve`,
+  `Udp::send_to` and the others with an `Ipv4` stay, and know that kind only: a program that uses them has no way to a
+  server that has IPv6 alone.
+* **To be reached over IPv6** open the socket with `Tcp::open_for_both()` or `Udp::open_for_both()`, and ask who
+  has come with `accept_any` and `receive_any`. (`accept` and `receive_from` answer `BadArgument` on such a socket, for they
+  could not say who it is.) With `Tcp::open` and `Udp::open` your program hears IPv4 only. The user is asked the same question in
+  both cases, once. `knock.app listen <port> both` is the example.
+* `net::status()` says `Connected` with an address of either kind; `address` is empty if there is IPv6 only, and
+  `net::status6()` has those addresses. `Error::NoNetwork` from a connection means that there is no way to an address of
+  that kind now.
 * Everything that waits takes the longest it may wait, in milliseconds,
   and fails with `Error::TimedOut` after that. A wait also ends, with
   `Error::Interrupted`, when the program is being ended, and in a
@@ -1176,7 +1190,7 @@ fn knock(machine: &str, port: u16, words: &str) -> Result<(), duffos_sdk::Error>
   is closed when it ends, however it ends: by returning, by a panic, or
   ended by the system. A `Tcp` or a `Udp` that goes out of scope is
   closed at once.
-* The system speaks IPv4. What a `Tcp` carries is not encrypted; for the web
+* What a `Tcp` carries is not encrypted; for the web
   there is the module of the next section. Without an adapter, a cable or an
   address every call fails at once with the error that says which of them is
   missing.
