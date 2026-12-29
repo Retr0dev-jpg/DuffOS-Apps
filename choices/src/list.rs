@@ -79,6 +79,18 @@ impl List {
         }
     }
 
+    /// Gives every row another height, because what stands in them needs it. What the keyboard is on still shows if it has shown
+    /// before.
+    pub fn set_row(&mut self, row: i32) {
+        if row != self.row {
+            let shows = (self.top..self.top + self.visible()).contains(&self.cursor);
+            self.row = row;
+            if shows {
+                self.show_cursor();
+            }
+        }
+    }
+
     /// Puts the list where it is to be in the window, with so many rows.
     pub fn arrange(&mut self, rect: Rect, rows: usize) {
         self.rect = rect;
@@ -113,6 +125,11 @@ impl List {
     pub fn inside(&self, row: usize) -> Rect {
         let area = self.row_rect(row);
         Rect::new(area.x + TEXT_LEFT, area.y, area.w - TEXT_LEFT - TEXT_RIGHT, area.h)
+    }
+
+    /// How wide that part is at least: as it is beside the bar.
+    pub fn narrowest(&self) -> i32 {
+        self.rect.w - 2 - theme::SCROLLBAR - TEXT_LEFT - TEXT_RIGHT
     }
 
     /// What of the list is at a point of the window.

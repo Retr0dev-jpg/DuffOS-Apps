@@ -16,7 +16,7 @@ use duffos_sdk::permissions::{Stand, Whose, Word};
 use duffos_sdk::servers::{About, Mode, Program};
 use duffos_sdk::users;
 
-use super::{Firewall, Part, Place, Row, TALL_ROW, View, Wide, words};
+use super::{Firewall, HIGH_ROW, Part, Place, Row, TALL_ROW, View, Wide, words};
 use crate::list::{Marks, Spot};
 
 /// Height of the two rows above the lists, for the mode and for the network, and the room between them.
@@ -45,6 +45,7 @@ const CLEAR: &str = t!("Clear");
 const END: &str = t!("End|connection");
 const ALLOW: &str = t!("Allow");
 const BLOCK: &str = t!("Block");
+const ALLOWED_NOW: &str = t!("allowed now");
 const FOR_EVERYBODY: &str = t!("For everybody on this computer");
 
 /// The switch at the right end of something.
@@ -61,6 +62,22 @@ fn paint_lines(painter: &mut Painter<'_, '_>, row: Rect, icon: Icon, lines: [&st
     let top = row.y + (row.h - 34) / 2;
     painter.text_fitted(row.x, top, lines[0], room, theme::TEXT, Weight::Regular);
     painter.text_fitted(row.x, top + 18, lines[1], room, theme::TEXT_MUTED, Weight::Regular);
+}
+
+/// The same with an address that needs the whole width of the row, over what stands at its right, and what does not fit there
+/// in the next line.
+fn paint_high(painter: &mut Painter<'_, '_>, row: Rect, icon: Icon, lines: [&str; 2], right: i32) {
+    let side = icons::SMALL as i32;
+    painter.icon(icon, icons::SMALL, row.x - BESIDE_ICON, row.y + (row.h - side) / 2, theme::TEXT);
+    let (first, rest) = words::broken(lines[0], letters_in(row.w));
+    let mut y = row.y + 5;
+    painter.text(row.x, y, first, theme::TEXT);
+    for (line, color) in [(rest, theme::TEXT), (lines[1], theme::TEXT_MUTED)] {
+        if !line.is_empty() {
+            y += 18;
+            painter.text_fitted(row.x, y, line, right - TEXT_GAP - row.x, color, Weight::Regular);
+        }
+    }
 }
 
 /// How many letters fit side by side.
@@ -175,7 +192,49 @@ impl Firewall {
                 (!self.is_let_through(self.now.kept_out.get(row)?)).then(|| widgets::button_width(tr(ALLOW)))?
             }
         };
-        Some(Rect::new(inside.right() - width, inside.y + (inside.h - ROW_BUTTON) / 2, width, ROW_BUTTON))
+        Some(Self::at_the_right(inside, width, self.is_high(row)))
+    }
+
+    /// Where something as high as a button stands in a row: below an address that has the first line for itself.
+    fn at_the_right(row: Rect, width: i32, is_high: bool) -> Rect {
+        let y = if is_high { row.bottom() - ROW_BUTTON - 4 } else { row.y + (row.h - ROW_BUTTON) / 2 };
+        Rect::new(row.right() - width, y, width, ROW_BUTTON)
+    }
+
+    /// What stands in each row, where that is an address of sixteen bytes and nothing else says who that is.
+    fn long_names(&self) -> Vec<Option<String>> {
+        match (&self.inside, self.view) {
+            (Some(_), _) => self.rules().into_iter().map(words::long_subject).collect(),
+            (None, View::Programs) => Vec::new(),
+            (None, View::Connections) => {
+                let connections = self.now.connections.iter();
+                connections.map(|one| (one.open.is_none() && words::is_long(&one.to)).then(|| words::of_connection(one))).collect()
+            }
+            (None, View::KeptOut) => {
+                self.now.kept_out.iter().map(|kept| words::is_long(&kept.to).then(|| words::of_kept_out(kept))).collect()
+            }
+        }
+    }
+
+    /// Whether the address in this row has the first line for itself.
+    fn is_high(&self, row: usize) -> bool {
+        self.high.get(row).is_some_and(|is_high| *is_high)
+    }
+
+    /// Finds out which addresses do not fit beside what stands at the right of them, and makes room for them. Every row is as high as
+    /// those then.
+    pub(super) fn make_room(&mut self) {
+        self.high.clear();
+        let names = self.long_names();
+        // Beside the widest thing. The bar may only come with the higher rows.
+        let at_the_right = match (&self.inside, self.view) {
+            (Some(_), _) => ROW_BUTTON + SWITCH_GAP + widgets::SWITCH_SIZE.0,
+            (None, View::Connections) => widgets::button_width(tr(END)),
+            (None, _) => widgets::button_width(tr(ALLOW)).max(font::text_width(tr(ALLOWED_NOW))),
+        };
+        let letters = letters_in(self.list.narrowest() - at_the_right - TEXT_GAP);
+        self.high = names.iter().map(|name| name.as_ref().is_some_and(|name| name.chars().count() > letters)).collect();
+        self.list.set_row(if self.high.contains(&true) { HIGH_ROW } else { TALL_ROW });
     }
 
     // --- Painting ---------------------------------------------------------------
@@ -257,24 +316,29 @@ impl Firewall {
         paint_lines(painter, row, Self::icon_of_program(program), lines, count_x);
     }
 
-    fn paint_rule(&self, painter: &mut Painter<'_, '_>, row: Rect, about: &About, button: Option<Rect>, touch: [Touch; 2]) {
+    fn paint_rule(&self, painter: &mut Painter<'_, '_>, index: usize, row: Rect, about: &About, touch: [Touch; 2]) {
         let Some(program) = self.chosen() else {
             return;
         };
         let stand = self.stand(program, about);
-        let left = row.right() - ROW_BUTTON;
+        let (button, is_high) = (self.button_in(index), self.is_high(index));
+        let place = Self::at_the_right(row, ROW_BUTTON, is_high);
         if let Some(button) = button {
             widgets::icon_button(painter, button, Icon::Close, touch[1]);
         }
-        let knob = knob(Rect::new(row.x, row.y, left - SWITCH_GAP - row.x, row.h));
+        let knob = knob(Rect::new(row.x, place.y, place.x - SWITCH_GAP - row.x, place.h));
         let is_fixed = stand == Stand::NoForAll;
         widgets::switch(painter, knob, stand == Stand::Yes, if is_fixed { Touch::default() } else { touch[0] });
         // One of an administrator, among those of the user.
         let is_of_others = !self.for_everybody && button.is_none();
         let icon = if is_of_others { Icon::Users } else { words::icon_of(about) };
         let room = knob.x - TEXT_GAP - row.x;
-        let lines = [fitted(&words::subject(about), room), words::of_rule(about, stand, letters_in(room))];
-        paint_lines(painter, row, icon, lines.each_ref().map(String::as_str), knob.x);
+        let (subject, rule) = (words::subject(about), words::of_rule(about, stand, letters_in(room)));
+        if is_high {
+            paint_high(painter, row, icon, [&subject, &rule], knob.x);
+        } else {
+            paint_lines(painter, row, icon, [&fitted(&subject, room), &rule], knob.x);
+        }
     }
 
     /// Paints what is about one of the wide switches.
@@ -352,31 +416,40 @@ impl Firewall {
             match (&self.inside, self.view) {
                 (Some(_), _) => {
                     let on_switch = Touch::new(place.is_over(Part::InList(Spot::Row(index))), false);
-                    self.paint_rule(painter, row, rules[index], button, [on_switch, touch]);
+                    self.paint_rule(painter, index, row, rules[index], [on_switch, touch]);
                 }
                 (None, View::Programs) => Self::paint_program(painter, row, &self.all()[index]),
                 (None, View::Connections) => {
                     let connection = &self.now.connections[index];
-                    let to = fitted(&words::of_connection(connection), room);
+                    let to = words::of_connection(connection);
                     let icon = words::icon(connection.has_come_in || connection.open.is_some(), connection.to.is_local);
                     let about = words::about_connection(connection, self.now.is_home());
-                    paint_lines(painter, row, icon, [&to, &about], row.x + room + TEXT_GAP);
+                    if self.is_high(index) {
+                        paint_high(painter, row, icon, [&to, &about], row.x + room + TEXT_GAP);
+                    } else {
+                        paint_lines(painter, row, icon, [&fitted(&to, room), &about], row.x + room + TEXT_GAP);
+                    }
                     if let Some(button) = button {
                         widgets::button(painter, button, tr(END), Look::Plain, touch);
                     }
                 }
                 (None, View::KeptOut) => {
                     let kept = &self.now.kept_out[index];
-                    let is_allowed = tr("allowed now");
+                    let is_allowed = tr(ALLOWED_NOW);
                     let room = if button.is_some() { room } else { room - font::text_width(is_allowed) };
-                    let what = fitted(&words::of_kept_out(kept), room);
+                    let (what, about) = (words::of_kept_out(kept), words::about_kept_out(kept));
                     let icon = words::icon(kept.has_come_in, kept.to.is_local);
-                    paint_lines(painter, row, icon, [&what, &words::about_kept_out(kept)], row.x + room + TEXT_GAP);
+                    let is_high = self.is_high(index);
+                    if is_high {
+                        paint_high(painter, row, icon, [&what, &about], row.x + room + TEXT_GAP);
+                    } else {
+                        paint_lines(painter, row, icon, [&fitted(&what, room), &about], row.x + room + TEXT_GAP);
+                    }
                     match button {
                         Some(button) => widgets::button(painter, button, tr(ALLOW), Look::Plain, touch),
                         None => {
-                            let x = row.right() - font::text_width(is_allowed);
-                            painter.text(x, text_y(row), is_allowed, theme::TEXT_MUTED);
+                            let place = Self::at_the_right(row, font::text_width(is_allowed), is_high);
+                            painter.text(place.x, text_y(place), is_allowed, theme::TEXT_MUTED);
                         }
                     }
                 }

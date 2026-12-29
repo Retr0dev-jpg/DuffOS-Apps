@@ -6,6 +6,7 @@ use alloc::string::{String, ToString};
 use duffos_sdk::firewall::{Connection, Here, KeptOut, Open, Place as End};
 use duffos_sdk::gui::icons::Icon;
 use duffos_sdk::lang::{Moment, locale, shown, t, tf, tr, tr_name};
+use duffos_sdk::net::IpAddress;
 use duffos_sdk::net::words::Amount;
 use duffos_sdk::permissions::Stand;
 use duffos_sdk::servers::{About, Mode, Ports, Protocol, Reach, Scope, Server, port_shown};
@@ -48,6 +49,31 @@ pub fn subject(about: &About) -> String {
         About::In { from: Scope::Local, .. } => String::from(tr("Devices at home come in")),
         About::In { from: Scope::Internet, .. } => String::from(tr("Everybody comes in")),
     }
+}
+
+/// The address that a rule is about, if it is one of sixteen bytes: there is no name to know it by.
+pub fn long_subject(about: &About) -> Option<String> {
+    matches!(about, About::Out(Reach { server: Server::Address(IpAddress::V6(_)), .. })).then(|| subject(about))
+}
+
+/// Whether nothing says who somebody is but an address of sixteen bytes.
+pub fn is_long(end: &End) -> bool {
+    end.host.is_none() && matches!(end.address, Some(IpAddress::V6(_)))
+}
+
+/// Breaks what has such an address in it into a line of so many `letters` and the rest, behind a colon or before a blank.
+/// Nothing of it is left out: two of them can differ in any of their digits.
+pub fn broken(text: &str, letters: usize) -> (&str, &str) {
+    if text.len() <= letters {
+        return (text, "");
+    }
+    let breaks = text.char_indices().filter_map(|(at, letter)| match letter {
+        ':' => Some(at + 1),
+        ' ' => Some(at),
+        _ => None,
+    });
+    let end = breaks.take_while(|end| *end <= letters).last().unwrap_or(text.len());
+    (&text[..end], text[end..].trim_start())
 }
 
 /// Which ports a rule is about, and how. What a port is for is only said if there `is_room` for that.

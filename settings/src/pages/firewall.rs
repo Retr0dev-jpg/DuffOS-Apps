@@ -49,6 +49,8 @@ pub mod words;
 const REFRESH_MS: u64 = 1_000;
 /// Height of a row, which has two lines of text.
 const TALL_ROW: i32 = 46;
+/// And of one that has a line more, for an address that is too long to stand beside a button.
+const HIGH_ROW: i32 = TALL_ROW + 18;
 /// The page that says whether a program may use the network at all.
 const PERMISSIONS: &str = t!("Permissions");
 
@@ -171,6 +173,8 @@ pub struct Firewall {
     /// Whether the rules are those for everybody.
     for_everybody: bool,
     list: List,
+    /// Which rows have an address that takes the whole width of its first line.
+    high: Vec<bool>,
     server: TextField,
     /// The row in which the left button went down on a button. Another one may be there when it is let go.
     pressed: Option<Row>,
@@ -655,6 +659,7 @@ impl Page for Firewall {
             inside: None,
             for_everybody: false,
             list: List::with_rows_of(TALL_ROW),
+            high: Vec::new(),
             server: TextField::new(""),
             pressed: None,
         }
@@ -705,6 +710,8 @@ impl Page for Firewall {
             place.focus_on(Part::List);
         }
         let (rect, count) = (self.list_rect(place.area()), self.count());
+        self.list.arrange(rect, count);
+        self.make_room();
         self.list.arrange(rect, count);
         self.server.set_hint(tr("Server: api.example.com"));
         self.server.place(Self::field_rect(place.area()));
