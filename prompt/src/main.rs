@@ -67,7 +67,7 @@ use duffos_sdk::poll::{self, FOREVER, Wait};
 use duffos_sdk::process;
 use duffos_sdk::programs::types;
 use duffos_sdk::registry::{self, Value, key};
-use duffos_sdk::net::{self, Ipv4, Neighbour, Pong, SocketInfo, Status, Status6};
+use duffos_sdk::net::{self, IpAddress, Neighbour, Pong, SocketInfo, Status, Status6};
 use duffos_sdk::packages::{self, Installed, Kept};
 use duffos_sdk::fs::{File, Options, Seek};
 use duffos_sdk::{Error, clipboard, env, io, mem, power, println, rights, system, time, volumes};
@@ -602,11 +602,11 @@ impl Env for Session {
         net::release().map_err(net_error)
     }
 
-    fn net_resolve(&mut self, name: &str, timeout_ms: u64) -> Result<Vec<Ipv4>, NetError> {
-        net::resolve(name, timeout_ms).map_err(net_error)
+    fn net_resolve(&mut self, name: &str, timeout_ms: u64) -> Result<Vec<IpAddress>, NetError> {
+        net::resolve_all(name, 0, timeout_ms).map_err(net_error)
     }
 
-    fn net_ping(&mut self, address: Ipv4, number: u16, timeout_ms: u64) -> Result<Pong, NetError> {
+    fn net_ping(&mut self, address: IpAddress, number: u16, timeout_ms: u64) -> Result<Pong, NetError> {
         net::ping(address, number, timeout_ms).map_err(net_error)
     }
 

@@ -20,7 +20,7 @@ use alloc::vec::Vec;
 
 use duffos_sdk::abi::Error;
 use duffos_sdk::fs::Options;
-use duffos_sdk::net::{Ipv4, Tcp, Udp};
+use duffos_sdk::net::{IpAddress, Ipv4, Ipv6, Tcp, Udp};
 use duffos_sdk::process::{Child, Exit};
 use duffos_sdk::registry::{self, Value};
 use duffos_sdk::{clipboard, env, files, fs, net, println, process, time, volumes};
@@ -35,6 +35,8 @@ const PROMPT: &str = "/System/Apps/prompt.app";
 const PORT: u16 = 8_123;
 /// A machine that is nowhere: the addresses beginning like this are for books about networks.
 const NOWHERE: Ipv4 = Ipv4([192, 0, 2, 1]);
+/// And one of the other kind, which nobody has either.
+const NOWHERE_SIX: IpAddress = IpAddress::V6(Ipv6([0x20, 1, 0xd, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]));
 
 /// A way, and what came of it.
 type Tried = (&'static str, Result<(), Error>);
@@ -196,7 +198,13 @@ fn connects() -> bool {
         ("a connection", asked(Tcp::connect(NOWHERE, 9, 1))),
         ("a port that the system chooses", asked(Udp::open().and_then(|mut udp| udp.bind(0)))),
     ];
-    say("using the network", &ways, None)
+    let of_both_kinds = [
+        ("the addresses of a name", asked(net::resolve_all("faults.example", 0, 1))),
+        ("an answer to a ping", asked(net::ping(NOWHERE_SIX, 1, 1))),
+        ("a connection", asked(Tcp::connect_any(NOWHERE_SIX, 9, 1))),
+        ("a port that the system chooses", asked(Udp::open_for_both().and_then(|mut udp| udp.bind(0)))),
+    ];
+    say("using the network", &ways, None) & say("using it with addresses of both kinds", &of_both_kinds, None)
 }
 
 fn listens() -> bool {
