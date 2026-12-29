@@ -240,8 +240,8 @@ impl View<'_> {
                 None => {
                     sending.stop();
                     cancelled_ms = Some(time::uptime_ms());
-                    // No printer has anything of it yet, and while one is called there is nobody who
-                    // hears that. The thread ends with the program.
+                    // No printer has anything of it yet, so there is none that has to be told. The
+                    // thread ends with the program.
                     matches!(sending.state(), State::Going(News::Asking))
                 }
                 // The printer is told that nobody wants the document any more, and may not answer.

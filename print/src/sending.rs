@@ -140,7 +140,11 @@ impl Sending {
             let mut document = OnDisk(file);
             let result = match &address {
                 Address::Usb(plug) => usb::send(&errand, (plug, printer.number), &mut document, &mut goes_on, &mut watch),
-                _ => send::send(&errand, &mut document, AGENT, (&mut web::patient(goes_on), &mut Connection::new()), &mut watch),
+                _ => {
+                    let shared = theirs.clone();
+                    let mut questions = Connection::asking(move || !shared.stop.load(Ordering::Relaxed));
+                    send::send(&errand, &mut document, AGENT, (&mut web::patient(goes_on), &mut questions), &mut watch)
+                }
             };
             theirs.tell(State::Over(result));
         };
