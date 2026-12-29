@@ -48,6 +48,7 @@ use duffos_picture::{Animation, Format, Picture, PictureError, Play, Size, decod
 use duffos_sdk::drag::{self, Carried, Effect};
 use duffos_sdk::files::{self as fs, FsError, Metadata, Timestamp, path};
 use duffos_sdk::gui::canvas::{Canvas, Rect};
+use duffos_sdk::gui::color::Color;
 use duffos_sdk::gui::icons::Icon;
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::menu::MenuItem;
@@ -100,6 +101,9 @@ const OTHER_BYTES: usize = 1024 * 1024;
 /// So long the pointer is seen on the whole screen when nobody moves it, and what was said
 /// there when nobody does anything.
 const POINTER_MS: u64 = 3000;
+
+/// The colours of the squares where a picture has holes.
+const GROUND: [Color; 2] = [theme::SURFACE, theme::CHROME_INACTIVE];
 
 // --- What can be done ----------------------------------------------------------------
 
@@ -208,6 +212,8 @@ struct Viewer {
     drawn: Vec<u32>,
     drawn_at: Rect,
     fresh: bool,
+    /// The size of the window they were made for, and the colours where the picture has holes.
+    drawn_for: ((i32, i32), [u32; 2]),
     /// The pictures of the folder.
     row: Row,
     /// The length and the time of the file when it was read, and the count of the
@@ -275,6 +281,7 @@ impl Viewer {
             drawn: Vec::new(),
             drawn_at: Rect::new(0, 0, 0, 0),
             fresh: false,
+            drawn_for: Default::default(),
             row: Row::default(),
             seen: None,
             generation: 0,
@@ -620,7 +627,9 @@ impl Viewer {
             self.message = is_full.then(|| String::from(tr("F11 or Esc shows the window again.")));
         }
         self.view.set_room(self.room());
-        self.fresh = false;
+        // To make the pixels of a large picture anew takes a while, and after most questions
+        // they are as they were.
+        self.fresh &= self.drawn_for == (size, ground());
         self.stale = true;
     }
 
@@ -997,7 +1006,6 @@ impl Viewer {
 
     fn resized(&mut self) {
         let (width, height) = self.window.size();
-        // The colours may be others as well, so it is drawn again in any case.
         self.take_size((width as i32, height as i32));
     }
 
@@ -1053,8 +1061,9 @@ impl Viewer {
         pixels.clear();
         pixels.resize((seen.w * seen.h) as usize, 0);
         self.view.draw(Source::new(&picture.pixels, picture.width), &mut pixels);
-        view::lay(&mut pixels, seen.w as usize, (seen.x as usize, seen.y as usize), [theme::SURFACE, theme::CHROME_INACTIVE]);
+        view::lay(&mut pixels, seen.w as usize, (seen.x as usize, seen.y as usize), GROUND);
         (self.drawn, self.drawn_at, self.fresh) = (pixels, seen, true);
+        self.drawn_for = (self.size, ground());
     }
 
     /// Draws the window again if something changed.
@@ -1108,6 +1117,11 @@ impl Viewer {
         }
         told
     }
+}
+
+/// The colours where a picture has holes, as they are in the look of now.
+fn ground() -> [u32; 2] {
+    GROUND.map(Color::to_native)
 }
 
 /// Another picture that is the same. Nothing if there is not enough memory for two.
