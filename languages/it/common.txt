@@ -134,6 +134,8 @@
 "The {count} things before it were copied." = "Prima di questo sono stati copiati {count} elementi."
 "The {count} things before it were moved." = "Prima di questo sono stati spostati {count} elementi."
 "All of {name} has arrived, but it could not be taken away where it was, or not all of it. {why}" = "{name} è arrivato per intero, ma non si è potuto togliere da dov'era, o non del tutto. {why}"
+"What lies there does not go to the Recycle Bin." = "Quello che si trova lì non va nel Cestino."
+"It is not in the Recycle Bin." = "Non è nel Cestino."
 
 # --- Work with files that takes a while ---------------------------------------------
 
@@ -161,8 +163,6 @@
 "Stopped: 1 thing is gone, the others are still in the Recycle Bin." = "Interrotto: 1 elemento è stato eliminato, gli altri sono ancora nel Cestino."
 "Stopped: {count} things are gone, the others are still in the Recycle Bin." = "Interrotto: {count} elementi sono stati eliminati, gli altri sono ancora nel Cestino."
 "Stopped: {done} of {count} things are in the Recycle Bin, the others are still where they were." = "Interrotto: elementi nel Cestino {done} su {count}, gli altri sono ancora dov'erano."
-"What lies there does not go to the Recycle Bin." = "Quello che si trova lì non va nel Cestino."
-"It is not in the Recycle Bin." = "Non è nel Cestino."
 
 # --- Open with ------------------------------------------------------------------
 
