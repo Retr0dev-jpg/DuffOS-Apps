@@ -17,11 +17,12 @@
 //! | `blend.rs` | the ways to do that which `tiny-skia` does not do rightly |
 //! | `memory.rs` | the memory for it, which can be refused |
 //!
-//! `text.rs` goes through a page in the same way and takes the letters out of it, for
-//! finding, marking and copying; and `places.rs` reads what leads from one place of a
-//! document to another: its outline, and the links on its pages. `strip.rs` says where
-//! each page is when all of them are one below the other, and `stretch.rs` shows one
-//! in another size than it was drawn in.
+//! `locked.rs` opens a document, with a password if it has one. `text.rs` goes through a
+//! page in the same way as the drawer and takes the letters out of it, for finding,
+//! marking and copying; and `places.rs` reads what leads from one place of a document to
+//! another: its outline, and the links on its pages. `strip.rs` says where each page is
+//! when all of them are one below the other, and `stretch.rs` shows one in another size
+//! than it was drawn in.
 //!
 //! A document comes from anywhere, and nothing in it is believed: a page that would
 //! need too much memory is an error, and one that would take for ever can be stopped.
@@ -39,6 +40,7 @@ mod draw;
 mod fill;
 mod layer;
 mod letters;
+mod locked;
 mod memory;
 mod paint;
 mod picture;
@@ -56,6 +58,7 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 pub use hayro_interpret;
 pub use hayro_interpret::hayro_syntax;
+pub use locked::open;
 pub use places::{Heading, Link, Places, Target, Way};
 pub use stretch::{Part, stretch};
 pub use strip::{GAP, Layout, Strip, next_zoom, scale};

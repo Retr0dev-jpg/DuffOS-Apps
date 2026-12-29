@@ -690,7 +690,7 @@ def fonts_inside():
     return paper.finish(content, f'/Font << {names} >>')
 
 
-def locked_with(way):
+def locked_with(way, password=''):
     from pypdf import PdfReader, PdfWriter
     out, page = canvas()
     page.setFont('Helvetica', 18)
@@ -700,7 +700,7 @@ def locked_with(way):
     page.circle(144, 110, 70, stroke=0, fill=1)
     page.save()
     writer = PdfWriter(PdfReader(out))
-    writer.encrypt('', 'only for changing it', algorithm=way)
+    writer.encrypt(password, 'only for changing it', algorithm=way)
     out = BytesIO()
     writer.write(out)
     return out.getvalue()
@@ -714,6 +714,23 @@ def locked():
 @document
 def locked_long_ago():
     return locked_with('RC4-128')
+
+
+# These two are opened by `locked.rs`. No picture of them is needed.
+@document
+def accents_by_the_book():
+    # "perché 5 €" as the old way wants it: in PDFDocEncoding.
+    return locked_with('RC4-128', b'perch\xe9 5 \xa0')
+
+
+@document
+def accents_as_utf_8():
+    # "perché", in the old way as well, and reportlab writes it in UTF-8.
+    from reportlab.lib.pdfencrypt import StandardEncryption
+    out, page = canvas(encrypt=StandardEncryption('perch\u00e9', strength=128))
+    page.drawString(20, 240, 'Locked by reportlab')
+    page.save()
+    return out.getvalue()
 
 
 # ---------------------------------------------------------------- reportlab
@@ -949,6 +966,8 @@ BY_PDFIUM = (
 
 
 def seen(name):
+    if name.startswith('accents-'):
+        return
     document = os.path.join(here, f'{name}.pdf')
     if name in BY_PDFIUM:
         import pypdfium2

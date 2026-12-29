@@ -357,6 +357,10 @@ impl Viewer {
             Why::Locked => tf!("{name} is locked with a password.", name = name),
         };
         self.close();
+        // Nobody opens it again, and so nobody needs its password.
+        if let Some(source) = &mut self.source {
+            source.password = None;
+        }
         test_line!("pdf", "cannot show {}: {words}", self.source.as_ref().map_or("", |source| &source.path));
         self.wrong = Some(words);
         self.stale = true;
@@ -518,7 +522,8 @@ impl Viewer {
     }
 
     fn ask_password(&mut self) {
-        let is_first = self.source.as_ref().is_some_and(|source| source.password.is_none());
+        // The one that was wrong is not kept while the next one is typed.
+        let is_first = self.source.as_mut().is_some_and(|source| source.password.take().is_none());
         let text = if is_first {
             tf!("{name} is locked with a password.", name = self.name())
         } else {
