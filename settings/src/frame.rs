@@ -35,7 +35,7 @@ pub use choices::store::settings as stored_settings;
 
 /// What an administrator is asked for before the setting at `key` is changed. Most settings are
 /// the user's own, and nobody is asked: these are those of the computer.
-fn wish_of(key: &str) -> Word {
+pub fn wish_of(key: &str) -> Word {
     Word(match key {
         stored::SCREEN_SIZE => t!("Change the size of the screen"),
         stored::PROCESSORS => t!("Change how many processors are used"),
