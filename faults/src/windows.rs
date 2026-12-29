@@ -546,6 +546,8 @@ pub fn asks_for_the_impossible() -> i32 {
     all &= refused("closing it by zero", call::WINDOW_CLOSE, [0; 6], Error::BadArgument);
     all &= refused("a window for a call that is about none", about(call::CLIPBOARD_KIND, main), [0; 6], Error::BadCall);
     all &= refused("a window for opening another one", about(call::WINDOW_OPEN, main), [0; 6], Error::BadCall);
+    // With that it could look like the panel in which the system asks for a password.
+    all &= refused("the whole screen", about(call::WINDOW_SET, main), [limits::FULL_SCREEN, 1, 0, 0, 0, 0], Error::NotAllowed);
     all &= refused(
         "an event of any window, written into the kernel",
         call::WINDOW_EVENT_ANY,
