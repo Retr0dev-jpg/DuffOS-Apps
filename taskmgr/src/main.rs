@@ -6,9 +6,12 @@
 //! and received since the system started. From here a program can be brought
 //! to the front, and it can be ended: it is told to end, and if it has not
 //! after a few seconds the system ends it; one that does not take what
-//! happens to its window any more is ended at once. The menu of a program also
-//! says whether it has a low priority, and can change that: such a program only
-//! has the time of the processors that the others leave.
+//! happens to its window any more is ended at once.
+//!
+//! A program with a low priority only has the time of the processors that the others
+//! leave. The list says which ones have, and their menu can change it, unless a program
+//! has said itself that nobody waits for it. The menu opens with the right button of the
+//! mouse or with Shift+F10.
 //!
 //! The Task Manager is a program like the others. What it shows, the
 //! system tells it in one call ([`system::tasks`]), and the three things it
@@ -65,7 +68,7 @@ const NOT_RESPONDING_MS: u32 = 3000;
 
 /// Blank space around the contents of the window.
 const MARGIN: i32 = 16;
-/// The three boxes at the top: processor, memory and tasks.
+/// The four boxes at the top: processor, memory, threads and network.
 const TILE_HEIGHT: i32 = 62;
 /// How much higher they are if the one about the memory has a second line.
 const SECOND_LINE: i32 = 17;
@@ -92,6 +95,8 @@ const ICON_GAP: i32 = 8;
 /// Where a name would have less room than this, the column that says whether a row
 /// is a program goes: the names, and their order, say more.
 const LEAST_NAME: i32 = 12 * font::CELL_W as i32;
+/// What the list says of a program with a low priority, and the item that gives it one.
+const LOW_PRIORITY: &str = t!("Low priority");
 /// The longest amount of memory, and the largest share of the processor.
 const LONGEST_MEMORY: &str = "123.4 MiB";
 const LONGEST_SHARE: &str = "100.0 %";
@@ -182,17 +187,44 @@ struct Row {
     unsaved: bool,
     /// The program has only what the others leave.
     low_priority: bool,
+    /// It has said so itself, and the user cannot give it more.
+    lowered_itself: bool,
 }
 
 impl Row {
     /// What tells this row from every other, also after the list changed.
-    fn key(&self) -> (u32, Option<u32>, Option<u32>) {
-        (self.slot, self.window, self.program)
+    fn who(&self) -> Who {
+        Who::of(self.program, self.slot)
     }
 
     /// Whether the row is a program, and not a task of the system.
     fn is_program(&self) -> bool {
         self.program.is_some()
+    }
+
+    /// What it does, in the language of the user. Whether a program with a low priority runs or
+    /// waits is up to the others, so for such a one the priority is what there is to know, unless
+    /// something is wrong.
+    fn state_text(&self) -> &'static str {
+        match self.state {
+            State::Running | State::Waiting if self.low_priority => tr(LOW_PRIORITY),
+            state => state.text(),
+        }
+    }
+}
+
+/// What tells a program or a task from every other. A program is told of under the place of the
+/// first thread that it still has: that can change, and its number does not. A task of the system has
+/// nothing but its place in the list of the scheduler.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Who {
+    Program(u32),
+    Task(u32),
+}
+
+impl Who {
+    fn of(program: Option<u32>, slot: u32) -> Self {
+        program.map_or(Self::Task(slot), Self::Program)
     }
 }
 
@@ -301,12 +333,13 @@ struct TaskManager {
     menu_for: Option<u32>,
     /// What ran at the last look, and when that was.
     before: Tasks,
-    /// The share of the processor the task in a slot of the scheduler had
-    /// between the last two looks, in tenths of a percent: the slot, and
-    /// the share.
-    shares: Vec<(u32, u32)>,
+    /// The share of the processor that each had between the last two looks, in tenths of a
+    /// percent.
+    shares: Vec<(Who, u32)>,
     /// The share of the processor that was in use, in tenths of a percent.
     busy: u32,
+    /// How many threads all programs have together, and how many they can have.
+    threads: (u32, u32),
     /// The network as it stood at the last look.
     network: net::Status,
     /// How much memory is moved to the disk, and how much there is room for, in MiB; nothing
@@ -318,6 +351,7 @@ struct TaskManager {
     /// What they were last told about the network.
     told_network: String,
     told_swap: Option<(u64, u64)>,
+    told_threads: (u32, u32),
 }
 
 impl TaskManager {
@@ -338,12 +372,14 @@ impl TaskManager {
             before: Tasks::default(),
             shares: Vec::new(),
             busy: 0,
+            threads: system::threads(),
             network: net::status(),
             swap: swap(),
             stale: true,
             told: String::new(),
             told_network: String::new(),
             told_swap: None,
+            told_threads: (0, 0),
         };
         if let Ok(now) = system::tasks() {
             this.list(&now.tasks);
@@ -364,17 +400,15 @@ impl TaskManager {
         let mut idle = 0;
         self.shares.clear();
         for task in &now.tasks {
-            // The same task as at the last look is the one in the same
-            // place that is the same program, or the same task of the
-            // kernel. One that began in between has had all of its time
-            // since the last look.
+            // A task of the kernel can have the place of one that is over. One that
+            // began in between has had all of its time since the last look.
+            let who = Who::of(task.program, task.slot);
             let earlier = self
                 .before
                 .tasks
                 .iter()
                 .find(|old| {
-                    old.slot == task.slot
-                        && old.program == task.program
+                    Who::of(old.program, old.slot) == who
                         && (task.program.is_some() || old.name == task.name)
                         && old.cpu_time <= task.cpu_time
                 })
@@ -384,11 +418,12 @@ impl TaskManager {
             if task.idle {
                 idle = share;
             }
-            self.shares.push((task.slot, share));
+            self.shares.push((who, share));
         }
         self.busy = 1000 - idle.min(1000);
         self.list(&now.tasks);
         self.before = now;
+        self.threads = system::threads();
         self.network = net::status();
         self.swap = swap();
     }
@@ -398,20 +433,21 @@ impl TaskManager {
     fn look_again(&mut self) {
         if let Ok(now) = system::tasks() {
             self.list(&now.tasks);
+            self.threads = system::threads();
         }
     }
 
-    /// The share of the processor the task in a slot had at the last
+    /// The share of the processor that a program or a task had at the last
     /// measuring.
-    fn share_of(&self, slot: u32) -> u32 {
-        self.shares.iter().find(|(other, _)| *other == slot).map_or(0, |(_, share)| *share)
+    fn share_of(&self, who: Who) -> u32 {
+        self.shares.iter().find(|(other, _)| *other == who).map_or(0, |(_, share)| *share)
     }
 
     /// Makes the rows of the table from what the system says runs: the
     /// programs in the order they were started in, then the tasks of the
     /// system.
     fn list(&mut self, tasks: &[Task]) {
-        let chosen = self.rows.get(self.cursor).map(Row::key);
+        let chosen = self.rows.get(self.cursor).map(Row::who);
         let rows = tasks
             .iter()
             .map(|task| Row {
@@ -427,16 +463,17 @@ impl TaskManager {
                 } else {
                     State::of(task.activity)
                 },
-                share: self.share_of(task.slot),
+                share: self.share_of(Who::of(task.program, task.slot)),
                 memory: task.memory_bytes,
                 unsaved: task.unsaved,
                 low_priority: task.low_priority,
+                lowered_itself: task.lowered_itself,
             })
             .collect();
         self.rows = rows;
         // The row that was chosen stays chosen wherever it is now; if it is
         // gone, the one that took its place is.
-        if let Some(index) = chosen.and_then(|chosen| self.rows.iter().position(|row| row.key() == chosen)) {
+        if let Some(index) = chosen.and_then(|chosen| self.rows.iter().position(|row| row.who() == chosen)) {
             self.cursor = index;
         }
         self.cursor = self.cursor.min(self.rows.len().saturating_sub(1));
@@ -519,7 +556,8 @@ impl TaskManager {
         let widest = |words: &[&str]| words.iter().map(|word| font::text_width(word)).max().unwrap_or(0);
         let memory_right = share_right - widest(&[tr("Processor"), LONGEST_SHARE]) - COLUMN_GAP;
         let memory = memory_right - widest(&[tr("Memory"), LONGEST_MEMORY]) - SMALL_GAP;
-        let state = memory - widest(&State::ALL.map(State::text)) - STATE_GAP;
+        let states = widest(&State::ALL.map(State::text)).max(widest(&[tr(LOW_PRIORITY)]));
+        let state = memory - states - STATE_GAP;
         let kind = state - widest(&[tr("Kind"), kind_text(true), kind_text(false)]) - COLUMN_GAP;
         let icon = body.x + 10;
         let name = icon + icons::SMALL as i32 + ICON_GAP;
@@ -649,10 +687,10 @@ impl TaskManager {
         let swap = self.swap.map(swap_text);
         let values: Vec<&str> = [Some(memory.as_str()), swap.as_deref()].into_iter().flatten().collect();
         self.paint_tile(&mut painter, 1, tr("Memory"), &values, Some(used * 1000 / info.memory_bytes.max(1)));
-        let count = self.rows.len() as u64;
-        let most = self.before.max_tasks.max(1) as u64;
-        let tasks = tf!("{count} of {most}", count = count, most = most);
-        self.paint_tile(&mut painter, 2, tr("Tasks"), &[&tasks], Some(count * 1000 / most));
+        // A program that has eight of them takes eight of the places there are.
+        let (count, most) = self.threads;
+        let threads = tf!("{count} of {most}", count = count, most = most);
+        self.paint_tile(&mut painter, 2, tr("Threads"), &[&threads], Some(u64::from(count) * 1000 / u64::from(most.max(1))));
         self.paint_network(&mut painter, 3);
 
         let table = self.table_rect();
@@ -694,10 +732,10 @@ impl TaskManager {
             }
             let color = match row.state {
                 State::NotResponding => theme::DANGER,
-                State::Running => theme::TEXT,
-                State::Waiting | State::Ending | State::Ended => theme::TEXT_MUTED,
+                State::Running if !row.low_priority => theme::TEXT,
+                _ => theme::TEXT_MUTED,
             };
-            painter.text(columns.state, text_y(area), row.state.text(), color);
+            painter.text(columns.state, text_y(area), row.state_text(), color);
             // The tasks of the system are the kernel: what they have is
             // not counted for each of them.
             if program {
@@ -800,6 +838,11 @@ impl TaskManager {
             {
                 test_line!("taskmgr", "swap: {used} of {total} MiB");
                 self.told_swap = self.swap;
+            }
+            if self.threads != self.told_threads {
+                let (count, most) = self.threads;
+                test_line!("taskmgr", "threads: {count} of {most} for {programs} programs");
+                self.told_threads = self.threads;
             }
             if network != self.told_network {
                 test_line!("taskmgr", "network: {network}");
@@ -912,6 +955,7 @@ impl TaskManager {
                 self.stale = true;
             }
             (Focus::List, Key::Enter) => self.switch_to(),
+            (_, Key::Function(10)) if key.modifiers.shift => self.open_menu_by_key(),
             (Focus::SwitchTo, _) if activate => self.switch_to(),
             (Focus::EndTask, _) if activate => self.end_task(),
             _ => {}
@@ -966,32 +1010,48 @@ impl TaskManager {
                 self.focus = Focus::List;
                 self.cursor = row;
                 self.stale = true;
-                // The tasks of the system have nothing to choose from.
-                if let Some(program) = self.rows[row].program {
-                    self.menu_for = Some(program);
-                    let low = self.rows[row].low_priority;
-                    // The one that holds has a tick.
-                    let priority = |id: u16, label: &str, holds: bool| {
-                        let item = MenuItem::new(id, label);
-                        if holds { item.icon(Icon::Check) } else { item }
-                    };
-                    self.window.popup_menu(
-                        x,
-                        y,
-                        vec![
-                            MenuItem::new(MENU_SWITCH, tr("Switch to")).enabled(self.can_switch()),
-                            MenuItem::new(MENU_END, tr("End task"))
-                                .shortcut("Delete")
-                                .enabled(self.can_end()),
-                            MenuItem::separator(),
-                            priority(MENU_LOW, tr("Low priority"), low),
-                            priority(MENU_NORMAL, tr("Normal priority"), !low),
-                        ],
-                    );
-                }
+                self.open_menu(x, y);
             }
             MouseButton::Middle => {}
         }
+    }
+
+    /// Opens the menu of the chosen row. The tasks of the system have none: there is nothing to
+    /// choose from.
+    fn open_menu(&mut self, x: i32, y: i32) {
+        let Some(&Row { program: Some(program), low_priority, lowered_itself, .. }) = self.chosen() else {
+            return;
+        };
+        self.menu_for = Some(program);
+        // The one that holds has a tick.
+        let priority = |id: u16, label: &str, holds: bool| {
+            let item = MenuItem::new(id, label);
+            if holds { item.icon(Icon::Check) } else { item }
+        };
+        let normal = if lowered_itself {
+            // It would stay as it is, and nobody would know why.
+            priority(MENU_NORMAL, tr("Normal priority (the program itself wants a low one)"), false).enabled(false)
+        } else {
+            priority(MENU_NORMAL, tr("Normal priority"), !low_priority)
+        };
+        let items = vec![
+            MenuItem::new(MENU_SWITCH, tr("Switch to")).enabled(self.can_switch()),
+            MenuItem::new(MENU_END, tr("End task")).shortcut("Delete").enabled(self.can_end()),
+            MenuItem::separator(),
+            priority(MENU_LOW, tr(LOW_PRIORITY), low_priority),
+            normal,
+        ];
+        self.window.popup_menu(x, y, items);
+    }
+
+    /// The same without the mouse: below the name of the chosen row.
+    fn open_menu_by_key(&mut self) {
+        self.focus = Focus::List;
+        self.show_cursor();
+        self.arrange();
+        self.stale = true;
+        let row = self.row_rect(self.cursor);
+        self.open_menu(self.columns().name, row.bottom());
     }
 
     fn mouse_move(&mut self, x: i32, y: i32) {
