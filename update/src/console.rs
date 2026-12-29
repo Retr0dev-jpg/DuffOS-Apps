@@ -41,12 +41,12 @@ pub fn take(file: &str, force: bool) -> i32 {
 /// is: on a computer with accounts an administrator has to allow what comes behind the first
 /// look at the file. He allows it until the program ends, so also what is written then.
 fn check(file: &str) -> Result<Update, NotTaken> {
-    match update::check_file(file, |_, _| true) {
+    match update::check_file(file, |_, _, _| true) {
         Err(NotTaken::NotEntered(NotEntered::System(error))) if rights::needs_administrator(error) => {
             let update = update::known(file)?;
             let wish = said!("Update to DuffOS {version}", version = Plain(&update.head.description.version));
             rights::as_administrator(&wish).map_err(NotEntered::System)?;
-            update::check_file(file, |_, _| true)
+            update::check_file(file, |_, _, _| true)
         }
         checked => checked,
     }
