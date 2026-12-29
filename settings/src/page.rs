@@ -248,6 +248,11 @@ impl<Part: Copy + PartialEq + fmt::Debug> Place<'_, Part> {
         }
     }
 
+    /// Reads the settings again: something else than [`Place::change`] has changed them.
+    pub fn read_settings(&mut self) {
+        self.frame.read_again();
+    }
+
     /// Starts a program that comes with the system, with a file for it to open if there is one. Says so if
     /// it was not started.
     pub fn start(&mut self, page: &mut dyn Page<Part = Part>, id: &str, file: Option<&str>) {

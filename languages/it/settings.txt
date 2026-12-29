@@ -19,7 +19,9 @@
 "There is no screen." = "Non c'è uno schermo."
 "It will be {size} after a restart." = "Dopo un riavvio sarà {size}."
 "{size} is set, but it is not offered here." = "È impostata {size}, ma qui non è disponibile."
-"Another size is used from the next start." = "Un'altra dimensione vale dal prossimo avvio."
+"Only the firmware can change it, at the next start." = "Può cambiarla solo il firmware, al prossimo avvio."
+"Choose a size and try it at once." = "Scegli una dimensione: la provi subito."
+"The size of the screen was not changed: {error}." = "La dimensione dello schermo non è cambiata: {error}."
 
 # --- Desktop ----------------------------------------------------------------------
 
