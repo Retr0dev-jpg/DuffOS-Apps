@@ -500,8 +500,8 @@ impl Viewer {
     fn look_at_folder(&mut self) {
         let Some(file) = &self.path else { return };
         self.follower.look_at([path::parent(file)]);
-        let entries = fs::list(path::parent(file)).unwrap_or_default();
-        self.row = Row::of(entries, |name| types::claims(ENDINGS, &types::ending(name)));
+        let entries = fs::list(path::parent(file)).inspect_err(|error| self.follower.was_refused(*error));
+        self.row = Row::of(entries.unwrap_or_default(), |name| types::claims(ENDINGS, &types::ending(name)));
         self.stale = true;
     }
 

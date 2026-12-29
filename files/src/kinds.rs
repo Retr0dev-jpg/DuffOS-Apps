@@ -215,8 +215,14 @@ impl Kinds {
             self.programs = Watch::new(programs::BRANCH).ok();
         }
         follower.look_at([file]);
-        let Ok(shortcut) = read_shortcut(file) else {
-            return Led::NOWHERE;
+        let shortcut = match read_shortcut(file) {
+            Ok(shortcut) => shortcut,
+            Err(why) => {
+                if let Unreadable::Disk(error) = why {
+                    follower.was_refused(error);
+                }
+                return Led::NOWHERE;
+            }
         };
         let named = shortcut.icon.as_deref().and_then(|named| Icon::from_description(named).ok());
         let mut led = match &shortcut.points {
@@ -243,7 +249,10 @@ impl Kinds {
                 }
                 Err(FsError::NotFound) if act::missing_disk(target).is_none() => Led::NOWHERE,
                 // The volume did not say, or is not there: the shortcut may be a good one.
-                Err(_) => Led::default(),
+                Err(error) => {
+                    follower.was_refused(error);
+                    Led::default()
+                }
             },
         };
         led.icon = named.or(led.icon);

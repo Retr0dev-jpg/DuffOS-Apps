@@ -148,8 +148,7 @@ struct Work {
     seen: Arc<Mutex<Seen>>,
     calls: Arc<Calls>,
     window: Poster,
-    /// The folder that the list is of, and the count of the changes of the volume when it was
-    /// looked at.
+    /// The folder that the list is of, and what says that there may be other files in it by now.
     folder: Option<(String, Follower)>,
 }
 
@@ -236,9 +235,10 @@ impl Work {
         let file = found.map_or_else(|_| String::from(file), |found| path::join(folder, &found.name));
         let mut follower = Follower::new();
         follower.look_at([folder]);
+        let others = fs::list(folder).inspect_err(|error| follower.was_refused(*error));
         self.folder = Some((folder.into(), follower));
         // It was opened by name, whatever that ends with; or it is not there, and he is told.
-        self.player.set_list(with(&file, songs_of(folder)));
+        self.player.set_list(with(&file, songs_among(folder, others.unwrap_or_default())));
         self.player.play(self.player.list().find(&file).unwrap_or(0));
     }
 

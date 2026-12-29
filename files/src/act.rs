@@ -22,7 +22,7 @@ use duffos_desk::bin::{self, Thing, Trouble};
 use duffos_desk::shortcut::{self, Points, Shortcut};
 use duffos_desk::standard;
 use duffos_explorer::drop::{self, Dropping, Wish};
-use duffos_explorer::ops::{self, Halt, Measure};
+use duffos_explorer::ops::{self, Halt, Measure, Unpasted};
 use duffos_explorer::several::{self, Words};
 use duffos_explorer::{Files, Place, names, words};
 use duffos_sdk::clipboard;
@@ -226,19 +226,16 @@ fn put(
     }
     match ops::paste(files, sources, cut, into, go_on) {
         Ok(names) => Pasted::Done { names, cut },
-        Err((source, Halt::Stopped)) => {
+        Err(Unpasted { source, halt: Halt::Stopped, .. }) => {
             let name = path::file_name(&source).unwrap_or(&source);
             let before = sources.iter().position(|other| *other == source).unwrap_or(0);
             let words = stopped::putting(name, before, sources.len(), cut);
             Pasted::Stopped { words, is_news: cut || before > 0 }
         }
-        Err((source, Halt::Error(error))) => {
+        // From another volume a thing is taken away where it was when all of it has arrived. If
+        // that fails, it is in both places.
+        Err(Unpasted { source, halt: Halt::Error(error), has_arrived }) => {
             let name = path::file_name(&source).unwrap_or(&source);
-            // From another volume a thing is taken away where it was when all of it has
-            // arrived. If that fails, it is in both places.
-            let has_arrived = cut
-                && !matches!(error, FsError::AlreadyExists | FsError::NotFound | FsError::IntoItself)
-                && ops::is_there(files, &path::join(into, name)) == Ok(true);
             let mut text = match error {
                 other if has_arrived => tf!(
                     "All of {name} has arrived, but it could not be taken away where it was, or not all of it. {why}",
@@ -278,16 +275,23 @@ fn put(
     }
 }
 
-/// Puts what was copied or cut into the folder `into`. `place` is what
-/// the folder is called in a sentence: "in this folder", "on the desktop".
-/// `moves` says that what was copied is to be moved if it comes from another
-/// volume (Shift is held): within a volume there is Cut for that.
-pub fn paste(files: &mut dyn Files, into: &str, place: &'static str, moves: bool, go_on: &mut dyn FnMut() -> bool) -> Pasted {
-    let Some((sources, cut)) = clipboard::files() else {
-        return Pasted::Nothing;
-    };
-    let was_cut = cut;
-    let cut = pastes_by_moving(&sources, cut, into, moves);
+/// Puts what was copied or cut into the folder `into`: `sources` are the
+/// paths of it, and `was_cut` says which of the two it was, as the clipboard
+/// had it when the user has asked for this. Until it is their turn he may have
+/// copied something else. `place` is what the folder is called in a sentence:
+/// "in this folder", "on the desktop". `moves` says that what was copied is to
+/// be moved if it comes from another volume (Shift is held): within a volume
+/// there is Cut for that.
+pub fn paste(
+    files: &mut dyn Files,
+    sources: Vec<String>,
+    was_cut: bool,
+    into: &str,
+    place: &'static str,
+    moves: bool,
+    go_on: &mut dyn FnMut() -> bool,
+) -> Pasted {
+    let cut = pastes_by_moving(&sources, was_cut, into, moves);
     let pasted = put(files, &sources, cut, into, place, go_on);
     // What was cut has arrived, and is not pasted a second time. If it was not all of it,
     // the rest can still be.
@@ -375,13 +379,9 @@ pub fn can_paste() -> bool {
     clipboard::has_files()
 }
 
-/// What "Moving..." or "Copying..." the status line says while a paste
-/// goes on; `moves` as for [`paste`].
-pub fn pasting(into: &str, moves: bool) -> &'static str {
-    match clipboard::files() {
-        Some((sources, cut)) if pastes_by_moving(&sources, cut, into, moves) => tr("Moving..."),
-        _ => tr("Copying..."),
-    }
+/// What the status line says while things come into a folder, moved or as copies.
+pub fn pasting(moving: bool) -> &'static str {
+    if moving { tr("Moving...") } else { tr("Copying...") }
 }
 
 /// Whether a paste into the folder `into` moves the things at `sources`: what was

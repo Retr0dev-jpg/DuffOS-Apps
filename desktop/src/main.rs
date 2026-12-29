@@ -223,8 +223,10 @@ fn lines_of(label: &str) -> Rc<[String]> {
 
 /// Whether the thing with this name is among those that were cut.
 fn is_leaving(cut: &[String], name: &str) -> bool {
-    let full = path::join(FOLDER, name);
-    cut.iter().any(|other| other.eq_ignore_ascii_case(&full))
+    !cut.is_empty() && {
+        let full = path::join(FOLDER, name);
+        cut.iter().any(|other| other.eq_ignore_ascii_case(&full))
+    }
 }
 
 /// What the user reads as the name of the icon of an entry with this label.
@@ -580,11 +582,12 @@ impl View {
                 // What the Desktop moves here from another disk gets its name once it is all there.
                 let is_coming = |job: &Job| job.coming.is_some();
                 if self.jobs.iter().any(is_coming) {
-                    entries.retain(|entry| !entry.name.starts_with(ops::UNFINISHED));
+                    entries.retain(|entry| !ops::is_unfinished(&entry.name));
                 }
                 entries
             }
             Err(error) => {
+                self.follower.was_refused(error);
                 test_line!("icons", "{FOLDER} could not be read: {}", widgets::explain_in_english(error));
                 // The places stay as they are kept: the folder may be back.
                 self.items.clear();
@@ -745,7 +748,7 @@ impl View {
         }
     }
 
-    /// Notes which icons were cut.
+    /// Notes which icons were cut, here or in another window, and which are not on the clipboard any more.
     fn mark_leaving(&mut self) {
         let cut = Self::cut_away();
         for index in 0..self.items.len() {
@@ -1308,12 +1311,12 @@ impl View {
         let task = Task::bringing(&paths, act::pastes_by_moving(&paths, cut, FOLDER, moves), FOLDER);
         let mut coming = Coming::to(self.wanted.take(), &paths);
         if cut {
-            coming.cut = paths;
+            coming.cut = paths.clone();
         }
         self.begin(&task, Some(coming), move |files, go_on| Outcome::Put {
             into: FOLDER.into(),
             is_paste: true,
-            pasted: act::paste(files, FOLDER, PLACE, moves, go_on),
+            pasted: act::paste(files, paths, cut, FOLDER, PLACE, moves, go_on),
         });
     }
 
@@ -2672,7 +2675,11 @@ impl View {
         // Not while a name is typed or icons are dragged: the numbers of
         // the icons must not change under the hand.
         let busy = self.naming.is_some() || !matches!(self.drag, Drag::Nothing);
-        if !busy && time::uptime_ms().saturating_sub(self.read_at) >= SETTLE_MS && self.has_news() {
+        if busy || time::uptime_ms().saturating_sub(self.read_at) < SETTLE_MS {
+            return;
+        }
+        self.mark_leaving();
+        if self.has_news() {
             // Reading the folder takes a while. A change in how things look
             // may come together with a reason to read: the background is not
             // to follow the windows only when that is done.

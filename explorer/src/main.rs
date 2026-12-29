@@ -233,9 +233,10 @@ impl Files for Shown<'_> {
         }
         self.follower.look_at([folder]);
         if Place::of(folder) != Some(Place::Bin) {
-            return self.disk.list(folder);
+            return self.disk.list(folder).inspect_err(|error| self.follower.was_refused(*error));
         }
-        *things = bin::list_and_follow(&mut self.disk, &mut |folder| self.follower.and_at(folder))?;
+        *things = bin::list_and_follow(&mut self.disk, &mut |folder| self.follower.and_at(folder))
+            .inspect_err(|error| self.follower.was_refused(*error))?;
         Ok(things
             .iter()
             .map(|thing| Metadata {
@@ -2148,8 +2149,8 @@ impl View {
         let moving = act::pastes_by_moving(&paths, cut, &here, moves);
         let (task, disk) = (Task::bringing(&paths, moving, &here), bringing(&paths, moving, &here));
         let into = here.clone();
-        let Done { result, disk, .. } = self.busy(act::pasting(&here, moves), &task, disk, move |files, go_on| {
-            act::paste(files, &into, IN_THIS_FOLDER, moves, go_on)
+        let Done { result, disk, .. } = self.busy(act::pasting(moving), &task, disk, move |files, go_on| {
+            act::paste(files, paths, cut, &into, IN_THIS_FOLDER, moves, go_on)
         });
         self.search.set_text("");
         self.model.set_search("");
@@ -2368,7 +2369,7 @@ impl View {
         let copy = dropping == Dropping::Copy;
         let shown = folder.eq_ignore_ascii_case(self.model.folder());
         let place = if shown { IN_THIS_FOLDER } else { IN_THAT_FOLDER };
-        let what = if copy { tr("Copying...") } else { tr("Moving...") };
+        let what = act::pasting(!copy);
         let (task, disk) = (Task::bringing(&paths, !copy, &folder), bringing(&paths, !copy, &folder));
         let into = folder.clone();
         let Done { result, disk, .. } = self.busy(what, &task, disk, move |files, go_on| {

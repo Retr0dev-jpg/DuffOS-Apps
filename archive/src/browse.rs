@@ -549,7 +549,8 @@ impl View {
     fn look(&mut self) -> Option<(u64, Option<Timestamp>)> {
         let archive = self.archive.as_deref()?;
         self.follower.look_at([archive]);
-        fs::metadata(archive).ok().map(|found| (found.size, found.modified))
+        let found = fs::metadata(archive).inspect_err(|error| self.follower.was_refused(*error)).ok()?;
+        Some((found.size, found.modified))
     }
 
     /// Shows an archive.
