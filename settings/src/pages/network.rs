@@ -4,7 +4,9 @@
 //! a heading of its own:
 //!
 //! * **Connection**: the state, with the speed of the cable; the adapter;
-//!   its MAC address.
+//!   its MAC address; and where a router offers IPv6, the address that the
+//!   computer has made itself with it. Nothing is to be set about that one,
+//!   and where there is none the line is not there.
 //! * **Address**: whether a DHCP server gives the address or the user
 //!   does; the address, the mask, the gateway and the name server, in two
 //!   columns; the lease, with the button "Renew" beside it. With the
@@ -45,7 +47,7 @@ use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Look, Scrollbar, TextField, Touch};
 use duffos_sdk::lang::{Plain, Said, Say, Word, english, said, shown, t, tf, tr};
-use duffos_sdk::net::{self, Clock, Ipv4, MAX_COMPUTER_NAME, Manual, Source, State, Status, Unused, Zone, mask_of, words};
+use duffos_sdk::net::{self, Clock, Ipv4, Ipv6, MAX_COMPUTER_NAME, Manual, Source, State, State6, Status, Unused, Zone, mask_of, words};
 use duffos_sdk::registry::network::{self as stored, Address, Network};
 use duffos_sdk::registry::system::Settings;
 use duffos_sdk::registry::{self, Value};
@@ -68,7 +70,7 @@ const RENEW: &str = t!("Renew");
 const APPLY: &str = t!("Apply");
 const SET: &str = t!("Set|value");
 const RULES: &str = t!("Rules of the programs");
-/// How many such lines the group "Connection" has.
+/// How many such lines the group "Connection" has, without the one for IPv6.
 const FACTS: i32 = 3;
 /// Where a value begins, from the left edge of the page. The text of a
 /// field of the first column begins there too, so that a value and the
@@ -85,7 +87,7 @@ const ACTION_ROW: i32 = 36;
 const LINE_SPACE: i32 = 2;
 /// Height of the row of the switch for the time, which has two lines.
 const TIME_ROW: i32 = 44;
-/// Height of the four groups together.
+/// Height of the four groups together, without the line for IPv6.
 const HEIGHT: i32 = HEADING + FACTS * FACT_ROW + GAP + HEADING + 3 * ROW + ACTION_ROW + GAP + HEADING + ROW + TIME_ROW + FIREWALL;
 /// Height of the last of them: two switches, and the button.
 const FIREWALL: i32 = GAP + HEADING + TIME_ROW + ROW + ACTION_ROW;
@@ -236,6 +238,8 @@ const FIELDS: [Control; 5] = [Control::Address, Control::Mask, Control::Gateway,
 pub struct NetworkPage {
     /// The network as the system last told it.
     status: Status,
+    /// The IPv6 address with which programs begin something new, if there is one. `ipconfig` shows all of them.
+    six: Option<Ipv6>,
     /// The settings as the registry last had them.
     stored: Network,
     /// The network the computer is in, as the firewall sees it.
@@ -266,6 +270,11 @@ pub struct NetworkPage {
     /// Where the four groups are in the window: as wide as [`Self::view`], and above it with what is
     /// scrolled away.
     content: Rect,
+}
+
+/// The address of sixteen bytes that the computer has from a router and takes for what is new.
+fn address_of_six() -> Option<Ipv6> {
+    net::status6().given().find(|own| own.state == State6::Used).map(|own| own.address)
 }
 
 /// The settings of the network as the registry has them now.
@@ -377,10 +386,11 @@ impl NetworkPage {
     fn look(&mut self) -> bool {
         let status = net::status();
         let stored = stored_network();
+        let six = address_of_six();
         let here = shown_of(&firewall::networks().unwrap_or_default()).copied();
         let answers_pings = servers::answers_pings();
-        let mut changed = here != self.here || answers_pings != self.answers_pings;
-        (self.here, self.answers_pings) = (here, answers_pings);
+        let mut changed = here != self.here || answers_pings != self.answers_pings || six != self.six;
+        (self.here, self.answers_pings, self.six) = (here, answers_pings, six);
         if stored != self.stored {
             self.stored = stored;
             self.take_stored();
@@ -445,7 +455,17 @@ impl NetworkPage {
 
     /// The top of the heading "Address".
     fn address_heading(&self) -> i32 {
-        self.content.y + HEADING + FACTS * FACT_ROW + GAP
+        self.content.y + HEADING + FACTS * FACT_ROW + self.row_of_six() + GAP
+    }
+
+    /// How much room the line for IPv6 takes, which is not there without such an address.
+    fn row_of_six(&self) -> i32 {
+        if self.six.is_some() { FACT_ROW } else { 0 }
+    }
+
+    /// Height of the four groups together.
+    fn height(&self) -> i32 {
+        HEIGHT + self.row_of_six()
     }
 
     /// The top of the row of the switch for the address.
@@ -527,9 +547,10 @@ impl NetworkPage {
 
     /// Scrolls the page to so many pixels from its top, as far as there is something below.
     fn scroll_to(&mut self, top: i32) {
-        self.top = top.clamp(0, (HEIGHT - self.view.h).max(0));
-        self.content = Rect::new(self.view.x, self.view.y - self.top, self.view.w, HEIGHT);
-        self.bar.set(self.rect_of(Control::Bar), HEIGHT as usize, self.view.h.max(0) as usize, self.top as usize);
+        let height = self.height();
+        self.top = top.clamp(0, (height - self.view.h).max(0));
+        self.content = Rect::new(self.view.x, self.view.y - self.top, self.view.w, height);
+        self.bar.set(self.rect_of(Control::Bar), height as usize, self.view.h.max(0) as usize, self.top as usize);
     }
 
     /// Whether it can be said of the network that it is one at home: its router has said which one it is.
@@ -824,7 +845,9 @@ impl NetworkPage {
 
         // Connection.
         self.paint_heading(painter, content.y, tr("Connection"), About::Address);
-        let facts = [(tr("State"), &shown.state), (tr("Adapter"), &shown.adapter), (tr("MAC"), &shown.mac)];
+        let six = self.six.map(|address| address.to_string());
+        let mut facts = vec![(tr("State"), &shown.state), (tr("Adapter"), &shown.adapter), (tr("MAC"), &shown.mac)];
+        facts.extend(six.as_ref().map(|address| ("IPv6", address)));
         // Why an adapter is not used may need two lines, and such an adapter has no address of its own.
         let is_unused = self.status.unused.is_some();
         let count = if is_unused { 2 } else { facts.len() };
@@ -951,6 +974,7 @@ impl Page for NetworkPage {
     fn new(_: &Settings) -> Self {
         let mut page = Self {
             status: net::status(),
+            six: address_of_six(),
             stored: stored_network(),
             here: None,
             answers_pings: true,
@@ -1200,8 +1224,9 @@ impl Page for NetworkPage {
             ),
             Address::Unusable => String::from("by hand, and not usable"),
         };
+        let six = self.six.map_or(String::new(), |address| format!("; IPv6 {address}"));
         let mut told = format!(
-            "Network: {}; adapter {adapter}; address {address_words}; gateway {ways}; set {address}{}; name {}; time from the network {}",
+            "Network: {}; adapter {adapter}; address {address_words}; gateway {ways}{six}; set {address}{}; name {}; time from the network {}",
             state_words(status),
             if !self.automatic && !matches!(self.stored.address, Address::Manual(_)) { ", fields open" } else { "" },
             self.stored.computer_name,
