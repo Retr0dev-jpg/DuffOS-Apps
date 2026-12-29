@@ -83,7 +83,7 @@ fn about(next: Option<NextStart>) -> &'static str {
         Some(NextStart::Choices) => t!("The computer shows what it can start and waits half a minute for you."),
         Some(NextStart::Previous) => t!("It runs once. The version that is used every day stays the same."),
         Some(NextStart::Firmware) => t!("The computer shows its own settings before it starts anything."),
-        Some(NextStart::Check) => t!("The disk of the system is looked through for damage."),
+        Some(NextStart::Check) => t!("The disk of the system is looked through, and repaired if it is damaged. If it is too full for that, damaged files are deleted."),
     }
 }
 

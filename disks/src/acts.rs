@@ -930,7 +930,7 @@ impl App {
     fn check_at_start(&mut self, volume: &Volume) {
         let question = Dialog::confirm(
             &tf!("Check {disk} for errors?", disk = volume.title()),
-            tr("DuffOS runs from this disk, so it is checked when the computer starts the next time."),
+            tr("DuffOS runs from this disk, so it is checked when the computer starts the next time, and repaired if it is damaged. If it is too full for that, files that are damaged anyway are deleted."),
             &[tr("Restart now"), tr("At the next start"), tr("Cancel")],
         );
         let chosen = self.ask(question).0;
