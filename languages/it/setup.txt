@@ -54,6 +54,7 @@
 "Encrypt the disk: nobody reads it without its password, you included" = "Cifra il disco: senza la password non lo legge nessuno, nemmeno tu"
 "Encrypt the new partition: nobody reads it without its password" = "Cifra la nuova partizione: senza la password non la legge nessuno"
 "I understand that everything on this disk is erased" = "Ho capito che tutto quello che c'è su questo disco viene cancellato"
+"One moment... The system closes what is open on this disk." = "Un momento... Il sistema chiude quello che è aperto su questo disco."
 "This disk cannot be written to now: {error}. Close what is using it, go back, and try again." = "Adesso su questo disco non si può scrivere: {error}. Chiudi quello che lo usa, torna indietro e riprova."
 "Erase this disk?" = "Cancellare questo disco?"
 "{disk}: {losses}. All of it is lost. This cannot be undone." = "{disk}: {losses}. Andrà perso tutto. Non si può tornare indietro."
