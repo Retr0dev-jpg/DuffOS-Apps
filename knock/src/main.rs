@@ -26,6 +26,9 @@
 //!                                           and answers whoever connects to
 //!                                           the port of its own, all at the
 //!                                           same time, until Ctrl+D
+//! knock.app names <name>...                 shows the addresses of each name, of
+//!                                           both kinds, in the order in which they
+//!                                           are to be tried
 //! knock.app fill <machine> <port>           sends datagrams until no more of them
 //!                                           can wait to go out, and waits for
 //!                                           room for the next one
@@ -400,6 +403,24 @@ fn each(port: &str, machines: &[&str]) -> i32 {
     0
 }
 
+/// Shows the addresses of names, also those of sixteen bytes.
+fn names(names: &[&str]) -> i32 {
+    let mut code = 0;
+    for name in names {
+        match net::resolve_all(name, 0, NAME_MS) {
+            Ok(addresses) => {
+                let addresses: Vec<String> = addresses.iter().map(|address| format!("{address}")).collect();
+                println!("knock: {name} is {}", addresses.join(", then "));
+            }
+            Err(error) => {
+                println!("knock: {name}: {}", net::describe(error));
+                code = 1;
+            }
+        }
+    }
+    code
+}
+
 /// Waits for a machine that connects, for datagrams and for what is typed, whatever comes first.
 fn all(machine: &str, port: &str, own: &str) -> i32 {
     let (Some((address, port)), Some(own)) = (place_of(machine, port), port_of(own)) else {
@@ -700,6 +721,7 @@ fn main() -> i32 {
         ["hold", machine, port] => hold(machine, port),
         ["each", port, machines @ ..] if !machines.is_empty() => each(port, machines),
         ["all", machine, port, own] => all(machine, port, own),
+        ["names", list @ ..] if !list.is_empty() => names(list),
         ["fill", machine, port] => fill(machine, port),
         ["page", address] => page(address),
         ["page", address, file] => page_to_file(address, file),
@@ -718,6 +740,7 @@ fn main() -> i32 {
             println!("  hold <machine> <port>          connect and stay connected");
             println!("  each <port> <machine>...       connect to one after the other");
             println!("  all <machine> <port> <own>     send what you type, and answer who connects, at once");
+            println!("  names <name>...                show the addresses of names, of both kinds");
             println!("  fill <machine> <port>          send datagrams until no more can wait, and wait for room");
             println!("  page <address> [<file>]        fetch a page from the web, to show it or into a file");
             println!("  two <machine> <machine>        fetch from two at once, over encrypted connections");

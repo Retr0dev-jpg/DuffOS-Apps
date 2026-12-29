@@ -67,7 +67,7 @@ use duffos_sdk::poll::{self, FOREVER, Wait};
 use duffos_sdk::process;
 use duffos_sdk::programs::types;
 use duffos_sdk::registry::{self, Value, key};
-use duffos_sdk::net::{self, Ipv4, Neighbour, Pong, SocketInfo, Status};
+use duffos_sdk::net::{self, Ipv4, Neighbour, Pong, SocketInfo, Status, Status6};
 use duffos_sdk::packages::{self, Installed, Kept};
 use duffos_sdk::fs::{File, Options, Seek};
 use duffos_sdk::{Error, clipboard, env, io, mem, power, println, rights, system, time, volumes};
@@ -588,6 +588,10 @@ impl Env for Session {
 
     fn net_status(&mut self) -> Status {
         net::status()
+    }
+
+    fn net_status6(&mut self) -> Status6 {
+        net::status6()
     }
 
     fn net_renew(&mut self) -> Result<(), NetError> {
