@@ -6,7 +6,9 @@
 //! and is asked for it here.
 //!
 //! The list has what this computer can do. What it cannot do has its reason below; that there
-//! is no version before this one is none, since most computers have none.
+//! is no version before this one is none, since most computers have none. If the system leaves the
+//! firmware alone, because two starts ended with it, that is said there, and a button has it
+//! tried again.
 
 use alloc::format;
 use alloc::string::String;
@@ -41,6 +43,8 @@ const GAP: i32 = 10;
 const TITLE: &str = t!("Start");
 /// The button that restarts the system.
 const RESTART: &str = t!("Restart now");
+/// The button that has the firmware asked again.
+const AGAIN: &str = t!("Try the firmware again");
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Part {
@@ -49,6 +53,8 @@ pub enum Part {
     /// A row of it, under the pointer, or its scroll bar; row 0 is "As usual".
     Row(Spot),
     Restart,
+    /// Only there if the firmware is left alone.
+    Again,
 }
 
 type Place<'a> = page::Place<'a, Part>;
@@ -139,7 +145,9 @@ impl Start {
     fn missing(&self) -> Option<&'static str> {
         let info = self.info.as_ref()?;
         let has = |next| info.offers.contains(&next);
-        if !has(NextStart::Safe) {
+        if info.firmware_left_alone {
+            Some(t!("Two starts ended while the firmware of this computer was at work, so DuffOS leaves it alone."))
+        } else if !has(NextStart::Safe) {
             Some(if info.live {
                 t!("What runs from a live medium keeps nothing for the next start.")
             } else {
@@ -152,6 +160,11 @@ impl Start {
         } else {
             None
         }
+    }
+
+    /// Whether the system leaves the firmware alone, because two starts ended with it.
+    fn is_firmware_left_alone(&self) -> bool {
+        self.info.as_ref().is_some_and(|info| info.firmware_left_alone)
     }
 
     // --- Layout -------------------------------------------------------------
@@ -194,6 +207,12 @@ impl Start {
         )
     }
 
+    /// Beside the other one.
+    fn again_rect(area: Rect) -> Rect {
+        let beside = Self::restart_rect(area);
+        Rect { x: beside.right() + GAP, w: widgets::button_width(tr(AGAIN)), ..beside }
+    }
+
     // --- What can be done -----------------------------------------------------
 
     fn choose(&mut self, place: &mut Place<'_>, row: usize) {
@@ -221,6 +240,36 @@ impl Start {
         if let Some(why) = failure {
             let text = tf!("The next start cannot be asked for that: {why}.", why = why);
             place.tell(self, Dialog::message(tr(TITLE), &text).warning());
+        }
+    }
+}
+
+impl Start {
+    /// The firmware was updated perhaps, or it was the power both times.
+    fn try_the_firmware_again(&mut self, place: &mut Place<'_>) {
+        let text = tr(
+            "If the computer stands still when the firmware is asked for something again, switch it off and on. DuffOS leaves the firmware alone once more when that has happened twice.",
+        );
+        if place.tell(self, Dialog::confirm(tr(AGAIN), text, &[tr("Try again"), tr("Cancel")])) != 0 {
+            return;
+        }
+        let failure = match rights::as_administrator(&Word(t!("Have DuffOS use the firmware of the computer again"))) {
+            Ok(()) => boot::try_the_firmware_again().err().map(|failure| format!("{}", shown(&failure))),
+            // Whoever has said no knows why nothing happens.
+            Err(Error::Cancelled) => {
+                test_line!("settings", "no administrator has allowed it");
+                None
+            }
+            Err(error) => Some(format!("{}", shown(&error))),
+        };
+        self.look();
+        place.redraw();
+        if let Some(why) = failure {
+            let text = tf!("The firmware stays alone: {why}.", why = why);
+            place.tell(self, Dialog::message(tr(AGAIN), &text).warning());
+        } else if !self.is_firmware_left_alone() {
+            // The button has gone.
+            place.focus_on(Part::Next);
         }
     }
 }
@@ -273,12 +322,21 @@ impl page::Page for Start {
     }
 
     fn stops(&self, _: &Place<'_>) -> Vec<Part> {
-        vec![Part::Next, Part::Restart]
+        let mut stops = vec![Part::Next, Part::Restart];
+        if self.is_firmware_left_alone() {
+            stops.push(Part::Again);
+        }
+        stops
     }
 
     fn part_at(&self, place: &Place<'_>, x: i32, y: i32) -> Option<Part> {
-        let on_list = self.list.at(x, y).map(Part::Row);
-        on_list.or_else(|| Self::restart_rect(place.area()).contains(x, y).then_some(Part::Restart))
+        if let Some(spot) = self.list.at(x, y) {
+            return Some(Part::Row(spot));
+        }
+        if self.is_firmware_left_alone() && Self::again_rect(place.area()).contains(x, y) {
+            return Some(Part::Again);
+        }
+        Self::restart_rect(place.area()).contains(x, y).then_some(Part::Restart)
     }
 
     fn arrange(&mut self, place: &mut Place<'_>) {
@@ -328,6 +386,9 @@ impl page::Page for Start {
 
         let look = if self.next().is_some() { Look::Primary } else { Look::Plain };
         widgets::button(painter, Self::restart_rect(area), tr(RESTART), look, place.touch(Part::Restart));
+        if self.is_firmware_left_alone() {
+            widgets::button(painter, Self::again_rect(area), tr(AGAIN), Look::Plain, place.touch(Part::Again));
+        }
     }
 
     fn told(&self, place: &Place<'_>) -> String {
@@ -344,6 +405,9 @@ impl page::Page for Start {
                 if let Some(before) = &info.before {
                     told.push_str(&format!(", version before {before}"));
                 }
+                if info.firmware_left_alone {
+                    told.push_str(", firmware left alone");
+                }
             }
         }
         told.push_str(&format!(
@@ -356,7 +420,7 @@ impl page::Page for Start {
     }
 
     fn is_button(&self, part: Part) -> bool {
-        part == Part::Restart
+        matches!(part, Part::Restart | Part::Again)
     }
 
     fn act(&mut self, place: &mut Place<'_>, part: Part) {
@@ -367,6 +431,7 @@ impl page::Page for Start {
             Part::Restart => {
                 let _ = system::restart();
             }
+            Part::Again => self.try_the_firmware_again(place),
             Part::Row(_) => {}
         }
     }
@@ -386,7 +451,7 @@ impl page::Page for Start {
                 self.choose(place, row);
             }
             Part::Row(Spot::Bar) => self.list.press_bar(press.x, press.y),
-            Part::Next | Part::Restart => place.focus_on(part),
+            Part::Next | Part::Restart | Part::Again => place.focus_on(part),
         }
     }
 

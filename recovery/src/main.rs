@@ -558,6 +558,9 @@ impl App {
         let Some(info) = self.known.info.clone() else {
             return;
         };
+        if info.firmware_left_alone && !self.has_the_firmware_tried_again() {
+            return;
+        }
         let poster = self.window.poster();
         let thread = thread::spawn("repairing the start", move || {
             let result = start::repair(&info);
@@ -568,6 +571,28 @@ impl App {
         match thread {
             Ok(thread) => self.repair = Some(thread),
             Err(error) => self.complain(line, &tf!("The system did not do that: {error}.", error = shown(&error))),
+        }
+    }
+
+    /// The system leaves the firmware alone, because two starts ended with it. Without it the
+    /// entry of DuffOS cannot be looked at, so whoever repairs the start is asked whether it is to
+    /// be tried again. Says whether the repair goes on, with the firmware or without it.
+    fn has_the_firmware_tried_again(&self) -> bool {
+        let line = Line::Start;
+        let text = tr(
+            "Two starts ended while the firmware of this computer was at work, so DuffOS leaves it alone. Is it to be tried again? Then the entry of DuffOS in the firmware is repaired as well. If the computer stands still, switch it off and on.",
+        );
+        let buttons = [tr("Leave it alone"), tr("Try again"), tr("Cancel")];
+        match self.ask(Dialog::confirm(&self.known.title(line), text, &buttons)) {
+            0 => true,
+            1 => match boot::try_the_firmware_again() {
+                Ok(()) => true,
+                Err(error) => {
+                    self.complain(line, &tf!("The system did not do that: {error}.", error = shown(&error)));
+                    false
+                }
+            },
+            _ => false,
         }
     }
 

@@ -76,6 +76,9 @@
 "It could not be opened: {why}." = "Non si è potuto aprire: {why}."
 "The system did not do that: {error}." = "Il sistema non l'ha fatto: {error}."
 "Nobody could be asked for that: {error}." = "Non è stato possibile chiederlo a nessuno: {error}."
+"Two starts ended while the firmware of this computer was at work, so DuffOS leaves it alone. Is it to be tried again? Then the entry of DuffOS in the firmware is repaired as well. If the computer stands still, switch it off and on." = "Due avvii sono finiti mentre lavorava il firmware di questo computer, perciò DuffOS non lo usa più. Vuoi riprovarlo? Così si ripara anche la voce di DuffOS nel firmware. Se il computer si blocca, spegnilo e riaccendilo."
+"Leave it alone" = "Non usarlo"
+"Try again" = "Riprova"
 
 # Why the start was not repaired.
 "The partition the computer was started from is on none of the disks." = "La partizione da cui si è avviato il computer non è su nessuno dei dischi."
