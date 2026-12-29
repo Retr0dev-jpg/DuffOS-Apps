@@ -56,7 +56,11 @@ fn print_all(source: &Source, file: &File, order: &Order, progress: &Progress) {
         })?;
         let colours = if is_grey(&sheet) { Colours::Grey } else { Colours::Rgb };
         let mut rows = Vec::new();
-        job.page(colours, &mut |canvas, top| place.lay(&sheet, canvas, top, &mut rows))
+        job.page(colours, &mut |canvas, top| place.lay(&sheet, canvas, top, &mut rows))?;
+        if sheet.not_shown > 0 {
+            job.is_incomplete();
+        }
+        Ok(())
     });
 }
 
