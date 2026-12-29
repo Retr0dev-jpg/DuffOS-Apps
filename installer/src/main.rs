@@ -19,6 +19,11 @@
 //! replaced, after a question, and the desktop stays as it is. Programs
 //! are taken off again in Settings, under "Apps".
 //!
+//! There is one window, however many packages are opened. One that is opened while another is being
+//! asked about or installed waits, and the window says how many do; it comes when the one before is
+//! done. If nothing is worked on any more it is shown at once. "Cancel" is about the one that is
+//! shown, and to close the window is about all of them.
+//!
 //! When an installation has ended, well or badly, and the user is at work in
 //! another window by then, a notification says so.
 //!
@@ -101,6 +106,9 @@ duffos_sdk::program! {
 const TITLE: &str = t!("Installer");
 /// Where the panel that asks for a package begins.
 const FIRST_FOLDER: &str = "/Home";
+/// The buttons below what came of a package. The first one is there if others wait.
+const NEXT: &str = t!("Next");
+const CLOSE: &str = t!("Close");
 /// Blank space around what the window shows.
 const INSET: i32 = 2 * theme::PADDING;
 /// Height of a line of text.
@@ -212,6 +220,14 @@ struct Package {
 
 struct View {
     window: Rc<Window>,
+    /// The path of the package that is shown, from when it is known until there is nothing more to do with it.
+    at: Option<String>,
+    /// The paths of those that were opened meanwhile, the oldest first.
+    waiting: Vec<String>,
+    /// Nothing is worked on any more: the window says what came of it.
+    is_over: bool,
+    /// The user has closed the window, and is asked about nothing any more.
+    is_closed: bool,
     /// The name of the package, once there is one.
     file: Option<String>,
     package: Option<Rc<Package>>,
@@ -266,6 +282,77 @@ struct News {
 }
 
 impl View {
+    fn new(window: Rc<Window>) -> Self {
+        Self {
+            window,
+            at: None,
+            waiting: Vec::new(),
+            is_over: false,
+            is_closed: false,
+            file: None,
+            package: None,
+            heading: text(t!("Install a program")),
+            about: String::new(),
+            language: Language::ENGLISH,
+            facts: Vec::new(),
+            agreement: None,
+            first_asked: 0,
+            asks_bar: Scrollbar::new(true),
+            message: None,
+            warning: false,
+            status: None,
+            progress: None,
+            buttons: Vec::new(),
+            ticks: Vec::new(),
+            focus: Stop::Button(0),
+            hovered: None,
+            pressed: None,
+            in_front: true,
+            news: None,
+            told: None,
+        }
+    }
+
+    /// Nothing is left of the package before: the window begins with the next one, or with none.
+    fn begin(&mut self) {
+        let waiting = core::mem::take(&mut self.waiting);
+        *self = Self { waiting, in_front: self.in_front, ..Self::new(self.window.clone()) };
+        self.read_about();
+    }
+
+    /// Takes the packages that were opened since the last look: one that is there already is not taken twice.
+    fn take_opened(&mut self) {
+        while let Some(file) = self.window.asked() {
+            if self.at.as_ref() == Some(&file) || self.waiting.contains(&file) {
+                test_line!("installer", "{file} is there already");
+                continue;
+            }
+            test_line!("installer", "waits: {file} (number {})", self.waiting.len() + 1);
+            self.waiting.push(file);
+        }
+    }
+
+    /// The package that comes after this one, if there is one and the user has not closed the window.
+    fn next(&mut self) -> Option<String> {
+        self.at = None;
+        self.take_opened();
+        if self.is_closed {
+            for file in self.waiting.drain(..) {
+                test_line!("installer", "left {file} alone");
+            }
+        }
+        (!self.waiting.is_empty()).then(|| self.waiting.remove(0))
+    }
+
+    /// What the window says of those that wait.
+    fn about_waiting(&self) -> Option<String> {
+        match self.waiting.len() {
+            0 => None,
+            1 => Some(String::from(tr("One more package is waiting."))),
+            count => Some(tf!("{count} more packages are waiting.", count = count)),
+        }
+    }
+
     /// The window, from its upper left corner.
     fn bounds(&self) -> Rect {
         let (width, height) = self.window.size();
@@ -359,10 +446,16 @@ impl View {
         })
     }
 
-    /// The lines of the text above the buttons, in a window of this size.
+    /// The lines of the text above the buttons, in a window of this size. How many packages wait has lines
+    /// of its own at the end.
     fn message_lines(&self, bounds: Rect) -> Vec<String> {
-        let room = bounds.w - 2 * INSET - icons::SMALL as i32 - 8;
-        self.message.as_ref().map(|message| widgets::wrap(&message(), (room / CELL_W as i32).max(1) as usize)).unwrap_or_default()
+        let Some(message) = &self.message else {
+            return Vec::new();
+        };
+        let room = ((bounds.w - 2 * INSET - icons::SMALL as i32 - 8) / CELL_W as i32).max(1) as usize;
+        let mut lines = widgets::wrap(&message(), room);
+        lines.extend(self.about_waiting().into_iter().flat_map(|waiting| widgets::wrap(&waiting, room)));
+        lines
     }
 
     /// Where the permissions are, a line for each. As many as there is room for show.
@@ -581,9 +674,9 @@ impl View {
     }
 
     /// Waits until the user has pressed one of the buttons, and returns
-    /// its number. A window that is closed is the last button.
+    /// its number. A window that is closed is the last button. If nothing is worked on any more and
+    /// nothing waits, the next package that is opened is the button for it.
     fn wait(&mut self) -> usize {
-        let last = self.buttons.len().saturating_sub(1);
         self.focus = Stop::Button(0);
         self.hovered = None;
         self.pressed = None;
@@ -606,7 +699,20 @@ impl View {
                     }
                     false
                 }
-                WindowEvent::Close | WindowEvent::CloseRequest => return last,
+                WindowEvent::Close | WindowEvent::CloseRequest => {
+                    self.is_closed = true;
+                    return self.buttons.len().saturating_sub(1);
+                }
+                WindowEvent::Again => {
+                    let had_none = self.waiting.is_empty();
+                    self.take_opened();
+                    if self.is_over && had_none && !self.waiting.is_empty() {
+                        self.buttons = alloc::vec![NEXT, CLOSE];
+                        return 0;
+                    }
+                    self.fit();
+                    true
+                }
                 // Also when things are to look otherwise, or to say something
                 // in another language.
                 WindowEvent::Resized => {
@@ -711,6 +817,7 @@ impl View {
             format!("{signed} {}", tf!("A later version is needed by {programs}.", programs = others.join(", ")))
         };
         let words = sentence();
+        self.take_opened();
         self.message = Some(Box::new(move || format!("{}{}", tr(WHOLE), sentence())));
         self.warning = false;
         self.status = None;
@@ -763,24 +870,29 @@ impl View {
         self.paint(canvas);
     }
 
-    /// Says what came of it, below the facts, and waits for "Close".
+    /// Says what came of it, below the facts, and waits for "Close", or for "Next" if other packages wait.
     /// `told` is the whole of what the window says, in English and for the
     /// test scenarios; `news` is the title and the text of the notification
     /// that says it to a user who does not see the window.
     fn end(&mut self, message: Words, told: &str, warning: bool, news: (String, String)) {
+        self.take_opened();
+        // Whoever wants this one once more may open it again from now on.
+        (self.at, self.is_over) = (None, true);
         self.message = Some(message);
         self.warning = warning;
         self.status = None;
         self.progress = None;
-        self.buttons = alloc::vec![t!("Close")];
+        self.buttons = if self.waiting.is_empty() { alloc::vec![CLOSE] } else { alloc::vec![NEXT, CLOSE] };
         self.ticks.clear();
+        self.fit();
         let (title, text) = news;
         let kind = if warning { Kind::Warning } else { Kind::Info };
         self.news = Some(News { title, text, kind });
-        test_line!("installer", "says: {told} [Close]");
-        self.wait();
+        test_line!("installer", "says: {told} [{}]", self.buttons.join(" | "));
+        let chosen = self.wait();
         self.take_news_back();
-        test_line!("installer", "answer: Close");
+        self.is_closed |= self.buttons[chosen] == CLOSE;
+        test_line!("installer", "answer: {}", self.buttons[chosen]);
     }
 
     /// Shows what a package holds and what installing it will do.
@@ -965,37 +1077,33 @@ fn log(level: LogLevel, text: &str) {
 }
 
 /// Where the program begins: with its window, and with the package it was
-/// started for, or with the question which one.
+/// started for, or with the question which one. Then come those that were opened meanwhile.
 fn main() -> i32 {
     let Some(window) = Window::open() else {
         println!("{}", tr("The Installer shows itself in a window, and the system has given it none."));
         return 1;
     };
-    let mut view = View {
-        window,
-        file: None,
-        package: None,
-        heading: text(t!("Install a program")),
-        about: String::new(),
-        language: Language::ENGLISH,
-        facts: Vec::new(),
-        agreement: None,
-        first_asked: 0,
-        asks_bar: Scrollbar::new(true),
-        message: None,
-        warning: false,
-        status: None,
-        progress: None,
-        buttons: Vec::new(),
-        ticks: Vec::new(),
-        focus: Stop::Button(0),
-        hovered: None,
-        pressed: None,
-        in_front: true,
-        news: None,
-        told: None,
-    };
-    view.read_about();
+    let mut view = View::new(window);
+    let mut file = env::arguments().next().filter(|file| !file.is_empty()).map(String::from);
+    let mut code = 0;
+    loop {
+        view.begin();
+        if !install(&mut view, file) {
+            code = 1;
+        }
+        // An administrator has said yes to this package, and not to the next one.
+        rights::give_back();
+        file = view.next();
+        if file.is_none() {
+            return code;
+        }
+    }
+}
+
+/// Installs a package, or the one that the user chooses. `false` if that did not work. (He may have
+/// changed his mind: that is not the same.)
+fn install(view: &mut View, file: Option<String>) -> bool {
+    view.at = file.clone();
     view.draw();
 
     // An installation that did not end is undone before another begins.
@@ -1032,21 +1140,21 @@ fn main() -> i32 {
                 )
             });
             view.end(said, &told, true, news);
-            return 1;
+            return false;
         }
     }
 
-    let argument = env::arguments().next().filter(|file| !file.is_empty()).map(String::from);
-    let file = match argument {
+    let file = match file {
         Some(file) => file,
         None => {
             let window = view.window.clone();
             match pick_file(&window, &mut |canvas| view.paint_behind(canvas), false, FIRST_FOLDER, "") {
                 Some(file) => file,
-                None => return 0,
+                None => return true,
             }
         }
     };
+    view.at = Some(file.clone());
     let name = String::from(name_of(&file));
     view.file = Some(name.clone());
     view.status = Some({
@@ -1072,7 +1180,7 @@ fn main() -> i32 {
             let why = move || sentence(&format!("{}", shown(&refusal)));
             let news = (String::from(tr("This package cannot be installed")), why());
             view.end(Box::new(move || format!("{} {}", why(), tr("Nothing was changed."))), &told, true, news);
-            return 1;
+            return false;
         }
     };
     let package = Rc::new(Package { file, head, plan });
@@ -1109,7 +1217,7 @@ fn main() -> i32 {
     let trusted = loop {
         if !view.ask(action(plan), signed(plan), plan.leaves_without.clone()) {
             test_line!("installer", "left {file} alone");
-            return 0;
+            return true;
         }
         let to_trust = plan.maker.key().filter(|_| view.is_ticked(TRUST));
         let trusted = match to_trust {
@@ -1189,7 +1297,7 @@ fn main() -> i32 {
                 let version = description.version.clone();
                 installed.words = Box::new(move || tf!("version {version}", version = version));
             }
-            let not_trusted = trusted.and_then(|(name, key)| trust(&mut view, name, key).err());
+            let not_trusted = trusted.and_then(|(name, key)| trust(view, name, key).err());
             let placed = on_desktop.then(|| {
                 shortcut::place(&mut Disk, standard::FOLDER, &description.name, &Shortcut::to_program(&description.id))
             });
@@ -1256,7 +1364,7 @@ fn main() -> i32 {
             view.heading = Box::new(heading);
             let told = format!("{} {} is installed. {told}", description.name, description.version);
             view.end(found, &told, false, (title, String::from(tr(in_menu))));
-            0
+            true
         }
         Err(error) => {
             log_refused(file, &error);
@@ -1273,7 +1381,7 @@ fn main() -> i32 {
             let news = (heading(), why());
             view.heading = Box::new(heading);
             view.end(Box::new(why), &told, true, news);
-            1
+            false
         }
     }
 }
