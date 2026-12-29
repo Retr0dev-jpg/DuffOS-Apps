@@ -22,7 +22,7 @@ use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Dialog, Look};
-use duffos_sdk::lang::{Name, Plain, locale, said, shown, t, tf, tr, tr_name};
+use duffos_sdk::lang::{ENGLISH, Name, Plain, locale, said, shown, t, tf, tr, tr_name};
 use duffos_sdk::packages::{self, Installed, Kept};
 use duffos_sdk::registry::system::Settings;
 use duffos_sdk::{Error, rights, test_line};
@@ -45,37 +45,19 @@ const ON_DESKTOP: &str = t!("Put on the desktop");
 /// The button that takes it off the system.
 const UNINSTALL: &str = t!("Uninstall");
 
-/// A size in the language in use: "72 KB".
-fn size_shown(bytes: u64) -> String {
-    match bytes {
-        0..1024 => tf!("{count} bytes", count = bytes),
-        1024..0x10_0000 => format!("{} KB", bytes.div_ceil(1024)),
-        _ => format!("{} MB", locale().decimal(bytes / 0x10_0000 * 10 + bytes % 0x10_0000 * 10 / 0x10_0000)),
-    }
-}
-
 /// What a program holds on the volume, in the language in use: "2 files,
 /// 72 KB".
 fn held_shown((files, bytes): (usize, u64)) -> String {
     match files {
-        1 => tf!("1 file, {size}", size = size_shown(bytes)),
-        _ => tf!("{count} files, {size}", count = files, size = size_shown(bytes)),
-    }
-}
-
-/// A size as the automated tests are told it: "72 KB".
-fn size_words(bytes: u64) -> String {
-    match bytes {
-        0..1024 => format!("{bytes} bytes"),
-        1024..0x10_0000 => format!("{} KB", bytes.div_ceil(1024)),
-        _ => format!("{}.{} MB", bytes / 0x10_0000, bytes % 0x10_0000 * 10 / 0x10_0000),
+        1 => tf!("1 file, {size}", size = locale().size(bytes)),
+        _ => tf!("{count} files, {size}", count = files, size = locale().size(bytes)),
     }
 }
 
 /// What a program holds on the volume, as the automated tests are told it:
 /// "2 files, 72 KB".
 fn held_words((files, bytes): (usize, u64)) -> String {
-    format!("{files} {}, {}", if files == 1 { "file" } else { "files" }, size_words(bytes))
+    format!("{files} {}, {}", if files == 1 { "file" } else { "files" }, ENGLISH.size(bytes))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -368,7 +350,7 @@ impl Page for Apps {
             }
             let program = &self.apps[row];
             painter.icon(Icon::Package, icons::SMALL, area.x + 8, area.y + (area.h - icons::SMALL as i32) / 2, theme::TEXT);
-            let size = self.sizes.get(row).copied().flatten().map_or(String::new(), |(_, bytes)| size_shown(bytes));
+            let size = self.sizes.get(row).copied().flatten().map_or(String::new(), |(_, bytes)| locale().size(bytes));
             painter.text(area.right() - 10 - font::text_width(&size), text_y(area), &size, theme::TEXT_MUTED);
             let version = tf!("version {version}", version = program.version);
             let version_x = area.right() - 10 - APP_SIZE - font::text_width(&version);

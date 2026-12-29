@@ -12,7 +12,7 @@ use alloc::string::String;
 use core::fmt;
 
 use duffos_sdk::catalogue::{self, Download};
-use duffos_sdk::lang::{Plain, Said, Say, Speaker, say, t};
+use duffos_sdk::lang::{Free, Needed, Plain, Said, Say, Speaker, say, t};
 use duffos_sdk::packages::{DOWNLOAD, Sha256, WORK};
 use duffos_sdk::system::{self, LogLevel};
 use duffos_sdk::web::{self, FetchError, Options, Trouble};
@@ -46,9 +46,9 @@ impl Say for NotFetched {
             NotFetched::NoSource => say!(to, "there is no address any more to fetch it from"),
             NotFetched::NoRoom { needs, free } => say!(
                 to,
-                "it needs {needs} KB on the volume, and {free} KB are free",
-                needs = Plain(needs.div_ceil(1024)),
-                free = Plain(free / 1024)
+                "it needs {needs} on the volume, and {free} are free",
+                needs = Needed(*needs),
+                free = Free(*free)
             ),
             NotFetched::Volume(why) => why.say(to),
             NotFetched::Fetch(why) => why.say(to),

@@ -816,7 +816,7 @@ fn facts(update: &Update) -> Vec<Fact> {
     let needs = if update.is_there {
         tr("nothing: it is on the disk already").into()
     } else {
-        tf!("{size} on the volume ({files} files)", size = locale().size(update.needs_bytes), files = head.files.len())
+        tf!("{size} on the volume ({files} files)", size = locale().size_needed(update.needs_bytes), files = head.files.len())
     };
     let mut facts = Vec::new();
     if !head.description.about.is_empty() {

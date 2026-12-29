@@ -138,15 +138,6 @@ fn text(text: &'static str) -> Words {
     Box::new(move || String::from(tr(text)))
 }
 
-/// A size in words: "120 KB".
-fn size_words(bytes: u64) -> String {
-    match bytes {
-        0..1024 => tf!("{count} bytes", count = bytes),
-        1024..0x10_0000 => format!("{} KB", bytes.div_ceil(1024)),
-        _ => format!("{} MB", locale().decimal(bytes / 0x10_0000 * 10 + bytes % 0x10_0000 * 10 / 0x10_0000)),
-    }
-}
-
 /// The last name of a path.
 fn name_of(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
@@ -807,7 +798,7 @@ impl View {
             Fact::new(
                 t!("Needs"),
                 fact(|package| {
-                    let size = size_words(package.plan.needs_bytes);
+                    let size = locale().size_needed(package.plan.needs_bytes);
                     match package.head.files.len() {
                         1 => tf!("{size} on the volume (1 file)", size = size),
                         files => tf!("{size} on the volume ({files} files)", size = size, files = files),
