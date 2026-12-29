@@ -11,6 +11,7 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use duffos_explorer::row::Row;
+use duffos_fs::block::BlockError;
 use duffos_player::deck::{Count, Sink};
 use duffos_player::list::{List, Repeat};
 use duffos_player::player::{Files, Player, Shown};
@@ -375,7 +376,7 @@ impl Files for Disk {
     type Why = Why;
 
     fn open(&mut self, path: &str) -> Result<Box<dyn Source>, Option<Why>> {
-        let found = fs::metadata(path).map_err(|error| Some(Why::Disk(error)))?;
+        let found = fs::metadata(path).map_err(|error| Some(Why::Disk(with_the_disk(path, error))))?;
         if found.is_dir {
             return Err(Some(Why::Disk(FsError::IsAFolder)));
         }
@@ -411,6 +412,19 @@ impl Files for Disk {
     fn may_be_over(why: &Why) -> bool {
         matches!(why, Why::Disk(_))
     }
+
+    fn is_gone(why: &Why) -> bool {
+        matches!(why, Why::Disk(FsError::NotMounted | FsError::Disk(BlockError::Removed)))
+    }
+}
+
+/// What went wrong with a file, or with its disk: a few seconds after that was taken out the system
+/// only says that there is no such file.
+fn with_the_disk(path: &str, error: FsError) -> FsError {
+    match volumes::of(path) {
+        Err(Error::NotFound | Error::DiskRemoved) => FsError::Disk(BlockError::Removed),
+        _ => error,
+    }
 }
 
 /// A file, read where it is needed.
@@ -432,7 +446,7 @@ impl Bytes for File {
             return Err(Stop);
         }
         fs::read_at(&self.path, at, buffer).map_err(|error| {
-            *self.trouble.lock() = Some(error);
+            *self.trouble.lock() = Some(with_the_disk(&self.path, error));
             Stop
         })
     }

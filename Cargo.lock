@@ -1338,6 +1338,7 @@ name = "player"
 version = "0.6.0"
 dependencies = [
  "duffos-explorer",
+ "duffos-fs",
  "duffos-picture",
  "duffos-player",
  "duffos-sdk",
