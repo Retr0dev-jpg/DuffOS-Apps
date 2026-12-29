@@ -88,6 +88,7 @@ impl Target for NewImage {
     }
 
     fn finish(&mut self, missing: &Missing) -> Result<(), FsError> {
+        files::sync(&self.unfinished)?;
         // The list first: an image that is not whole is not there without one. One that is
         // there from the last time is about another image.
         let list = Self::list_of(&self.path);
@@ -99,8 +100,10 @@ impl Target for NewImage {
                 let _ = files::remove(&list);
             }
         }
-        files::sync(&self.unfinished)?;
-        files::replace(&self.unfinished, &self.path)
+        files::replace(&self.unfinished, &self.path).inspect_err(|_| {
+            // Nor is there a list without its image.
+            let _ = files::remove(&list);
+        })
     }
 
     fn give_up(&mut self) {
