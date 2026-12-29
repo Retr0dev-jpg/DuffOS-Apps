@@ -19,7 +19,9 @@
 "There is no screen." = "Non c'è uno schermo."
 "It will be {size} after a restart." = "Dopo un riavvio sarà {size}."
 "{size} is set, but it is not offered here." = "È impostata {size}, ma qui non è disponibile."
-"Another size is used from the next start." = "Un'altra dimensione vale dal prossimo avvio."
+"Only the firmware can change it, at the next start." = "Può cambiarla solo il firmware, al prossimo avvio."
+"Choose a size and try it at once." = "Scegli una dimensione: la provi subito."
+"The size of the screen was not changed: {error}." = "La dimensione dello schermo non è cambiata: {error}."
 
 # --- Desktop ----------------------------------------------------------------------
 
@@ -80,12 +82,15 @@
 "Lease" = "Lease"
 "none" = "nessuno"
 "none|adapter" = "nessuna"
+"not used: {why}" = "non usata: {why}"
+"not started: {why}" = "non avviata: {why}"
 "none: DuffOS has no driver for Wi-Fi" = "nessuna: DuffOS non ha un driver per il Wi-Fi"
 "not looked for in safe mode" = "non cercata in modalità provvisoria"
 "no address: it was given back" = "nessun indirizzo: è stato restituito"
 "no address yet: asking a DHCP server" = "nessun indirizzo: in attesa di un server DHCP"
 "no address yet" = "ancora nessun indirizzo"
 "the cable is out" = "il cavo è scollegato"
+"blocked by the firewall" = "bloccata dal firewall"
 "no network adapter that DuffOS knows" = "nessuna scheda di rete riconosciuta"
 "not started in safe mode" = "non avviata in modalità provvisoria"
 "Address from a DHCP server" = "Indirizzo da un server DHCP"
@@ -124,6 +129,97 @@
 "No time server has answered yet." = "Nessun server dell'ora ha ancora risposto."
 "As soon as the computer has an address." = "Appena il computer avrà un indirizzo."
 
+# --- Firewall ---------------------------------------------------------------------
+"Firewall" = "Firewall"
+"Where programs go on the network, and who comes in." = "Dove vanno i programmi in rete, e chi entra."
+# What the firewall does, in two lines of 38 letters beside "Cambia".
+"You are asked about new servers" = "Si chiede per ogni nuovo server"
+"Not for the programs of DuffOS." = "Non per i programmi di DuffOS."
+"Only what was allowed gets out" = "Esce solo ciò che è consentito"
+"Nobody is asked about the rest." = "Per il resto non si chiede niente."
+"Nothing gets out or in" = "Non esce e non entra niente"
+"As if the cable was not there." = "Come se il cavo non ci fosse."
+"What is to be done where no rule says anything:" = "Che cosa si fa dove nessuna regola dice niente:"
+# The network the computer is in: two lines of 43 letters.
+"Home network ({addresses})" = "Rete di casa ({addresses})"
+"Public network ({addresses})" = "Rete pubblica ({addresses})"
+"Others here reach what is open to them." = "Gli altri raggiungono ciò che è aperto."
+"Nobody here can come in." = "Da questa rete non entra nessuno."
+"The router has not said which one it is." = "Il router non ha detto quale rete sia."
+"Nobody has said that it is: it is public." = "Nessuno ha detto che lo è: è pubblica."
+"The computer is in no network." = "Il computer non è in nessuna rete."
+"Here it is said whether one is at home." = "Qui si dice se una rete è di casa."
+# The lists: 28 letters for the three of them, and 6 for the button beside them.
+"Programs" = "Programmi"
+"Connections" = "Connessioni"
+"Kept out" = "Bloccati"
+"Clear" = "Svuota"
+"End|connection" = "Chiudi"
+"Allow" = "Consenti"
+"Block" = "Blocca"
+"Servers" = "Server"
+# The rows: 38 letters.
+"Sent {sent}, received {received}" = "Inviati {sent}, ricevuti {received}"
+"It has not used the network yet." = "Non ha ancora usato la rete."
+"It may not use the network at all." = "Non può usare la rete."
+"Some answers hold until it ends." = "Certe risposte valgono finché è aperto."
+"1 rule" = "1 regola"
+"{count} rules" = "{count} regole"
+"Waits at port {port}" = "In attesa sulla porta {port}"
+"From {address}" = "Da {address}"
+"Port {port}" = "Porta {port}"
+"From {address} to port {port}" = "Da {address} alla porta {port}"
+"{program}: {size} so far" = "{program}: {size} finora"
+"{program}: open to nobody" = "{program}: aperta a nessuno"
+"{program}: nobody comes in here" = "{program}: qui non entra nessuno"
+"{program}: open at home" = "{program}: aperta in casa"
+"{program}: open to everybody" = "{program}: aperta a tutti"
+"{program}: open to the Internet" = "{program}: aperta a Internet"
+"{last}, {times} times: {program}" = "{last}, {times} volte: {program}"
+"{times} times: {program}" = "{times} volte: {program}"
+"allowed now" = "ora può"
+"No program uses the network." = "Nessun programma usa la rete."
+"No program has a connection." = "Nessun programma ha una connessione."
+"Nothing was kept out." = "Non è stato bloccato niente."
+"There is no rule yet. Servers that you say yes or no to are listed here." = "Non c'è ancora nessuna regola. Qui compaiono i server a cui dici sì o no."
+# The two wide switches, 14 letters, and how they stand, 26 letters.
+"All of the Internet" = "Tutta Internet"
+"Home network" = "Rete di casa"
+"allowed" = "consentita"
+"blocked" = "bloccata"
+"blocked for everybody" = "bloccata per tutti"
+"each user decides" = "decide ogni utente"
+"only what is below" = "solo ciò che è qui sotto"
+"you are asked" = "si chiede"
+# The rules: a server or who comes in, and below it how that stands: "Consentito, porta 443 (web, cifrata), TCP".
+"Devices at home come in" = "Entrano i dispositivi di casa"
+"Everybody comes in" = "Entrano tutti"
+"Blocked" = "Bloccato"
+"Blocked for everybody" = "Bloccato per tutti"
+"Allowed at home" = "Consentito in casa"
+"Blocked at home" = "Bloccato in casa"
+"all ports" = "tutte le porte"
+"ports 80 and 443 (web)" = "porte 80 e 443 (web)"
+"port {port}" = "porta {port}"
+"ports {first}-{last}" = "porte {first}-{last}"
+# The field for one more: 26 letters.
+"Server: api.example.com" = "Server: api.example.com"
+"This is no server. These are:\n\napi.example.com\n*.example.com:443\n203.0.113.7:web" = "Questo non è un server. Questi lo sono:\n\napi.example.com\n*.example.com:443\n203.0.113.7:web"
+# What is said when something does not hold.
+"There is no room for another rule. Remove one that is not needed any more." = "Non c'è posto per un'altra regola. Rimuovine una che non serve più."
+"An administrator has blocked this for everybody who uses this computer. It can be changed inside the program, with the box below its rules ticked." = "Un amministratore lo ha bloccato per tutti quelli che usano questo computer. Si può cambiare dentro il programma, con la casella sotto le sue regole selezionata."
+"That could not be changed: {error}." = "Non si è potuto cambiare: {error}."
+"{name} may not let other computers connect to it at all. That is said on the page Permissions." = "{name} non può lasciar collegare altri computer. Lo dice la pagina Permessi."
+"{name} may not use the network at all. That is said on the page Permissions." = "{name} non può usare la rete. Lo dice la pagina Permessi."
+"Whoever wanted to come in is on the Internet. Open port {port} of {name} to everybody there?" = "Chi voleva entrare è su Internet. Aprire la porta {port} di {name} a tutti quelli che sono lì?"
+"Open to everybody" = "Apri a tutti"
+"That is allowed from now on. Nothing gets out or in all the same, as long as the firewall blocks everything." = "D'ora in poi è consentito. Ma finché il firewall blocca tutto, non esce e non entra niente."
+"That is allowed from now on. Nobody comes in all the same, as long as this network is a public one." = "D'ora in poi è consentito. Ma finché questa rete è pubblica, non entra nessuno."
+# On the page of the network, and on the one of the permissions (42 letters).
+"Answer pings at home" = "Rispondi ai ping in casa"
+"Rules of the programs" = "Regole dei programmi"
+"Allowed, server by server" = "Consentito, server per server"
+
 # --- Apps -------------------------------------------------------------------------
 
 "Apps" = "Programmi"
@@ -141,6 +237,9 @@
 "Its shortcut on the desktop goes too." = "Sparisce anche il suo collegamento sul desktop."
 "Its shortcuts on the desktop go too." = "Spariscono anche i suoi collegamenti sul desktop."
 "It is needed by {programs}." = "Serve a {programs}."
+"What it has saved in {folder} stays, unless you say so here." = "Quello che ha salvato in {folder} resta, se qui sotto non si dice altro."
+"Delete its files as well ({files})" = "Eliminare anche i suoi file ({files})"
+"{name} was taken off the system. What it has saved could not all be deleted: {error}." = "{name} è stato tolto dal sistema. Quello che ha salvato non si è potuto eliminare del tutto: {error}."
 "{name} was taken off the system. Some of its files could not be removed yet ({left}); the system removes them when it starts next." = "{name} è stato tolto dal sistema. Alcuni suoi file non si sono ancora potuti eliminare ({left}): il sistema li eliminerà al prossimo avvio."
 "{name} could not be taken off the system: {error}." = "{name} non si è potuto togliere dal sistema: {error}."
 
@@ -184,6 +283,8 @@
 "Move memory to the disk" = "Sposta memoria sul disco"
 "Keep all of it in memory" = "Tieni tutto in memoria"
 "DuffOS can move memory that is not in use for a while to the disk, encrypted, so that programs can have more than the computer has. That holds from its next start on." = "DuffOS può spostare sul disco, cifrata, la memoria che per un po' nessuno usa, così i programmi ne hanno più di quanta ne ha il computer. Vale dal prossimo avvio."
+
+"Licences..." = "Licenze..."
 
 # --- Appearance -------------------------------------------------------------------
 
@@ -234,6 +335,8 @@
 "When the power button is pressed" = "Quando si preme il pulsante di accensione"
 "When the lid is closed" = "Quando si chiude il coperchio"
 "Shut down" = "Spegni"
+"Saving uses less power, Fast uses more." = "Risparmio consuma meno, Veloce di più."
+"Saving now: low battery, or too hot." = "Ora risparmia: poca batteria o caldo."
 "Temperature: {degrees}" = "Temperatura: {degrees}"
 "There is nothing to set on this computer." = "Qui non c'è nulla da regolare."
 "The brightness could not be changed: {error}." = "La luminosità non si è potuta modificare: {error}."
@@ -423,6 +526,8 @@
 "Change how many processors are used" = "Modificare il numero di processori in uso"
 "Change what the power button does" = "Cambiare che cosa fa il pulsante di accensione"
 "Change what closing the lid does" = "Cambiare che cosa succede chiudendo il coperchio"
+"Change whether the processor saves power or is fast" = "Cambiare se il processore risparmia energia o è veloce"
+"Change whether memory is moved to the disk" = "Cambiare se la memoria si sposta sul disco"
 "Change whether disks are opened when they are plugged in" = "Cambiare se i dischi si aprono quando vengono collegati"
 "Add the printer {name}" = "Aggiungere la stampante {name}"
 "Remove the printer {name}" = "Togliere la stampante {name}"
@@ -435,6 +540,10 @@
 "Change where the address comes from" = "Cambiare da dove viene l'indirizzo"
 "Use the address {address}" = "Usare l'indirizzo {address}"
 "Change what {name} may do" = "Cambiare cosa può fare {name}"
+"Change what the firewall does" = "Cambiare che cosa fa il firewall"
+"Change where {name} may go" = "Cambiare dove può andare {name}"
+"Change whether this network is at home" = "Cambiare se questa rete è di casa"
+"Change whether pings are answered at home" = "Cambiare se si risponde ai ping in casa"
 
 # --- Bluetooth --------------------------------------------------------------------
 
@@ -521,9 +630,8 @@
 # The two headings.
 "Mouse" = "Mouse"
 "Touchpad" = "Touchpad"
-# At the two ends of a slider.
+# At the two ends of a slider. What stands at the other one is in common.txt.
 "Slow" = "Lento"
-"Fast" = "Veloce"
 # The switches. The lines below them have room for 39 characters in English and 40
 # in Italian at 640x480.
 "Left-handed: swap the two buttons" = "Mancini: scambia i due pulsanti"

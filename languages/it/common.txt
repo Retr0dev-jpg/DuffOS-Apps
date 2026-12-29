@@ -42,7 +42,6 @@
 # Task Manager are narrow, too.
 
 "System" = "Sistema"
-"Processor" = "Processore"
 "Memory" = "Memoria"
 "Network" = "Rete"
 "State" = "Stato"
@@ -98,6 +97,7 @@
 "Closing {disk}..." = "Chiusura di {disk}..."
 "{disk} was not opened" = "{disk} non è stato aperto"
 "{disk} cannot be taken out yet" = "{disk} non si può ancora rimuovere"
+"{program} has a file on it open. Close that program and try again." = "{program} ha aperto un file su questo disco. Chiudi il programma e riprova."
 "A program is at work with something on it. Close that program and try again." = "Un programma sta usando qualcosa su questo disco. Chiudi il programma e riprova."
 "Manage disks..." = "Gestisci dischi..."
 # Looking for damage.
@@ -191,6 +191,10 @@
 "Delete {what}" = "Eliminare {what}"
 # Afterwards, in the window of the program.
 "No administrator has allowed it." = "Nessun amministratore lo ha consentito."
+
+# --- What a program that is installed may do ----------------------------------------
+
+"You are asked about each server." = "Per ogni server ti viene chiesto."
 
 # --- What Settings and Welcome both offer -----------------------------------------
 

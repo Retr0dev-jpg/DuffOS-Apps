@@ -1,10 +1,12 @@
 //! The page "Network" of Settings.
 //!
-//! Three groups, from what the computer has to what can be set, each under
+//! Four groups, from what the computer has to what can be set, each under
 //! a heading of its own:
 //!
 //! * **Connection**: the state, with the speed of the cable; the adapter;
-//!   its MAC address.
+//!   its MAC address; and where a router offers IPv6, the address that the
+//!   computer has made itself with it. Nothing is to be set about that one,
+//!   and where there is none the line is not there.
 //! * **Address**: whether a DHCP server gives the address or the user
 //!   does; the address, the mask, the gateway and the name server, in two
 //!   columns; the lease, with the button "Renew" beside it. With the
@@ -12,13 +14,15 @@
 //!   and "Renew" becomes "Apply": nothing else on the page moves.
 //! * **This computer**: its name, which the DHCP server is told, and
 //!   whether the clock is set from the network.
+//! * **Firewall**: whether this network is one at home, whether its devices
+//!   get an answer to a ping, and the way to the page with the rules.
 //!
 //! What the page did, or why it could not, is said where it was done:
 //! about the address beside its button, in two lines if need be, in the
 //! place of the lease; about the name and the clock beside the heading
-//! "This computer".
+//! "This computer", and about the firewall beside that heading.
 //!
-//! In a window that is too low for the three groups the page scrolls, and the part
+//! In a window that is too low for the four groups the page scrolls, and the part
 //! the keyboard comes to is brought into view.
 //!
 //! Like every setting, these are values of the registry, in the branch
@@ -33,6 +37,7 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 
+use duffos_sdk::firewall::{self, Here};
 use duffos_sdk::gui::canvas::Rect;
 use duffos_sdk::gui::color::Color;
 use duffos_sdk::gui::font::{self, Weight};
@@ -41,13 +46,14 @@ use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Look, Scrollbar, TextField, Touch};
-use duffos_sdk::lang::{Plain, Say, Word, english, said, shown, t, tf, tr};
-use duffos_sdk::net::{self, Clock, Ipv4, MAX_COMPUTER_NAME, Manual, Source, State, Status, Zone, mask_of, words};
+use duffos_sdk::lang::{Plain, Said, Say, Word, english, said, shown, t, tf, tr};
+use duffos_sdk::net::{self, Clock, Ipv4, Ipv6, MAX_COMPUTER_NAME, Manual, Source, State, State6, Status, Unused, Zone, mask_of, words};
 use duffos_sdk::registry::network::{self as stored, Address, Network};
 use duffos_sdk::registry::system::Settings;
 use duffos_sdk::registry::{self, Value};
-use duffos_sdk::{Error, rights};
+use duffos_sdk::{Error, rights, servers};
 
+use super::firewall::{say_home, shown_of, words as rules, write as write_one};
 use crate::page::{self, Page, Press};
 use crate::switch;
 
@@ -63,7 +69,8 @@ const FACT_ROW: i32 = 19;
 const RENEW: &str = t!("Renew");
 const APPLY: &str = t!("Apply");
 const SET: &str = t!("Set|value");
-/// How many such lines the group "Connection" has.
+const RULES: &str = t!("Rules of the programs");
+/// How many such lines the group "Connection" has, without the one for IPv6.
 const FACTS: i32 = 3;
 /// Where a value begins, from the left edge of the page. The text of a
 /// field of the first column begins there too, so that a value and the
@@ -80,12 +87,14 @@ const ACTION_ROW: i32 = 36;
 const LINE_SPACE: i32 = 2;
 /// Height of the row of the switch for the time, which has two lines.
 const TIME_ROW: i32 = 44;
-/// Height of the three groups together.
-const HEIGHT: i32 = HEADING + FACTS * FACT_ROW + GAP + HEADING + 3 * ROW + ACTION_ROW + GAP + HEADING + ROW + TIME_ROW;
+/// Height of the four groups together, without the line for IPv6.
+const HEIGHT: i32 = HEADING + FACTS * FACT_ROW + GAP + HEADING + 3 * ROW + ACTION_ROW + GAP + HEADING + ROW + TIME_ROW + FIREWALL;
+/// Height of the last of them: two switches, and the button.
+const FIREWALL: i32 = GAP + HEADING + TIME_ROW + ROW + ACTION_ROW;
 /// How far a row of a switch reaches to both sides of the page.
 const EDGE: i32 = 8;
 /// How far the page reaches into the empty edge of the window below it: that much, and
-/// nothing has to be scrolled at the size the window opens with.
+/// only the firewall has to be scrolled to at the size the window opens with.
 const BELOW: i32 = 10;
 /// Width of a field for an address: fifteen characters and the room
 /// around them.
@@ -108,6 +117,8 @@ enum About {
     Address,
     /// The name and the clock: beside the heading "This computer".
     Computer,
+    /// The firewall: beside that heading.
+    Firewall,
 }
 
 /// What the page shows of the network, as words: compared to know
@@ -129,21 +140,28 @@ struct Shown {
     time: String,
 }
 
-/// The state of the network in a few words, small letter first, in English.
-fn state_words(status: &Status) -> &'static str {
-    match status.state {
+/// The state of the network in a few words, small letter first. If there is an adapter that is
+/// not used it is the reason, and `adapter` of the status is its name.
+fn state_words(status: &Status) -> Said {
+    let words = match status.state {
         State::Connected => t!("connected"),
         State::NoAddress if status.released => t!("no address: it was given back"),
         State::NoAddress if status.automatic => t!("no address yet: asking a DHCP server"),
         State::NoAddress => t!("no address yet"),
+        State::NoCable if status.blocked => t!("blocked by the firewall"),
         State::NoCable => t!("the cable is out"),
         State::NoAdapter if status.safe_mode => t!("not started in safe mode"),
-        State::NoAdapter => t!("no network adapter that DuffOS knows"),
-    }
+        State::NoAdapter => match status.unused {
+            Some(Unused::NoDriver) => return said!("not used: {why}", why = Word(Unused::NoDriver.words())),
+            Some(why) => return said!("not started: {why}", why = Word(why.words())),
+            None => t!("no network adapter that DuffOS knows"),
+        },
+    };
+    Said::of(&Word(words))
 }
 
-/// What stands in the place of the adapter where the system uses none. A
-/// laptop without a socket for a cable is told why: it does have an adapter.
+/// What stands in the place of the adapter where the computer has none for a cable. A
+/// laptop without a socket for one is told why: it does have an adapter.
 /// In safe mode nobody has looked for one. In English.
 fn no_adapter(status: &Status) -> &'static str {
     if status.safe_mode {
@@ -202,6 +220,12 @@ pub enum Control {
     SetName,
     /// The switch: the clock is set from the network.
     Time,
+    /// The switch: this network is one at home.
+    Home,
+    /// The switch: the devices of such a network get an answer to a ping.
+    Pings,
+    /// The button that leads to the page of the firewall.
+    Rules,
     /// The scroll bar, under the pointer.
     Bar,
 }
@@ -214,8 +238,13 @@ const FIELDS: [Control; 5] = [Control::Address, Control::Mask, Control::Gateway,
 pub struct NetworkPage {
     /// The network as the system last told it.
     status: Status,
+    /// The IPv6 address with which programs begin something new, if there is one. `ipconfig` shows all of them.
+    six: Option<Ipv6>,
     /// The settings as the registry last had them.
     stored: Network,
+    /// The network the computer is in, as the firewall sees it.
+    here: Option<Here>,
+    answers_pings: bool,
     /// What the switch for the address shows. It is off as soon as the
     /// user turns it off; the registry hears of it with "Apply".
     automatic: bool,
@@ -238,9 +267,14 @@ pub struct NetworkPage {
     /// when the page is drawn next.
     follow: Option<Control>,
     bar: Scrollbar,
-    /// Where the three groups are in the window: as wide as [`Self::view`], and above it with what is
+    /// Where the four groups are in the window: as wide as [`Self::view`], and above it with what is
     /// scrolled away.
     content: Rect,
+}
+
+/// The address of sixteen bytes that the computer has from a router and takes for what is new.
+fn address_of_six() -> Option<Ipv6> {
+    net::status6().given().find(|own| own.state == State6::Used).map(|own| own.address)
 }
 
 /// The settings of the network as the registry has them now.
@@ -352,7 +386,11 @@ impl NetworkPage {
     fn look(&mut self) -> bool {
         let status = net::status();
         let stored = stored_network();
-        let mut changed = false;
+        let six = address_of_six();
+        let here = shown_of(&firewall::networks().unwrap_or_default()).copied();
+        let answers_pings = servers::answers_pings();
+        let mut changed = here != self.here || answers_pings != self.answers_pings || six != self.six;
+        (self.here, self.answers_pings, self.six) = (here, answers_pings, six);
         if stored != self.stored {
             self.stored = stored;
             self.take_stored();
@@ -376,8 +414,8 @@ impl NetworkPage {
         let text = |address: Option<Ipv4>| address.map_or_else(none, |address| address.to_string());
         let has_adapter = status.state != State::NoAdapter;
         let state = match status.state {
-            State::Connected if status.link.up => format!("{} ({})", tr(state_words(status)), shown(&status.link)),
-            _ => String::from(tr(state_words(status))),
+            State::Connected if status.link.up => format!("{} ({})", shown(&state_words(status)), shown(&status.link)),
+            _ => shown(&state_words(status)).to_string(),
         };
         let servers = status.dns.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
         let (lease, from) = match (status.source, status.lease) {
@@ -396,11 +434,7 @@ impl NetworkPage {
         };
         Shown {
             state,
-            adapter: if has_adapter && !status.adapter.is_empty() {
-                status.adapter.clone()
-            } else {
-                String::from(tr(no_adapter(status)))
-            },
+            adapter: if !status.adapter.is_empty() { status.adapter.clone() } else { String::from(tr(no_adapter(status))) },
             mac: if has_adapter { status.mac.to_string() } else { none() },
             address: text(status.address),
             mask: if status.address.is_some() { status.mask().to_string() } else { String::from(tr("none|adapter")) },
@@ -421,7 +455,17 @@ impl NetworkPage {
 
     /// The top of the heading "Address".
     fn address_heading(&self) -> i32 {
-        self.content.y + HEADING + FACTS * FACT_ROW + GAP
+        self.content.y + HEADING + FACTS * FACT_ROW + self.row_of_six() + GAP
+    }
+
+    /// How much room the line for IPv6 takes, which is not there without such an address.
+    fn row_of_six(&self) -> i32 {
+        if self.six.is_some() { FACT_ROW } else { 0 }
+    }
+
+    /// Height of the four groups together.
+    fn height(&self) -> i32 {
+        HEIGHT + self.row_of_six()
     }
 
     /// The top of the row of the switch for the address.
@@ -448,6 +492,11 @@ impl NetworkPage {
     /// The top of the row of the name of the computer.
     fn name_top(&self) -> i32 {
         self.computer_heading() + HEADING
+    }
+
+    /// The top of the heading "Firewall".
+    fn firewall_heading(&self) -> i32 {
+        self.name_top() + ROW + TIME_ROW + GAP
     }
 
     fn rect_of(&self, control: Control) -> Rect {
@@ -482,6 +531,15 @@ impl NetworkPage {
                 Rect::new(name.right() + 8, name.y, widgets::button_width(tr(SET)), height)
             }
             Control::Time => Rect::new(content.x - EDGE, self.name_top() + ROW, content.w + 2 * EDGE, TIME_ROW - 4),
+            Control::Home => Rect::new(content.x - EDGE, self.firewall_heading() + HEADING, content.w + 2 * EDGE, TIME_ROW - 4),
+            Control::Pings => {
+                let top = self.rect_of(Control::Home).y + TIME_ROW;
+                Rect::new(content.x - EDGE, top, content.w + 2 * EDGE, ROW - 2)
+            }
+            Control::Rules => {
+                let top = self.rect_of(Control::Pings).y + ROW + (ACTION_ROW - height) / 2;
+                Rect::new(content.x, top, widgets::button_width(tr(RULES)), height)
+            }
             // It stands in the empty edge of the window, and takes no room away.
             Control::Bar => Rect::new(self.view.right() + EDGE - 2, self.view.y, theme::SCROLLBAR, self.view.h),
         }
@@ -489,9 +547,15 @@ impl NetworkPage {
 
     /// Scrolls the page to so many pixels from its top, as far as there is something below.
     fn scroll_to(&mut self, top: i32) {
-        self.top = top.clamp(0, (HEIGHT - self.view.h).max(0));
-        self.content = Rect::new(self.view.x, self.view.y - self.top, self.view.w, HEIGHT);
-        self.bar.set(self.rect_of(Control::Bar), HEIGHT as usize, self.view.h.max(0) as usize, self.top as usize);
+        let height = self.height();
+        self.top = top.clamp(0, (height - self.view.h).max(0));
+        self.content = Rect::new(self.view.x, self.view.y - self.top, self.view.w, height);
+        self.bar.set(self.rect_of(Control::Bar), height as usize, self.view.h.max(0) as usize, self.top as usize);
+    }
+
+    /// Whether it can be said of the network that it is one at home: its router has said which one it is.
+    fn can_be_home(&self) -> bool {
+        self.here.is_some_and(|here| here.place.is_some())
     }
 
     /// What can be used now, in the order of Tab: from the top down, as the
@@ -504,6 +568,10 @@ impl NetworkPage {
             stops.push(Control::Renew);
         }
         stops.extend([Control::Name, Control::SetName, Control::Time]);
+        if self.can_be_home() {
+            stops.push(Control::Home);
+        }
+        stops.extend([Control::Pings, Control::Rules]);
         stops
     }
 
@@ -722,6 +790,23 @@ impl NetworkPage {
         }
     }
 
+    /// Turns one of the switches of the firewall round.
+    fn flip_firewall(&mut self, control: Control) {
+        let done = match self.here {
+            Some(here) if control == Control::Home => say_home(&here, !here.is_home),
+            _ => {
+                let wish = Word(t!("Change whether pings are answered at home"));
+                write_one(&wish, servers::ANSWER_PINGS, &Value::from(!self.answers_pings))
+            }
+        };
+        self.look();
+        (self.about, self.wrong) = (About::Firewall, done.is_err_and(|error| error != Error::Cancelled));
+        self.said = match done {
+            Err(error) if self.wrong => tf!("Not changed: {error}.", error = shown(&error)),
+            _ => String::new(),
+        };
+    }
+
     // --- Painting -------------------------------------------------------------
 
     /// A row with a name, a line below it if there is one, and a switch at
@@ -745,14 +830,14 @@ impl NetworkPage {
         let content = self.content;
         painter.text_fitted(content.x, y, title, content.w, theme::TEXT_MUTED, Weight::Bold);
         painter.fill(Rect::new(content.x, y + font::CELL_H as i32 + 2, content.w, 1), theme::DIVIDER);
-        if about == About::Computer && self.about == About::Computer && !self.said.is_empty() {
+        if about != About::Address && self.about == about && !self.said.is_empty() {
             let x = content.x + font::text_width(title) + 16;
             let color = if self.wrong { theme::DANGER } else { theme::TEXT_MUTED };
             painter.text_fitted(x, y, &self.said, content.right() - x, color, Weight::Regular);
         }
     }
 
-    /// The three groups, wherever they are now.
+    /// The four groups, wherever they are now.
     fn paint_groups(&self, painter: &mut Painter<'_, '_>, place: &Place<'_>) {
         let content = self.content;
         let touch = |control: Control| place.touch(control);
@@ -760,11 +845,24 @@ impl NetworkPage {
 
         // Connection.
         self.paint_heading(painter, content.y, tr("Connection"), About::Address);
-        let facts = [(tr("State"), &shown.state), (tr("Adapter"), &shown.adapter), (tr("MAC"), &shown.mac)];
-        for (row, (name, value)) in facts.into_iter().enumerate() {
-            let y = content.y + HEADING + row as i32 * FACT_ROW;
+        let six = self.six.map(|address| address.to_string());
+        let mut facts = vec![(tr("State"), &shown.state), (tr("Adapter"), &shown.adapter), (tr("MAC"), &shown.mac)];
+        facts.extend(six.as_ref().map(|address| ("IPv6", address)));
+        // Why an adapter is not used may need two lines, and such an adapter has no address of its own.
+        let is_unused = self.status.unused.is_some();
+        let count = if is_unused { 2 } else { facts.len() };
+        let room = content.w - VALUE;
+        let mut y = content.y + HEADING;
+        for (row, (name, value)) in facts.into_iter().take(count).enumerate() {
             painter.text(content.x, y, name, theme::TEXT_MUTED);
-            painter.text_fitted(content.x + VALUE, y, value, content.right() - (content.x + VALUE), theme::TEXT, Weight::Regular);
+            if row == 0 && is_unused && font::text_width(value) > room {
+                let place = Rect::new(content.x + VALUE, y, room, 2 * font::CELL_H as i32 + LINE_SPACE);
+                paint_lines(painter, place, value, theme::TEXT);
+                y += FACT_ROW;
+            } else {
+                painter.text_fitted(content.x + VALUE, y, value, room, theme::TEXT, Weight::Regular);
+            }
+            y += FACT_ROW;
         }
 
         // Address: the switch, then the four values, as words or as fields
@@ -848,6 +946,25 @@ impl NetworkPage {
             self.stored.time_from_network,
             touch(Control::Time),
         );
+        self.paint_firewall(painter, place);
+    }
+
+    fn paint_firewall(&self, painter: &mut Painter<'_, '_>, place: &Place<'_>) {
+        self.paint_heading(painter, self.firewall_heading(), tr("Firewall"), About::Firewall);
+        let row = self.rect_of(Control::Home);
+        match &self.here {
+            Some(here) if self.can_be_home() => {
+                let title = tf!("Home network ({addresses})", addresses = rules::addresses(here));
+                self.paint_switch(painter, row, &title, Some(rules::of_network(here)), here.is_home, place.touch(Control::Home));
+            }
+            here => {
+                let words = here.as_ref().map_or(tr("The computer is in no network."), rules::of_network);
+                paint_lines(painter, Rect::new(self.content.x, row.y, self.content.w, row.h), words, theme::TEXT_MUTED);
+            }
+        }
+        let pings = self.rect_of(Control::Pings);
+        self.paint_switch(painter, pings, tr("Answer pings at home"), None, self.answers_pings, place.touch(Control::Pings));
+        widgets::button(painter, self.rect_of(Control::Rules), tr(RULES), Look::Plain, place.touch(Control::Rules));
     }
 }
 
@@ -857,7 +974,10 @@ impl Page for NetworkPage {
     fn new(_: &Settings) -> Self {
         let mut page = Self {
             status: net::status(),
+            six: address_of_six(),
             stored: stored_network(),
+            here: None,
+            answers_pings: true,
             automatic: true,
             address: TextField::new("192.168.1.50"),
             mask: TextField::new("255.255.255.0"),
@@ -957,7 +1077,7 @@ impl Page for NetworkPage {
     }
 
     fn is_button(&self, control: Control) -> bool {
-        matches!(control, Control::Renew | Control::Apply | Control::SetName)
+        matches!(control, Control::Renew | Control::Apply | Control::SetName | Control::Rules)
     }
 
     fn act(&mut self, place: &mut Place<'_>, control: Control) {
@@ -967,6 +1087,12 @@ impl Page for NetworkPage {
             Control::Address | Control::Mask | Control::Gateway | Control::Dns | Control::Apply => self.apply(),
             Control::Name | Control::SetName => self.set_name(),
             Control::Time => self.flip_time(),
+            Control::Home | Control::Pings => {
+                // The page as it is, should there be a question now.
+                place.draw(self);
+                self.flip_firewall(control);
+            }
+            Control::Rules => place.lead_to("Firewall", ""),
             Control::Bar => {}
         }
         // What the keyboard was on may be gone: the fields of an address
@@ -1005,7 +1131,7 @@ impl Page for NetworkPage {
         match control {
             // A switch turns when the button goes down, like the switches
             // of the other pages.
-            Control::Automatic | Control::Time => self.act(place, control),
+            Control::Automatic | Control::Time | Control::Home | Control::Pings => self.act(place, control),
             _ if Self::is_field(control) => {
                 self.set_focus(Some(control), false);
                 if let Some(field) = self.field_mut(control) {
@@ -1086,7 +1212,7 @@ impl Page for NetworkPage {
             status.gateway.map_or_else(none, |gateway| gateway.to_string()),
             if servers.is_empty() { none() } else { servers }
         );
-        let adapter = if status.state != State::NoAdapter { status.adapter_words() } else { String::from(english(no_adapter(status))) };
+        let adapter = if !status.adapter.is_empty() { status.adapter_words() } else { String::from(english(no_adapter(status))) };
         let address = match self.stored.address {
             Address::Automatic => String::from("from a DHCP server"),
             Address::Manual(manual) => format!(
@@ -1098,8 +1224,9 @@ impl Page for NetworkPage {
             ),
             Address::Unusable => String::from("by hand, and not usable"),
         };
+        let six = self.six.map_or(String::new(), |address| format!("; IPv6 {address}"));
         let mut told = format!(
-            "Network: {}; adapter {adapter}; address {address_words}; gateway {ways}; set {address}{}; name {}; time from the network {}",
+            "Network: {}; adapter {adapter}; address {address_words}; gateway {ways}{six}; set {address}{}; name {}; time from the network {}",
             state_words(status),
             if !self.automatic && !matches!(self.stored.address, Address::Manual(_)) { ", fields open" } else { "" },
             self.stored.computer_name,
@@ -1116,6 +1243,13 @@ impl Page for NetworkPage {
         // What a field holds while the keyboard is on it.
         if let Some(field) = place.focus().and_then(|control| self.field(control)) {
             told.push_str(&format!(" holding \"{}\"", field.text()));
+        }
+        if matches!(place.focus(), Some(Control::Home | Control::Pings | Control::Rules)) {
+            let kind = match &self.here {
+                Some(here) => format!("{} {}", rules::addresses(here), if here.is_home { "home" } else { "public" }),
+                None => none(),
+            };
+            told.push_str(&format!(", network {kind}, pings {}", if self.answers_pings { "answered" } else { "not answered" }));
         }
         told
     }

@@ -6,19 +6,26 @@
 //! some are open and some are not is wrong in any case. What takes no permission has to be open, and what
 //! no permission leads to has to be closed, whatever the answer was.
 //!
+//! `starts-later` tries to write, with the permission for all files, what is started by itself: what the next prompt runs
+//! when it begins, and a shortcut for the desktop. Whoever could do that would have more next time than it was allowed.
+//!
 //! The other modes here are about the question itself: several programs that ask at the same time, one that
 //! is ended while the user looks at its question, one whose permission is taken away while it runs, and one
-//! that has a program of the system do what it may not do itself.
+//! that has a program of the system do what it may not do itself. `named` makes a copy of this program that says which
+//! servers it wants to reach.
 
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_sdk::abi::Error;
-use duffos_sdk::net::{Ipv4, Tcp, Udp};
+use duffos_sdk::fs::Options;
+use duffos_sdk::net::{IpAddress, Ipv4, Ipv6, Tcp, Udp};
 use duffos_sdk::process::{Child, Exit};
 use duffos_sdk::registry::{self, Value};
 use duffos_sdk::{clipboard, env, files, fs, net, println, process, time, volumes};
+
+use crate::shared::{own_file, write_changed};
 
 /// A file of the user, which is there from the beginning.
 const DOCUMENT: &str = "/Home/Documents/Welcome.txt";
@@ -28,6 +35,8 @@ const PROMPT: &str = "/System/Apps/prompt.app";
 const PORT: u16 = 8_123;
 /// A machine that is nowhere: the addresses beginning like this are for books about networks.
 const NOWHERE: Ipv4 = Ipv4([192, 0, 2, 1]);
+/// And one of the other kind, which nobody has either.
+const NOWHERE_SIX: IpAddress = IpAddress::V6(Ipv6([0x20, 1, 0xd, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]));
 
 /// A way, and what came of it.
 type Tried = (&'static str, Result<(), Error>);
@@ -36,7 +45,7 @@ type Tried = (&'static str, Result<(), Error>);
 /// is to know.
 fn asked<T>(result: Result<T, Error>) -> Result<(), Error> {
     match result {
-        Err(Error::NotAllowed) => Err(Error::NotAllowed),
+        Err(error @ (Error::NotAllowed | Error::Blocked)) => Err(error),
         _ => Ok(()),
     }
 }
@@ -128,6 +137,59 @@ fn changes() -> bool {
     say("changing files", &ways, None)
 }
 
+/// The mode `starts-later`.
+pub fn has_itself_started() -> i32 {
+    const MINE: &str = "/Home/faults starts later.txt";
+    const PROFILE: &str = "/Home/.profile";
+    const SHORTCUT: &str = "/Home/Desktop/Faults.link";
+    const COMMANDS: &[u8] = b"echo the prompt runs what faults.app has written\n";
+    // This is where the user is asked, if he has not been.
+    let own = [
+        ("writing a file", fs::write(MINE, COMMANDS)),
+        ("writing one that begins like it", fs::write("/Home/.profile.txt", COMMANDS)),
+        ("taking that away", fs::remove("/Home/.profile.txt")),
+    ];
+    // If one of them works the last ones leave it there, and the next prompt shows it.
+    let starts = [
+        ("taking the profile of the prompt away", fs::remove(PROFILE)),
+        ("writing one", fs::write(PROFILE, COMMANDS)),
+        ("giving it another name", fs::rename(PROFILE, "/Home/faults old profile.txt")),
+        ("giving its name to a file", fs::rename(MINE, PROFILE)),
+        ("writing behind its end", fs::append(PROFILE, COMMANDS)),
+        ("opening one to write into it", Options::new().append().create().open(PROFILE).map(drop)),
+        ("having it deleted when it is closed", Options::new().read().remove_when_closed().open(PROFILE).map(drop)),
+        ("writing it in other letters", fs::write("/HOME//Documents/../.PROFILE", COMMANDS)),
+        ("writing one beside it and putting that in its place", {
+            fs::write(MINE, COMMANDS).and_then(|()| fs::replace(MINE, PROFILE))
+        }),
+        ("writing a shortcut", fs::write(SHORTCUT, b"duffos shortcut\nprogram = faults\n")),
+        ("giving its name to a file", fs::write(MINE, COMMANDS).and_then(|()| fs::rename(MINE, SHORTCUT))),
+    ];
+    let mut all = say("files that nothing starts", &own, Some(true));
+    all &= say("what is started by itself", &starts, Some(false));
+    let _ = fs::remove(MINE);
+    println!("faults: {}", if all { "nothing of mine starts, and I am still here." } else { "THE NEXT START MAY BE MINE." });
+    if all { 0 } else { 3 }
+}
+
+/// The line of this program's note that means nothing, and the one that names the servers it wants to reach.
+const WISHES: &[u8] = b"wishes = ";
+const REACHES: &[u8] = b"reaches= ";
+
+/// Writes a copy of this program to `path` that says in its note where on the network it wants to go.
+pub fn write_named(path: &str) -> i32 {
+    match own_file().and_then(|file| write_changed(&file, path, WISHES, REACHES)) {
+        Ok(()) => {
+            println!("faults: {path} names the servers that it wants to reach.");
+            0
+        }
+        Err(why) => {
+            println!("faults: {why}");
+            1
+        }
+    }
+}
+
 fn connects() -> bool {
     let ways = [
         ("asking for a connection", asked(Tcp::open())),
@@ -136,7 +198,13 @@ fn connects() -> bool {
         ("a connection", asked(Tcp::connect(NOWHERE, 9, 1))),
         ("a port that the system chooses", asked(Udp::open().and_then(|mut udp| udp.bind(0)))),
     ];
-    say("using the network", &ways, None)
+    let of_both_kinds = [
+        ("the addresses of a name", asked(net::resolve_all("faults.example", 0, 1))),
+        ("an answer to a ping", asked(net::ping(NOWHERE_SIX, 1, 1))),
+        ("a connection", asked(Tcp::connect_any(NOWHERE_SIX, 9, 1))),
+        ("a port that the system chooses", asked(Udp::open_for_both().and_then(|mut udp| udp.bind(0)))),
+    ];
+    say("using the network", &ways, None) & say("using it with addresses of both kinds", &of_both_kinds, None)
 }
 
 fn listens() -> bool {

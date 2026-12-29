@@ -11,7 +11,7 @@ use alloc::vec::Vec;
 
 use duffos_sdk::abi::{Error, PickRequest, call, pick as flags};
 use duffos_sdk::pick::{self, Wanted};
-use duffos_sdk::process::{self, Exit};
+use duffos_sdk::process::{self, Command, Exit};
 use duffos_sdk::gui::canvas::Canvas;
 use duffos_sdk::gui::painter::Painter;
 use duffos_sdk::gui::theme;
@@ -89,11 +89,23 @@ pub fn makes_a_folder(word: &str) -> i32 {
     0
 }
 
-/// Starts a program with these words, and says what it says as it does.
-pub fn starts_with(program: &str, words: &[&str]) -> i32 {
+/// The name and the value in a word such as `NAME=value`. A path with a `=` in front of it is none.
+fn variable_in<'a>(word: &&'a str) -> Option<(&'a str, &'a str)> {
+    word.split_once('=').filter(|(name, _)| !name.is_empty() && !name.contains('/'))
+}
+
+/// Starts a program with the words behind it, and says what it says as it does. In front of the program there
+/// can be variables for its environment.
+pub fn starts_with(words: &[&str]) -> i32 {
+    let variables: Vec<_> = words.iter().map_while(variable_in).collect();
+    let [program, words @ ..] = &words[variables.len()..] else {
+        println!("faults: with which program?");
+        return 1;
+    };
     let program = path_in(program);
     let words: Vec<&str> = words.iter().map(|word| path_in(word)).collect();
-    let child = match process::spawn(program, &words, true) {
+    let command = Command::new(program).args(&words).capture();
+    let child = match variables.iter().fold(command, |command, (name, value)| command.env(name, value)).start() {
         Ok(child) => child,
         Err(error) => {
             println!("faults: {program}: {}", process::describe(error));

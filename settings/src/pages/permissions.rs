@@ -51,6 +51,9 @@ const BY_PERMISSION: &str = t!("Show the permissions");
 const BY_PROGRAM: &str = t!("Show the programs");
 /// The button that takes back what was said about a program.
 const FORGET: &str = t!("Forget");
+/// The button that leads to the servers of a program, and the page they are on.
+const SERVERS: &str = t!("Servers");
+const FIREWALL: &str = "Firewall";
 /// The box for an administrator.
 const FOR_EVERYBODY: &str = t!("For everybody on this computer");
 
@@ -65,6 +68,8 @@ pub enum Part {
     OtherSide,
     /// The button back to the whole list.
     Back,
+    /// The button to the servers that the program may reach.
+    Servers,
     Everybody,
     Forget,
 }
@@ -206,6 +211,10 @@ impl Permissions {
         }
         let side = theme::CONTROL_HEIGHT;
         let mut controls = vec![(Part::Back, Rect::new(area.x, area.y, side, side))];
+        if self.has_servers() {
+            let width = widgets::button_width(tr(SERVERS));
+            controls.push((Part::Servers, Rect::new(area.right() - width, area.y, width, side)));
+        }
         if users::has_accounts() {
             let width = widgets::TICK_BOX + 8 + font::text_width(tr(FOR_EVERYBODY));
             controls.push((Part::Everybody, Rect::new(line.x, line.y + (line.h - widgets::TICK_LINE) / 2, width, widgets::TICK_LINE)));
@@ -215,6 +224,11 @@ impl Permissions {
             controls.push((Part::Forget, Rect::new(line.right() - width, line.y, width, line.h)));
         }
         controls
+    }
+
+    /// Whether the page is about a program that uses the network. Which servers it may reach is said on another page.
+    fn has_servers(&self) -> bool {
+        self.chosen().is_some_and(|program| program.asks.has(Word::Network) || program.asks.has(Word::NetworkListen))
     }
 
     fn has_forget(&self) -> bool {
@@ -374,6 +388,9 @@ impl Permissions {
         let how = match stand {
             Stand::Open if self.for_everybody => tr("Each user is asked when it is needed."),
             Stand::Open => tr("You are asked when it is needed."),
+            Stand::Yes if word == Word::Network && matches!(self.shows, Shows::Program(_)) => {
+                tr("Allowed, server by server")
+            }
             Stand::Yes => tr("Allowed"),
             Stand::No => tr("Refused"),
             Stand::NoForAll => tr("Refused for everybody"),
@@ -432,7 +449,8 @@ impl Permissions {
         let x = area.x + theme::CONTROL_HEIGHT + 10;
         painter.icon(icon, icons::SMALL, x, area.y + 6, theme::TEXT);
         let x = x + side + 8;
-        let room = area.right() - x;
+        let servers = self.controls(area).into_iter().find(|(part, _)| *part == Part::Servers);
+        let room = servers.map_or(area.right(), |(_, button)| button.x - TEXT_GAP) - x;
         painter.text_fitted(x, area.y, &name, room, theme::TEXT, Weight::Bold);
         painter.text_fitted(x, area.y + 18, &about, room, theme::TEXT_MUTED, Weight::Regular);
     }
@@ -473,6 +491,13 @@ impl Page for Permissions {
         place.redraw();
     }
 
+    fn come_for(&mut self, place: &mut Place<'_>, what: &str) {
+        if self.numbered(what).is_some() {
+            self.show(Shows::Program(String::from(what)));
+            place.focus_on(Part::List);
+        }
+    }
+
     fn read(&mut self, place: &mut Place<'_>) {
         if self.programs.is_some() {
             self.read_programs();
@@ -501,8 +526,8 @@ impl Page for Permissions {
         let controls = self.controls(place.area());
         let is_there = |part: Part| part != Part::Forget || self.can_forget();
         let buttons = controls.into_iter().map(|(part, _)| part).filter(|part| is_there(*part));
-        // The way back stands above the list, and is the last one all the same: the list is what one wants first.
-        let (back, others): (Vec<Part>, Vec<Part>) = buttons.partition(|part| *part == Part::Back);
+        // What stands above the list comes last all the same: the list is what one wants first.
+        let (back, others): (Vec<Part>, Vec<Part>) = buttons.partition(|part| matches!(part, Part::Back | Part::Servers));
         [Part::List].into_iter().chain(others).chain(back).collect()
     }
 
@@ -547,6 +572,7 @@ impl Page for Permissions {
             match part {
                 Part::OtherSide => widgets::button(painter, rect, tr(self.other_side()), Look::Plain, place.touch(part)),
                 Part::Back => widgets::icon_button(painter, rect, Icon::Back, place.touch(part)),
+                Part::Servers => widgets::button(painter, rect, tr(SERVERS), Look::Plain, place.touch(part)),
                 Part::Forget => {
                     widgets::button(painter, rect, tr(FORGET), Look::Plain, place.touch(part).disabled(!self.can_forget()));
                 }
@@ -588,7 +614,7 @@ impl Page for Permissions {
     }
 
     fn is_button(&self, part: Part) -> bool {
-        matches!(part, Part::OtherSide | Part::Back | Part::Forget)
+        matches!(part, Part::OtherSide | Part::Back | Part::Servers | Part::Forget)
     }
 
     fn act(&mut self, place: &mut Place<'_>, part: Part) {
@@ -600,6 +626,11 @@ impl Page for Permissions {
                 place.redraw();
             }
             Part::Back => self.go_back(place),
+            Part::Servers => {
+                if let Shows::Program(record) = &self.shows {
+                    place.lead_to(FIREWALL, record);
+                }
+            }
             Part::Everybody => {
                 self.for_everybody = !self.for_everybody;
                 place.redraw();

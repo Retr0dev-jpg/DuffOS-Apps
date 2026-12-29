@@ -8,8 +8,8 @@ use duffos_sdk::gui::canvas::Rect;
 use duffos_sdk::gui::icons::Icon;
 use duffos_sdk::gui::painter::Painter;
 use duffos_sdk::gui::theme;
-use duffos_sdk::gui::widgets::{self, Dialog, Look};
-use duffos_sdk::lang::{t, tf, tr, tr_name};
+use duffos_sdk::gui::widgets::{self, Look};
+use duffos_sdk::lang::{t, tr};
 use duffos_sdk::programs;
 use duffos_sdk::registry::system::Settings;
 
@@ -41,18 +41,6 @@ pub struct System;
 fn manage_rect(area: Rect) -> Rect {
     let last = switch::row(area, SWITCHES.len() - 1);
     Rect::new(area.x, last.bottom() + 10, widgets::button_width(tr(MANAGE)), theme::CONTROL_HEIGHT)
-}
-
-/// Starts the program Disks. If it has its window already, that comes to the front.
-fn manage_disks(page: &mut System, place: &mut Place<'_>) {
-    let Some(program) = programs::file_of(programs::DISKS) else {
-        return;
-    };
-    if let Err((name, why)) = files::launch(&program, None) {
-        let name = tr_name(&name);
-        let text = tf!("{name} was not started: {why}.", name = name, why = why);
-        place.tell(page, Dialog::message(&tf!("{name} could not be started", name = name), &text).warning());
-    }
 }
 
 impl page::Page for System {
@@ -100,7 +88,7 @@ impl page::Page for System {
     fn act(&mut self, place: &mut Place<'_>, part: Part) {
         match part {
             Part::Switch(switch) => switch::flip(switch, self, place),
-            Part::Disks => manage_disks(self, place),
+            Part::Disks => place.start(self, programs::DISKS, None),
         }
     }
 

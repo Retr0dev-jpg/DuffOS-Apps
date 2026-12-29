@@ -6,6 +6,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 use duffos_disks::{Image, Missing, Target};
 use duffos_sdk::files::{self, FsError, WriteMode, path};
+use duffos_sdk::fs::Options;
 
 /// A file with an image.
 pub struct ImageFile {
@@ -82,7 +83,8 @@ impl Target for NewImage {
     }
 
     fn overwrite(&mut self, at: u64, data: &[u8]) -> Result<(), FsError> {
-        files::overwrite(&self.unfinished, at, data)
+        let file = Options::new().write().open(&self.unfinished);
+        file.and_then(|file| file.write_all_at(at, data)).map_err(files::error)
     }
 
     fn finish(&mut self, missing: &Missing) -> Result<(), FsError> {

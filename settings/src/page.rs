@@ -19,14 +19,14 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 
-use duffos_sdk::env;
+use duffos_sdk::{env, programs};
 use duffos_sdk::gui::canvas::{Canvas, Rect};
 use duffos_sdk::gui::icons::Icon;
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
 use duffos_sdk::gui::painter::Painter;
 use duffos_sdk::gui::widgets::{Chooser, Dialog, Touch};
 use duffos_sdk::gui::window::Window;
-use duffos_sdk::lang::tr;
+use duffos_sdk::lang::{tf, tr, tr_name};
 use duffos_sdk::registry::system::Settings;
 
 use crate::frame::Frame;
@@ -97,6 +97,9 @@ pub trait Page {
     /// The user has come to this page: nothing of an earlier visit is
     /// still said.
     fn enter(&mut self, _place: &mut Place<'_, Self::Part>) {}
+
+    /// Another page has led the user here ([`Place::lead_to`]), for `what`. The page has been entered already.
+    fn come_for(&mut self, _place: &mut Place<'_, Self::Part>, _what: &str) {}
 
     /// The window has come to the front or left it: reads again what may
     /// have been changed elsewhere, whether the page shows or not. (The
@@ -245,6 +248,30 @@ impl<Part: Copy + PartialEq + fmt::Debug> Place<'_, Part> {
         }
     }
 
+    /// Reads the settings again: something else than [`Place::change`] has changed them.
+    pub fn read_settings(&mut self) {
+        self.frame.read_again();
+    }
+
+    /// Starts a program that comes with the system, with a file for it to open if there is one. Says so if
+    /// it was not started.
+    pub fn start(&mut self, page: &mut dyn Page<Part = Part>, id: &str, file: Option<&str>) {
+        let Some(program) = programs::file_of(id) else {
+            return;
+        };
+        if let Err((name, why)) = files::launch(&program, file) {
+            let name = tr_name(&name);
+            let text = tf!("{name} was not started: {why}.", name = name, why = why);
+            self.tell(page, Dialog::message(&tf!("{name} could not be started", name = name), &text).warning());
+        }
+    }
+
+    /// Shows another page as soon as this one is done with what it is doing: the one with this title, and on it
+    /// `what`, if it knows something by that name.
+    pub fn lead_to(&mut self, title: &'static str, what: &str) {
+        self.frame.wish_for(title, what);
+    }
+
     /// Shows a dialog over the window as it is, and returns the number of
     /// the button that was chosen.
     pub fn tell(&mut self, page: &mut dyn Page<Part = Part>, mut dialog: Dialog) -> usize {
@@ -334,6 +361,7 @@ pub trait Held {
     fn icon(&self) -> Icon;
     fn every_ms(&self) -> Option<u64>;
     fn enter(&mut self, frame: &mut Frame);
+    fn come_for(&mut self, frame: &mut Frame, what: &str);
     fn read(&mut self, frame: &mut Frame);
     fn tick(&mut self, frame: &mut Frame);
     fn draw(&mut self, frame: &mut Frame);
@@ -401,6 +429,12 @@ impl<P: Page> Held for Holder<P> {
         place.redraw();
         page.enter(&mut place);
         page.arrange(&mut place);
+    }
+
+    fn come_for(&mut self, frame: &mut Frame, what: &str) {
+        let (page, mut place) = self.both(frame);
+        page.come_for(&mut place, what);
+        place.redraw();
     }
 
     fn read(&mut self, frame: &mut Frame) {

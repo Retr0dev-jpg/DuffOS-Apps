@@ -6,7 +6,7 @@ publish.workspace = true
 description = "Fetches programs and new versions of DuffOS, takes one from the file it comes in, and goes back to the one before: a program of DuffOS."
 
 [dependencies]
-duffos-sdk = { workspace = true, features = ["gui", "catalogue"] }
+duffos-sdk = { workspace = true, features = ["gui", "catalogue", "permissions"] }
 # The shortcut that puts a new program on the desktop.
 duffos-desk = { workspace = true }
 # The words for several things in a question.

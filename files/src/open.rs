@@ -9,13 +9,14 @@
 use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::String;
+use alloc::vec::Vec;
 
 use duffos_desk::shortcut::{self, Points};
 use duffos_sdk::files::{self as fs, FsError, Metadata, path};
 use duffos_sdk::gui::widgets;
 use duffos_sdk::lang::{self, t, tf, tr};
-use duffos_sdk::process;
-use duffos_sdk::programs::{self, Content, types};
+use duffos_sdk::process::{self, Command};
+use duffos_sdk::programs::{self, Content, PROMPT, types};
 
 use crate::act::{missing_disk, said_path};
 use crate::kinds::{Kinds, SAMPLE_BYTES, Shown, Unreadable, holds, read_shortcut};
@@ -289,15 +290,21 @@ fn follow(kinds: &mut Kinds, target: &str, name: &str, steps: usize) -> Result<O
 }
 
 /// Starts a program: for itself, or with a `file` to open. The program is
-/// let go of at once. Returns what the program calls itself; if it could not
+/// let go of at once. One that belongs into the Command Prompt is run by a new prompt, in the folder of the
+/// file. Returns what the program calls itself; if it could not
 /// be started, what it calls itself and why not, in the words of the system.
 pub fn launch(program: &str, file: Option<&str>) -> Result<String, (String, String)> {
-    let title = programs::about(program).map_or_else(|_| String::from(path::file_name(program).unwrap_or(program)), |about| about.name);
-    let arguments: &[&str] = match &file {
-        Some(file) => core::slice::from_ref(file),
-        None => &[],
+    let about = programs::about(program);
+    let prompt = about.as_ref().is_ok_and(|about| about.is_for_the_prompt).then(|| programs::file_of(PROMPT)).flatten();
+    let title = about.map_or_else(|_| String::from(path::file_name(program).unwrap_or(program)), |about| about.name);
+    let started = match &prompt {
+        Some(prompt) => {
+            let words: Vec<&str> = [program].into_iter().chain(file).collect();
+            Command::new(prompt).args(&words).folder(file.map_or(path::ROOT, path::parent)).start_detached()
+        }
+        None => process::spawn_detached(program, file.as_slice()),
     };
-    match process::spawn_detached(program, arguments) {
+    match started {
         Ok(_) => Ok(title),
         Err(error) => Err((title, process::describe(error))),
     }

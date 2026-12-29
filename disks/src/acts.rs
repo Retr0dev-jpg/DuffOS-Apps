@@ -6,13 +6,13 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, Ordering};
 
-use check::{Findings, NotBegun};
+use check::{Findings, NotBegun, Refused};
 use drives::disks::{is_carried, model_of, name_of};
 use duffos_disks::{Failed, Left, Made, Obstacle, Plan, Wish, Why, Writing, can, is_not_ours, is_the_word, word};
 use duffos_fs::VolumeKind;
 use duffos_fs::probe::Content;
 use duffos_sdk::disk::{Disk, NotTaken};
-use duffos_sdk::files::{self, FsError, path};
+use duffos_sdk::files::{self, path};
 use duffos_sdk::gui::icons::Icon;
 use duffos_sdk::gui::keyboard::Key;
 use duffos_sdk::gui::menu::MenuItem;
@@ -151,7 +151,7 @@ pub struct Errand {
     volume: Volume,
     /// It is closed, to be taken out. Otherwise it is opened, to be looked at for damage.
     ejects: bool,
-    asked: Asked<Result<(), FsError>>,
+    asked: Asked<Result<(), Refused>>,
 }
 
 /// The window waits so long for a volume before it goes on without its answer.
@@ -890,7 +890,7 @@ impl App {
     /// Has a volume do something on a thread.
     fn send(&mut self, volume: Volume, ejects: bool) {
         let (poster, id) = (self.window.poster(), volume.id);
-        let ask = move || if ejects { volumes::take_out(id) } else { volumes::open(id) }.map_err(files::error);
+        let ask = move || if ejects { volumes::take_out(id) } else { volumes::open(id) }.map_err(Refused::of);
         let mut asked = Asked::send(ask, move || {
             // The window looks by itself now and then.
             let _ = poster.post(0);
@@ -947,7 +947,7 @@ impl App {
             Ok(()) => self.say(tr("The disk is checked when the computer starts the next time.").into()),
             Err(Error::Cancelled) => self.say(tr("No administrator has allowed it.").into()),
             Err(error) => {
-                self.ask(check::not_begun(volume, files::error(error)));
+                self.ask(check::not_begun(volume, &Refused::of(error)));
             }
         }
     }
@@ -972,19 +972,20 @@ impl App {
         is_new
     }
 
-    fn has_answered(&mut self, volume: Volume, ejects: bool, result: Result<(), FsError>) {
+    fn has_answered(&mut self, volume: Volume, ejects: bool, result: Result<(), Refused>) {
         self.look(None);
         match result {
             Ok(()) if ejects => self.say_farewell(volume.disk, tf!("The disk {disk} was closed.", disk = volume.title())),
             Ok(()) => self.begin_check(&volume, false),
-            Err(error) if error == files::error(Error::DiskRemoved) => {
+            Err(why) if why.error == files::error(Error::DiskRemoved) => {
                 self.say_farewell(volume.disk, tf!("The disk {disk} was taken out.", disk = volume.title()));
             }
-            Err(error) if ejects => {
-                self.ask(check::not_ejected(&volume, error));
+            Err(why) if ejects => {
+                self.ask(check::not_ejected(&volume, &why));
             }
-            Err(error) => {
-                self.ask(Dialog::message(&tf!("{disk} was not opened", disk = volume.title()), explain(error)).warning());
+            Err(why) => {
+                let title = tf!("{disk} was not opened", disk = volume.title());
+                self.ask(Dialog::message(&title, explain(why.error)).warning());
             }
         }
     }
@@ -998,8 +999,8 @@ impl App {
                 test_line!("disks", "no administrator has allowed it");
                 return self.say(tr("No administrator has allowed it.").into());
             }
-            Err(NotBegun::Error(error)) => {
-                self.ask(check::not_begun(volume, error));
+            Err(NotBegun::Refused(why)) => {
+                self.ask(check::not_begun(volume, &why));
                 return;
             }
             Ok(()) => {}

@@ -87,6 +87,23 @@ pub fn opens_and_closes() -> i32 {
     }
 }
 
+/// Opens a window and closes it again. Returns whether both was done.
+pub fn opens_and_closes_one() -> bool {
+    // The first one is the main window of the program, and stays as long as it runs.
+    static HAS_MAIN: AtomicBool = AtomicBool::new(false);
+    if !HAS_MAIN.swap(true, Ordering::Relaxed) && open(&SMALL).is_err() {
+        return false;
+    }
+    loop {
+        match open(&SMALL) {
+            Ok(window) => return close(window).is_ok(),
+            // The desktop still has the ones before.
+            Err(Error::TooManyWindows) if time::sleep_ms(5).is_ok() => {}
+            Err(_) => return false,
+        }
+    }
+}
+
 /// Waits for what happens next to a window. Returns the numbers of the event.
 fn next_event(window: u32) -> Result<[u32; EVENT_BYTES / 4], Error> {
     let mut record = [0u32; EVENT_BYTES / 4];

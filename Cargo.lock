@@ -244,15 +244,21 @@ dependencies = [
 
 [[package]]
 name = "clock"
-version = "2.0.0"
+version = "2.2.0"
 dependencies = [
+ "clock-alarms",
  "duffos-sdk",
 ]
 
 [[package]]
+name = "clock-alarms"
+version = "0.6.0"
+
+[[package]]
 name = "clock-seconds"
-version = "2.1.0"
+version = "2.3.0"
 dependencies = [
+ "clock-alarms",
  "duffos-sdk",
 ]
 
@@ -267,6 +273,13 @@ name = "const-oid"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
+
+[[package]]
+name = "copies"
+version = "0.6.0"
+dependencies = [
+ "duffos-sdk",
+]
 
 [[package]]
 name = "core_maths"
@@ -592,6 +605,17 @@ name = "duffos-lang"
 version = "0.6.0"
 
 [[package]]
+name = "duffos-libc"
+version = "0.6.0"
+dependencies = [
+ "duffos-sdk",
+]
+
+[[package]]
+name = "duffos-licences"
+version = "0.6.0"
+
+[[package]]
 name = "duffos-media"
 version = "0.6.0"
 dependencies = [
@@ -625,6 +649,8 @@ dependencies = [
  "duffos-fs",
  "duffos-gfx",
  "duffos-lang",
+ "duffos-net",
+ "duffos-registry",
 ]
 
 [[package]]
@@ -1221,7 +1247,7 @@ dependencies = [
 
 [[package]]
 name = "peek"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "duffos-sdk",
 ]
@@ -1954,8 +1980,13 @@ dependencies = [
 name = "xtask"
 version = "0.6.0"
 dependencies = [
+ "duffos-abi",
+ "duffos-archive",
+ "duffos-exe",
  "duffos-lang",
+ "duffos-licences",
  "duffos-pack",
+ "duffos-permits",
 ]
 
 [[package]]

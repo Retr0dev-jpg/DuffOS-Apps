@@ -1,6 +1,6 @@
 //! The page "Power" of Settings: how full the battery is, how bright the
 //! screen, what the computer does when its button is pressed or its lid is
-//! closed, and how warm it is.
+//! closed, how fast its processor is to be, and how warm it is.
 //!
 //! Each of these is a block of its own, and there is one for what the computer
 //! has: a computer on a desk shows the button alone. Where the window is too
@@ -22,8 +22,8 @@ use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{Dialog, Scrollbar};
 use duffos_sdk::lang::{shown, t, tf, tr};
-use duffos_sdk::power::{self, Battery, Contents, Degrees, Level, Status};
-use duffos_sdk::registry::system::{PowerAction, Settings};
+use duffos_sdk::power::{self, Battery, Contents, Degrees, Level, Speed, Status};
+use duffos_sdk::registry::system::{Pace, PowerAction, Settings};
 
 use crate::page::{self, Page, Press, beside};
 use crate::switch::{self, SWITCH_ROW, Switch, yes_no};
@@ -59,50 +59,63 @@ const BESIDE_THE_SIGN: [Switch; 1] = [Switch {
 enum Block {
     Battery,
     Brightness,
-    /// What happens to the computer, and what it does then.
-    Event(Event),
+    /// Something with a few words to choose from.
+    Choice(Choice),
     Percentage,
     Temperature,
 }
 
-/// What a user does to a computer without the keyboard.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Event {
+/// What is chosen by one of a few words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Choice {
+    /// What the computer does when this happens to it.
     Button,
     Lid,
+    /// What matters more in the processor.
+    Processor,
 }
 
-impl Event {
-    /// In English.
+impl Choice {
+    /// What it is about, in English.
     fn words(self) -> &'static str {
         match self {
-            Event::Button => t!("When the power button is pressed"),
-            Event::Lid => t!("When the lid is closed"),
+            Choice::Button => t!("When the power button is pressed"),
+            Choice::Lid => t!("When the lid is closed"),
+            Choice::Processor => t!("Processor"),
         }
     }
 
-    fn action(self, settings: &Settings) -> PowerAction {
+    /// The words to choose from, in the language in use.
+    fn options(self) -> Vec<&'static str> {
         match self {
-            Event::Button => settings.power_button,
-            Event::Lid => settings.lid,
+            Choice::Button | Choice::Lid => PowerAction::ALL.map(action_words).to_vec(),
+            Choice::Processor => Speed::ALL.map(|speed| tr(speed.word())).to_vec(),
         }
     }
 
-    fn set(self, settings: &mut Settings, action: PowerAction) {
+    /// Which of them is chosen, and what the registry calls it.
+    fn chosen(self, settings: &Settings) -> (usize, &'static str) {
+        let action = |action| (place_in(&PowerAction::ALL, action), action.name());
         match self {
-            Event::Button => settings.power_button = action,
-            Event::Lid => settings.lid = action,
+            Choice::Button => action(settings.power_button),
+            Choice::Lid => action(settings.lid),
+            Choice::Processor => (place_in(&Pace::ALL, settings.pace), settings.pace.name()),
+        }
+    }
+
+    /// Chooses the one at `place`.
+    fn choose(self, settings: &mut Settings, place: usize) {
+        match self {
+            Choice::Button => settings.power_button = PowerAction::ALL[place],
+            Choice::Lid => settings.lid = PowerAction::ALL[place],
+            Choice::Processor => settings.pace = Pace::ALL[place],
         }
     }
 }
 
-impl core::fmt::Debug for Event {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.write_str(match self {
-            Event::Button => "Button",
-            Event::Lid => "Lid",
-        })
-    }
+/// Where in `all` the value `one` is.
+fn place_in<T: PartialEq>(all: &[T], one: T) -> usize {
+    all.iter().position(|other| *other == one).unwrap_or(0)
 }
 
 /// What the computer can do then, in the language in use.
@@ -116,10 +129,10 @@ fn action_words(action: PowerAction) -> &'static str {
 #[derive(Clone, Copy, PartialEq)]
 pub enum Part {
     Brightness,
-    /// The words to choose from for an event.
-    Actions(Event),
+    /// The words to choose from.
+    Options(Choice),
     /// One of them, under the pointer.
-    Action(Event, PowerAction),
+    Option(Choice, usize),
     Switch(Switch),
     Bar,
 }
@@ -128,7 +141,7 @@ impl core::fmt::Debug for Part {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Part::Brightness => f.write_str("Brightness"),
-            Part::Actions(event) | Part::Action(event, _) => write!(f, "{event:?}"),
+            Part::Options(choice) | Part::Option(choice, _) => write!(f, "{choice:?}"),
             Part::Switch(switch) => write!(f, "{switch:?}"),
             Part::Bar => f.write_str("Bar"),
         }
@@ -157,13 +170,12 @@ fn track_rect(block: Rect) -> Rect {
     Rect::new(block.x + left, block.y + (theme::CONTROL_HEIGHT - TRACK.1) / 2, width, TRACK.1)
 }
 
-/// The words for an event, each with its place in the block.
-fn action_rects(block: Rect) -> impl Iterator<Item = (PowerAction, Rect)> {
-    PowerAction::ALL.into_iter().scan(block.x, move |x, action| {
-        let width = font::text_width(action_words(action)) + 2 * WORD_ROOM;
-        let rect = Rect::new(*x, block.y + LINE + 4, width, theme::CONTROL_HEIGHT);
+/// The words to choose from, each with its place in the block.
+fn option_rects(choice: Choice, block: Rect) -> impl Iterator<Item = (&'static str, Rect)> {
+    choice.options().into_iter().scan(block.x, move |x, words| {
+        let rect = Rect::new(*x, block.y + LINE + 4, font::text_width(words) + 2 * WORD_ROOM, theme::CONTROL_HEIGHT);
         *x = rect.right();
-        Some((action, rect))
+        Some((words, rect))
     })
 }
 
@@ -181,8 +193,9 @@ impl Power {
         let all = [
             (Block::Battery, self.status.has_battery),
             (Block::Brightness, self.status.has_brightness),
-            (Block::Event(Event::Button), self.status.has_button),
-            (Block::Event(Event::Lid), self.status.lid_closed.is_some()),
+            (Block::Choice(Choice::Button), self.status.has_button),
+            (Block::Choice(Choice::Lid), self.status.lid_closed.is_some()),
+            (Block::Choice(Choice::Processor), self.status.speed.is_some()),
             (Block::Percentage, self.status.has_battery),
             (Block::Temperature, self.status.temperature.is_some()),
         ];
@@ -194,7 +207,8 @@ impl Power {
         match block {
             Block::Battery => LINE + 4 + BATTERY_BAR.1 + 8 + self.batteries.len() as i32 * LINE,
             Block::Brightness => theme::CONTROL_HEIGHT,
-            Block::Event(_) => LINE + 4 + theme::CONTROL_HEIGHT,
+            Block::Choice(Choice::Processor) => LINE + 4 + theme::CONTROL_HEIGHT + 8 + CELL_H as i32,
+            Block::Choice(_) => LINE + 4 + theme::CONTROL_HEIGHT,
             // The rows of the switches have the room below them already.
             Block::Percentage => SWITCH_ROW - GAP,
             Block::Temperature => CELL_H as i32,
@@ -298,27 +312,49 @@ impl Power {
         }
     }
 
-    fn paint_event(&self, painter: &mut Painter<'_, '_>, area: Rect, event: Event, place: &Place<'_>) {
-        painter.text_fitted(area.x, area.y, tr(event.words()), area.w, theme::TEXT, Weight::Regular);
-        let chosen = event.action(place.settings());
-        let right = action_rects(area).last().map_or(area.x, |(_, rect)| rect.right());
+    fn paint_choice(&self, painter: &mut Painter<'_, '_>, area: Rect, choice: Choice, place: &Place<'_>) {
+        painter.text_fitted(area.x, area.y, tr(choice.words()), area.w, theme::TEXT, Weight::Regular);
+        let (chosen, _) = choice.chosen(place.settings());
+        let right = option_rects(choice, area).last().map_or(area.x, |(_, rect)| rect.right());
         let group = Rect::new(area.x, area.y + LINE + 4, right - area.x, theme::CONTROL_HEIGHT);
         painter.panel(group, theme::RADIUS_CONTROL, theme::SURFACE, theme::BORDER);
-        for (action, rect) in action_rects(area) {
-            let color = if action == chosen {
+        for (option, (words, rect)) in option_rects(choice, area).enumerate() {
+            let color = if option == chosen {
                 painter.round(rect.inset(2), theme::RADIUS_CONTROL - 1, theme::ACCENT);
                 theme::ON_ACCENT
             } else {
-                if place.is_over(Part::Action(event, action)) {
+                if place.is_over(Part::Option(choice, option)) {
                     painter.round(rect.inset(2), theme::RADIUS_CONTROL - 1, theme::HOVER);
                 }
                 theme::TEXT
             };
-            painter.text(rect.x + WORD_ROOM, text_y(rect), action_words(action), color);
+            painter.text(rect.x + WORD_ROOM, text_y(rect), words, color);
         }
-        if place.keyboard_on() == Some(Part::Actions(event)) {
+        if place.keyboard_on() == Some(Part::Options(choice)) {
             painter.stroke(group.inset(-3), theme::RADIUS_CONTROL + 3, theme::ACCENT_MARK);
         }
+        if choice == Choice::Processor {
+            let hint = if self.saves_for_now(place.settings()) {
+                tr("Saving now: low battery, or too hot.")
+            } else {
+                tr("Saving uses less power, Fast uses more.")
+            };
+            painter.text_fitted(area.x, group.bottom() + 8, hint, area.w, theme::TEXT_MUTED, Weight::Regular);
+        }
+    }
+
+    /// The processor saves power although something else is chosen.
+    fn saves_for_now(&self, settings: &Settings) -> bool {
+        self.status.speed == Some(Speed::Saving) && settings.pace != Pace::Saving
+    }
+
+    /// Chooses the word at `option`.
+    fn choose(&mut self, place: &mut Place<'_>, choice: Choice, option: usize) {
+        if choice == Choice::Processor {
+            // So it is from now on. If the system knows better, the next look says so.
+            self.status.speed = Some(Speed::ALL[option]);
+        }
+        place.change(self, |settings| choice.choose(settings, option));
     }
 }
 
@@ -379,7 +415,7 @@ impl Page for Power {
     fn stops(&self, _: &Place<'_>) -> Vec<Part> {
         let stop = |block| match block {
             Block::Brightness => Some(Part::Brightness),
-            Block::Event(event) => Some(Part::Actions(event)),
+            Block::Choice(choice) => Some(Part::Options(choice)),
             Block::Percentage => Some(Part::Switch(BESIDE_THE_SIGN[0])),
             Block::Battery | Block::Temperature => None,
         };
@@ -391,7 +427,7 @@ impl Page for Power {
         let blocks = self.blocks();
         let of = |block: &Block| match (block, part) {
             (Block::Brightness, Part::Brightness) | (Block::Percentage, Part::Switch(_)) => true,
-            (Block::Event(event), Part::Actions(other)) => *event == other,
+            (Block::Choice(choice), Part::Options(other)) => *choice == other,
             _ => false,
         };
         let Some(at) = blocks.iter().position(of) else {
@@ -414,9 +450,9 @@ impl Page for Power {
                 let reach = Rect::new(track.x - 6, area.y, track.w + 12, area.h);
                 reach.contains(x, y).then_some(Part::Brightness)
             }
-            Block::Event(event) => {
-                let found = action_rects(area).find(|(_, rect)| rect.contains(x, y));
-                found.map(|(action, _)| Part::Action(event, action))
+            Block::Choice(choice) => {
+                let found = option_rects(choice, area).position(|(_, rect)| rect.contains(x, y));
+                found.map(|option| Part::Option(choice, option))
             }
             Block::Percentage => switch::at(&BESIDE_THE_SIGN, area, x, y).map(Part::Switch),
             Block::Battery | Block::Temperature => None,
@@ -429,7 +465,7 @@ impl Page for Power {
             match block {
                 Block::Battery => self.paint_battery(painter, area),
                 Block::Brightness => self.paint_brightness(painter, area, place),
-                Block::Event(event) => self.paint_event(painter, area, event, place),
+                Block::Choice(choice) => self.paint_choice(painter, area, choice, place),
                 Block::Percentage => {
                     switch::paint(painter, &BESIDE_THE_SIGN, area, place.settings(), |switch| place.touch(Part::Switch(switch)));
                 }
@@ -464,8 +500,9 @@ impl Page for Power {
                     None => String::from("battery without values, "),
                 },
                 Block::Brightness => format!("brightness {} %, ", self.status.brightness.unwrap_or(0)),
-                Block::Event(event) => {
-                    format!("{} {}, ", format!("{event:?}").to_ascii_lowercase(), event.action(settings).name())
+                Block::Choice(choice) => {
+                    let for_now = if choice == Choice::Processor && self.saves_for_now(settings) { " (saving for now)" } else { "" };
+                    format!("{} {}{for_now}, ", format!("{choice:?}").to_ascii_lowercase(), choice.chosen(settings).1)
                 }
                 Block::Percentage => format!("per cent beside the sign {}, ", yes_no(settings.battery_percentage)),
                 Block::Temperature => format!("{}, ", Degrees(self.status.temperature.unwrap_or_default())),
@@ -501,11 +538,12 @@ impl Page for Power {
                 let brighter = matches!(key.key, Key::Right | Key::Up);
                 self.changed_brightness(place, power::step_brightness(brighter));
             }
-            Part::Actions(event) => {
-                let action = beside(&PowerAction::ALL, event.action(place.settings()), forward);
-                place.change(self, |settings| event.set(settings, action));
+            Part::Options(choice) => {
+                let options: Vec<usize> = (0..choice.options().len()).collect();
+                let option = beside(&options, choice.chosen(place.settings()).0, forward);
+                self.choose(place, choice, option);
             }
-            Part::Action(..) | Part::Switch(_) | Part::Bar => {}
+            Part::Option(..) | Part::Switch(_) | Part::Bar => {}
         }
     }
 
@@ -516,9 +554,9 @@ impl Page for Power {
                 self.asked = None;
                 self.follow(place, press.x);
             }
-            Part::Action(event, action) => {
-                place.focus_on(Part::Actions(event));
-                place.change(self, |settings| event.set(settings, action));
+            Part::Option(choice, option) => {
+                place.focus_on(Part::Options(choice));
+                self.choose(place, choice, option);
             }
             Part::Switch(_) => {
                 place.focus_on(part);
@@ -529,7 +567,7 @@ impl Page for Power {
                     self.scroll_to(top);
                 }
             }
-            Part::Actions(_) => {}
+            Part::Options(_) => {}
         }
     }
 

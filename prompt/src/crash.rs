@@ -39,6 +39,7 @@
 //!   screen and signs out (`users.rs`),
 //! * `crash volumes`, and more words behind it: opens and closes volumes, and asks for what
 //!   nobody gets (`mounts.rs`),
+//! * `crash files`, and more words behind it: keeps a file open (`held.rs`),
 //! * `crash hang`: asks for a shutdown and never reacts again,
 //! * `crash stall`: never reacts again, and that is all,
 //! * `crash program`: this program writes to memory that is not there,
@@ -65,6 +66,12 @@
 //!   in them,
 //! * `crash keys`: the desktop tells the tests how long it took, since the last time,
 //!   from a key, a click or a movement of the mouse to the screen,
+//! * `crash speed`: from now on it is as if the processors could be told what matters more to
+//!   them, speed or power that is saved,
+//! * `crash idle`: how often the timers of all processors interrupt in a second while this
+//!   program waits, and whether the clock goes on meanwhile as the time-stamp counter does,
+//! * `crash waits`: several threads wait for times of all lengths, and work for a moment in
+//!   between: how many of the waits were too long,
 //! * `crash shares` and `crash shares work`: how the processors were shared out among the
 //!   programs for three seconds, in which this one sleeps or computes,
 //! * `crash shares most`: which program had the most of the processors in each second of the
@@ -105,17 +112,31 @@ use duffos_sdk::system::{self, test};
 use duffos_sdk::{Error, env, mem, sys, thread, time};
 use duffos_shell::Env;
 
-use crate::{PROGRAM_WAIT_MS, Session, disks, firmware, memory, mounts, update, usb, users, way};
+use crate::{Session, disks, firmware, held, memory, mounts, update, usb, users, way};
 
 /// How long the memory of something that is over may take to come back, and how often is looked.
 const COMES_BACK_MS: u64 = 2_000;
 const COMES_BACK_LOOK_MS: u64 = 20;
-/// How long one run of `crash programs` may take, in milliseconds. One that starts hundreds of
-/// programs itself needs half a minute where the processors are only imitated.
-const RUN_MS: u64 = 90_000;
+/// How long one run of `crash programs` may take, in milliseconds: this is only for a program that
+/// never ends. One that starts more than a thousand programs itself needs over two minutes where the
+/// processors are only imitated and the computer has other work as well.
+const RUN_MS: u64 = 300_000;
 /// How long a run that was ended has for being over, in milliseconds.
 const END_MS: u64 = 5000;
+/// How often it is looked whether Ctrl+C was pressed meanwhile, in milliseconds.
+const RUN_LOOK_MS: u64 = 50;
 
+/// For how long `crash idle` waits, in seconds.
+const IDLE_S: u64 = 10;
+/// How many threads `crash waits` has, for how long they go on, and for how long each of them
+/// works between two waits, in milliseconds.
+const WAITERS: u64 = 4;
+const WAITS_MS: u64 = 10_000;
+const WORKS_MS: u64 = 3;
+/// The longest of those waits, and how late is too late: a wait takes two ticks more than was
+/// asked for, and somebody else may have the processor.
+const LONGEST_WAIT_MS: u64 = 500;
+const LATE_MS: u64 = 100;
 /// For how long `crash shares` looks, in milliseconds.
 const SHARES_MS: u64 = 3000;
 /// How many times `crash shares most` looks, and for how long each time, in milliseconds.
@@ -145,6 +166,81 @@ fn refused(session: &mut Session, command: &str, error: Error) {
     session.print(&format!("{command}: {}\n", error.message()));
 }
 
+/// For some seconds after the start nobody knows yet how fast the time-stamp counter is.
+fn until_the_counter_is_known() -> Result<(), Error> {
+    while test::counter_ms() == Err(Error::Busy) {
+        time::sleep_ms(200)?;
+    }
+    Ok(())
+}
+
+/// Waits, and says what the timers and the clock have done meanwhile.
+fn waits(session: &mut Session) -> Result<(), Error> {
+    let look = || Ok::<_, Error>((test::timer_interrupts()?, time::uptime_ms(), test::counter_ms()?));
+    until_the_counter_is_known()?;
+    let before = look()?;
+    time::sleep_ms(IDLE_S * 1000)?;
+    let after = look()?;
+    session.print(&format!(
+        "The timers interrupt {} times in a second. The clock went on by {} ms, the counter by {} ms.\n",
+        (after.0 - before.0).div_ceil(IDLE_S),
+        after.1 - before.1,
+        after.2 - before.2
+    ));
+    Ok(())
+}
+
+/// How the waits of [`WAITERS`] went: how many there were, how many of them were too long by more
+/// than [`LATE_MS`], and by how much the worst was.
+#[derive(Clone, Copy, Default)]
+struct Waited {
+    count: u64,
+    late: u64,
+    worst_ms: u64,
+}
+
+/// Several threads wait again and again, each for another time, and work for a moment in between.
+/// So now nobody has anything to do, and now one processor has while the others rest. How long
+/// each wait was is asked of the time-stamp counter: the clock may be the one that is wrong.
+fn wait_in_turns(session: &mut Session) -> Result<(), Error> {
+    until_the_counter_is_known()?;
+    let end = test::counter_ms()? + WAITS_MS;
+    let wait = move |number: u64| -> Result<Waited, Error> {
+        let mut waited = Waited::default();
+        let mut wanted = 10 + 40 * number;
+        loop {
+            let began = test::counter_ms()?;
+            if began >= end {
+                return Ok(waited);
+            }
+            time::sleep_ms(wanted)?;
+            let ended = test::counter_ms()?;
+            let late = (ended - began).saturating_sub(wanted);
+            waited.count += 1;
+            waited.late += u64::from(late > LATE_MS);
+            waited.worst_ms = waited.worst_ms.max(late);
+            while test::counter_ms()? < ended + WORKS_MS {
+                core::hint::spin_loop();
+            }
+            // As good as any other, and never the same for two of them for long.
+            wanted = 10 + (wanted * 71 + 13 * number + 7) % (LONGEST_WAIT_MS - 10);
+        }
+    };
+    let threads: Vec<_> = (0..WAITERS).map(|number| thread::spawn("waits", move || wait(number))).collect();
+    let mut all = Waited::default();
+    for thread in threads {
+        let waited = thread?.join()?;
+        all.count += waited.count;
+        all.late += waited.late;
+        all.worst_ms = all.worst_ms.max(waited.worst_ms);
+    }
+    session.print(&format!(
+        "{} waits of {WAITERS} threads: {} were more than {LATE_MS} ms too long, the worst {} ms.\n",
+        all.count, all.late, all.worst_ms
+    ));
+    Ok(())
+}
+
 /// Never comes back, and never asks the system for anything: what a
 /// program looks like that has stopped working.
 fn stall() -> ! {
@@ -169,6 +265,10 @@ pub fn command(line: &str, session: &mut Session) -> bool {
     }
     if let Some(words) = line.strip_prefix("crash firmware") {
         firmware::command(words, session);
+        return true;
+    }
+    if let Some(words) = line.strip_prefix("crash files ") {
+        held::command(words, session);
         return true;
     }
     if let Some(words) = line.strip_prefix("crash disks") {
@@ -285,7 +385,9 @@ pub fn command(line: &str, session: &mut Session) -> bool {
         "crash picture" => pictures(session),
         "crash menu" => {
             let items = [(1, "One"), (2, "Two")].map(|(id, text)| MenuItem::new(id, text));
-            session.terminal.window().popup_menu(i32::MAX, i32::MIN, items.into());
+            if let Some(window) = session.terminal.window() {
+                window.popup_menu(i32::MAX, i32::MIN, items.into());
+            }
         }
         "crash event" => match waits_for_an_event(session) {
             Ok(()) => session.print("I waited nearly for ever, until something came.\n"),
@@ -293,6 +395,20 @@ pub fn command(line: &str, session: &mut Session) -> bool {
         },
         "crash keys" => {
             if let Err(error) = test::tell_ways_to_the_screen() {
+                refused(session, line, error);
+            }
+        }
+        "crash speed" => match test::pretend_speed() {
+            Ok(()) => session.print("The processors can be told how fast to be now, as far as anybody can see.\n"),
+            Err(error) => refused(session, line, error),
+        },
+        "crash idle" => {
+            if let Err(error) = waits(session) {
+                refused(session, line, error);
+            }
+        }
+        "crash waits" => {
+            if let Err(error) = wait_in_turns(session) {
                 refused(session, line, error);
             }
         }
@@ -495,9 +611,9 @@ fn start_many(session: &mut Session, count: usize, path: &str, argument: Option<
         let child = process::spawn(&path, argument.as_slice(), false).map_err(process::describe)?;
         let deadline = time::uptime_ms() + RUN_MS;
         loop {
-            match child.wait_timeout(PROGRAM_WAIT_MS) {
+            match child.wait_timeout(RUN_LOOK_MS) {
                 Ok(Some(exit)) => return Ok(Some(exit)),
-                Ok(None) if time::uptime_ms() < deadline && !session.terminal.window().take_interrupt() => {}
+                Ok(None) if time::uptime_ms() < deadline && !session.interrupted() => {}
                 // Ctrl+C, or a program that does not end by itself.
                 _ => {
                     let _ = child.kill();

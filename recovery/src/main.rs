@@ -52,7 +52,7 @@ use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Choice, Chooser, Dialog, Look, Scrollbar, Touch};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
 use duffos_sdk::lang::{Name, Plain, Say, Word, said, shown, t, tf, tr, tr_name};
-use duffos_sdk::packages::{self, Installed};
+use duffos_sdk::packages::{self, Installed, Kept};
 use duffos_sdk::programs::{self, NOTEPAD, PROMPT};
 use duffos_sdk::system::{self, LogLevel};
 use duffos_sdk::thread::{self, JoinHandle};
@@ -515,7 +515,7 @@ impl App {
         if !self.is_allowed(line, &said!("Uninstall {name} {version}", name = Name(name), version = Plain(version))) {
             return;
         }
-        match packages::uninstall(id) {
+        match packages::uninstall(id, Kept::Stay) {
             Ok(removed) => {
                 let _ = system::write_log(LogLevel::Ok, &format!("Uninstalled {name} {version} ({folder})"));
                 // The shortcuts to it would lead nowhere.

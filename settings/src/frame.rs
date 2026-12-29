@@ -35,12 +35,14 @@ pub use choices::store::settings as stored_settings;
 
 /// What an administrator is asked for before the setting at `key` is changed. Most settings are
 /// the user's own, and nobody is asked: these are those of the computer.
-fn wish_of(key: &str) -> Word {
+pub fn wish_of(key: &str) -> Word {
     Word(match key {
         stored::SCREEN_SIZE => t!("Change the size of the screen"),
         stored::PROCESSORS => t!("Change how many processors are used"),
         stored::POWER_BUTTON => t!("Change what the power button does"),
         stored::LID => t!("Change what closing the lid does"),
+        stored::PROCESSOR => t!("Change whether the processor saves power or is fast"),
+        stored::SWAP => t!("Change whether memory is moved to the disk"),
         stored::OPEN_REMOVABLE_DISKS => t!("Change whether disks are opened when they are plugged in"),
         stored::BLUETOOTH_ON => t!("Switch Bluetooth on or off"),
         _ => t!("Change a setting of the whole computer"),
@@ -76,6 +78,8 @@ pub struct Frame {
     stale: bool,
     /// What the tests were last told.
     told: String,
+    /// The page that the one that shows leads to, and what is to be shown there.
+    wish: Option<(&'static str, String)>,
 }
 
 impl Frame {
@@ -92,6 +96,7 @@ impl Frame {
             pointer: None,
             stale: true,
             told: String::new(),
+            wish: None,
         };
         this.fit();
         this
@@ -142,6 +147,16 @@ impl Frame {
     /// The row of the page with this name, in English.
     pub fn row_named(&self, name: &str) -> Option<usize> {
         self.rows.iter().position(|row| row.title.eq_ignore_ascii_case(name))
+    }
+
+    /// The page that shows leads to another one.
+    pub fn wish_for(&mut self, title: &'static str, what: &str) {
+        self.wish = Some((title, String::from(what)));
+    }
+
+    /// Where the page that shows has led to since this was asked last.
+    pub fn take_wish(&mut self) -> Option<(&'static str, String)> {
+        self.wish.take()
     }
 
     /// How many rows the window has room for.

@@ -1,0 +1,21 @@
+# What was published: every package that a release of this repository
+# carries. On each line the id of the program, its version, and the sum of
+# the head of the package, which holds the sums of all its files and is
+# the same whether the package is signed or not.
+#
+# A number that stands here never comes again with something else in it:
+# `cargo xtask pack` and `cargo xtask release` refuse to make such a package,
+# as `cargo xtask dist` and `cargo xtask catalogue` do in the repository of
+# the system. `cargo xtask release` prints the line of the package it has
+# made. It belongs here as soon as the release is out, and not earlier.
+#
+# A dash stands for a sum that nobody has written down. Such a number is
+# used up. Whoever has the package that was published gets its line from
+# `cargo xtask published <file>` and can put it in the place of the dash.
+clock 1.0.0 -
+clock 1.1.0 -
+clock 2.0.0 -
+clock 2.1.0 -
+peek 0.4.0 -
+peek 0.5.0 -
+peek 0.6.0 -
