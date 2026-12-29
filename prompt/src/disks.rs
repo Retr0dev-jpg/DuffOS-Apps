@@ -315,6 +315,10 @@ fn ask_without_a_claim(answers: &mut Answers, disk: &Disk) {
         let [disk, first, sectors] = arguments;
         answers.expect(what, ask(call::DISK_CLAIM, [disk, first, sectors, 0, 0, 0]), Err(expected));
     }
+    // One flag is there.
+    for flags in [abi::CLOSE_VOLUMES << 1, u64::MAX] {
+        answers.expect("claiming with what nobody knows", ask(call::DISK_CLAIM, [number, 0, 8, flags, 0, 0]), Err(Error::BadArgument));
+    }
     // A sector of a disk is all or nothing.
     if disk.sector_bytes as usize > SECTOR_SIZE {
         answers.expect("claiming a part of a sector", ask(call::DISK_CLAIM, [number, 8, 1, 0, 0, 0]), Err(Error::BadArgument));
