@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 
 use duffos_picture::Size;
 use duffos_sdk::gui::canvas::{Canvas, Rect};
+use duffos_sdk::gui::color::Color;
 use duffos_sdk::gui::font::{self, CELL_W, Weight};
 use duffos_sdk::gui::icons::{self, Icon};
 use duffos_sdk::gui::painter::{Painter, text_y};
@@ -24,11 +25,16 @@ const COLUMNS: i32 = 60;
 const NAME: i32 = 14 * CELL;
 /// Blank space between two things that are said about a picture.
 const APART: i32 = 2 * CELL;
+/// What is around a picture on the whole screen, and what is written there: the same
+/// whatever the look of the windows is, or the picture would not be the brightest there.
+const NIGHT: Color = Color::hex(0x00_0000);
+const ON_NIGHT: Color = Color::hex(0xE4_EAEE);
 
 impl Viewer {
     /// The bar at the bottom of a window of that size.
     fn bar(&self) -> Rect {
-        Rect::new(0, self.size.1 - BAR, self.size.0, BAR)
+        let height = self.bar_height();
+        Rect::new(0, self.size.1 - height, self.size.0, height)
     }
 
     /// Where the buttons in the bar are, and what they do.
@@ -75,17 +81,18 @@ impl Viewer {
         let mut painter = Painter::new(canvas);
         let (width, height) = self.room();
         let room = Rect::new(0, 0, width as i32, height as i32);
-        painter.fill(room, theme::CHROME);
+        let (ground, ink) = if self.is_full { (NIGHT, ON_NIGHT) } else { (theme::CHROME, theme::TEXT) };
+        painter.fill(room, ground);
         match &self.what {
             What::Nothing => {
                 let text = tr("Open a picture");
-                painter.bold((room.w - font::text_width(text)) / 2, room.h / 2 - 28, text, theme::TEXT);
+                painter.bold((room.w - font::text_width(text)) / 2, room.h / 2 - 28, text, ink);
                 widgets::button(&mut painter, self.open_button(), tr("Open..."), Look::Primary, self.touch(OPEN));
             }
             What::Reading { said: true, .. } => {
-                paint_words(&mut painter, room, None, &tf!("Opening {name}...", name = self.name()));
+                paint_words(&mut painter, room, ink, None, &tf!("Opening {name}...", name = self.name()));
             }
-            What::Wrong(words) => paint_words(&mut painter, room, Some(Icon::Warning), words),
+            What::Wrong(words) => paint_words(&mut painter, room, ink, Some(Icon::Warning), words),
             // While another one is read, or drawn, what is there stays.
             What::Reading { said: false, .. } | What::Still(_) | What::Moving(_) | What::Between => {
                 if !self.drawn.is_empty() {
@@ -96,7 +103,16 @@ impl Viewer {
         if self.takes == Some(true) {
             painter.stroke(room.inset(2), theme::RADIUS_CONTROL, theme::ACCENT_MARK);
         }
-        self.paint_bar(&mut painter);
+        if !self.is_full {
+            self.paint_bar(&mut painter);
+        } else if let Some(words) = &self.message {
+            // There is no bar in which it could be said, so there is a strip of one for a moment.
+            let strip = Rect::new(0, room.h - BAR, room.w, BAR);
+            painter.fill(strip, NIGHT);
+            let most = strip.w - 2 * EDGE;
+            let x = strip.x + EDGE + (most - font::text_width(words)).max(0) / 2;
+            painter.text_fitted(x, text_y(strip), words, most, ON_NIGHT, Weight::Regular);
+        }
     }
 
     fn paint_bar(&self, painter: &mut Painter<'_, '_>) {
@@ -142,16 +158,16 @@ impl Viewer {
 }
 
 /// Words in the middle of the room, with a sign above them.
-fn paint_words(painter: &mut Painter<'_, '_>, room: Rect, sign: Option<Icon>, words: &str) {
+fn paint_words(painter: &mut Painter<'_, '_>, room: Rect, ink: Color, sign: Option<Icon>, words: &str) {
     let columns = ((room.w - 2 * EDGE) / CELL).clamp(1, COLUMNS);
     let lines = widgets::wrap(words, columns as usize);
     let mut y = room.y + (room.h - lines.len() as i32 * LINE) / 2;
     if let Some(sign) = sign {
         let side = icons::HUGE as i32;
-        painter.icon(sign, icons::HUGE, room.x + (room.w - side) / 2, y - side - 12, theme::TEXT);
+        painter.icon(sign, icons::HUGE, room.x + (room.w - side) / 2, y - side - 12, ink);
     }
     for line in &lines {
-        painter.text(room.x + (room.w - font::text_width(line)) / 2, y, line, theme::TEXT);
+        painter.text(room.x + (room.w - font::text_width(line)) / 2, y, line, ink);
         y += LINE;
     }
 }

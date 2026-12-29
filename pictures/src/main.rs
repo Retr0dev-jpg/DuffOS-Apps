@@ -5,13 +5,16 @@
 //! Left, Right     the picture before, the next one       Ctrl+O     open another
 //! +, -            larger, smaller                        Ctrl+C     copy the file
 //! 0, F            its own size, as large as it fits      Del        delete the file
-//! R               turn it to the right                   Alt+Enter  what is known of it
-//! Shift+arrows    move what does not fit                 F10        the menu
-//! Space           stop a picture that moves, or let it go on
+//! R               turn it to the right                   Ctrl+P     print it
+//! Shift+arrows    move what does not fit                 Alt+Enter  what is known of it
+//! Space           stop a picture that moves, or let      F10        the menu
+//!                 it go on
+//! F11             the whole screen, and back; Escape goes back as well
 //! ```
 //!
 //! The wheel makes the picture larger and smaller at the place under the pointer,
-//! and what does not fit is moved with the mouse.
+//! and what does not fit is moved with the mouse. On the whole screen there is nothing but
+//! the picture: no bar, and no pointer when nobody has moved it for a while.
 //!
 //! A photograph can take a second to be read. There is no thread for that: whoever
 //! reads it asks again and again whether to go on ([`Viewer::attend`]), and that is
@@ -21,7 +24,7 @@
 //!
 //! The files are read in the crate `duffos-picture`, and where a picture lies in the
 //! window is worked out in `duffos_sdk::gui::view`, both with their tests. This program
-//! has the window; `paint.rs` draws.
+//! has the window; `paint.rs` draws, and `printing.rs` prints.
 
 #![no_std]
 #![no_main]
@@ -29,10 +32,12 @@
 extern crate alloc;
 
 mod paint;
+mod printing;
 
 use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::{String, ToString};
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::hint::black_box;
 use core::mem;
@@ -49,9 +54,10 @@ use duffos_sdk::gui::menu::MenuItem;
 use duffos_sdk::gui::resize::Source;
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::view::{self, View, Zoom};
-use duffos_sdk::gui::widgets::{self, Chooser, Dialog};
-use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
+use duffos_sdk::gui::widgets::{self, Chooser, Dialog, PrintPanel};
+use duffos_sdk::gui::window::{Cursor, MouseButton, Window, WindowEvent};
 use duffos_sdk::lang::{shown, t, tf, tr, tr_name};
+use duffos_sdk::print::Unfinished;
 use duffos_sdk::programs::types;
 use duffos_sdk::{Error, env, mem as memory, println, system, test_line, time};
 use files::{Asker, Disk, Kinds, act};
@@ -91,6 +97,9 @@ const SOON_MS: u64 = 200;
 const PIECE: usize = 256 * 1024;
 /// What the program needs besides pixels: the letters, a menu, a panel.
 const OTHER_BYTES: usize = 1024 * 1024;
+/// So long the pointer is seen on the whole screen when nobody moves it, and what was said
+/// there when nobody does anything.
+const POINTER_MS: u64 = 3000;
 
 // --- What can be done ----------------------------------------------------------------
 
@@ -108,6 +117,8 @@ const COPY: u16 = 10;
 const DELETE: u16 = 11;
 const PROPERTIES: u16 = 12;
 const PLAY: u16 = 13;
+const PRINT: u16 = 14;
+const FULL_SCREEN: u16 = 15;
 
 /// The buttons in the bar, in groups: what each does, its picture, and what is said
 /// about it while the pointer is over it.
@@ -136,7 +147,8 @@ enum What {
     Nothing,
     /// A file is being read, since then. `said` tells whether the window says so.
     Reading { begun: u64, said: bool },
-    Still(Picture),
+    /// Whoever prints it has it as well.
+    Still(Arc<Picture>),
     Moving(Animation<Vec<u8>>),
     /// The next picture of one that moves is being made. The one before is seen.
     Between,
@@ -173,10 +185,20 @@ struct Attended {
 struct Viewer {
     window: Rc<Window>,
     size: (i32, i32),
+    /// The window is the whole screen.
+    is_full: bool,
+    /// Where the pointer was last, when it was moved there or something else was done, and
+    /// whether it is seen.
+    pointer: (i32, i32),
+    touched: u64,
+    is_pointer_gone: bool,
     /// The file that is shown, or that could not be.
     path: Option<String>,
     /// The file that is to be shown next.
     wanted: Option<String>,
+    /// The picture is to be printed as soon as there is one: the next one of those that
+    /// move may just be made.
+    is_to_print: bool,
     what: What,
     /// What the file is and how large the picture in it, if it is shown.
     facts: Option<(Format, Size)>,
@@ -240,8 +262,13 @@ impl Viewer {
         Self {
             window,
             size: (width as i32, height as i32),
+            is_full: false,
+            pointer: (0, 0),
+            touched: 0,
+            is_pointer_gone: false,
             path: None,
             wanted: None,
+            is_to_print: false,
             what: What::Nothing,
             facts: None,
             view: View::new((1, 1), (1, 1)),
@@ -275,7 +302,11 @@ impl Viewer {
 
     /// The size of the part of the window that the picture is in.
     fn room(&self) -> (u32, u32) {
-        (self.size.0.max(0) as u32, (self.size.1 - BAR).max(0) as u32)
+        (self.size.0.max(0) as u32, (self.size.1 - self.bar_height()).max(0) as u32)
+    }
+
+    fn bar_height(&self) -> i32 {
+        if self.is_full { 0 } else { BAR }
     }
 
     fn can(&self, command: u16) -> bool {
@@ -285,7 +316,8 @@ impl Viewer {
             SMALLER => is_shown && self.view.smaller().is_some(),
             LARGER => is_shown && self.view.larger().is_some(),
             FIT => is_shown && self.view.zoom() != Zoom::Fit,
-            OWN_SIZE | TURN => is_shown,
+            OWN_SIZE | TURN | PRINT => is_shown,
+            FULL_SCREEN => self.is_full || self.path.is_some(),
             PLAY => is_shown && matches!(self.what, What::Moving(_) | What::Between),
             OPEN_WITH | COPY | DELETE | PROPERTIES => self.path.is_some(),
             _ => true,
@@ -347,9 +379,10 @@ impl Viewer {
         }
     }
 
-    /// Whether the picture that is being made is still wanted.
+    /// Whether the picture that is being made is still wanted. If it is to be printed it is,
+    /// whatever is to be shown after that.
     fn goes_on(&self) -> bool {
-        !self.ended && self.wanted.is_none() && matches!(self.what, What::Reading { .. } | What::Between)
+        !self.ended && (self.wanted.is_none() || self.is_to_print) && matches!(self.what, What::Reading { .. } | What::Between)
     }
 
     /// Reads a file in pieces.
@@ -398,7 +431,7 @@ impl Viewer {
         } else {
             decode_while(&bytes, limit, &mut || self.attend()).map(|mut picture| {
                 view::multiply(&mut picture.pixels);
-                What::Still(picture)
+                What::Still(Arc::new(picture))
             })
         };
         (facts, what.map_err(Why::Picture))
@@ -575,11 +608,65 @@ impl Viewer {
         self.play.go_on(time::uptime_ms());
     }
 
+    // --- The whole screen ------------------------------------------------------------
+
+    /// Takes over the size of the window, and with that whether it is the whole screen: the
+    /// desktop has the last word there.
+    fn take_size(&mut self, size: (i32, i32)) {
+        self.size = size;
+        let is_full = self.window.is_full_screen();
+        if mem::replace(&mut self.is_full, is_full) != is_full {
+            self.show_pointer();
+            self.message = is_full.then(|| String::from(tr("F11 or Esc shows the window again.")));
+        }
+        self.view.set_room(self.room());
+        self.fresh = false;
+        self.stale = true;
+    }
+
+    fn set_full_screen(&mut self, is_full: bool) {
+        // The only thing that can be said against it is that this is no program of the system.
+        // Then the window stays as it is, and so does all that is seen.
+        if let Err(error) = self.window.set_full_screen(is_full) {
+            test_line!("pictures", "no whole screen: {error}");
+        }
+    }
+
+    /// When there is to be nothing but the picture on the whole screen, if something else is
+    /// there.
+    fn rest_due(&self) -> Option<u64> {
+        (self.is_full && (!self.is_pointer_gone || self.message.is_some())).then_some(self.touched + POINTER_MS)
+    }
+
+    fn show_pointer(&mut self) {
+        self.touched = time::uptime_ms();
+        if mem::take(&mut self.is_pointer_gone) {
+            self.window.set_cursor(Cursor::Arrow);
+            test_line!("pictures", "the pointer is back");
+        }
+    }
+
+    /// Takes away the pointer, and what was said.
+    fn rest(&mut self) {
+        self.stale |= self.message.take().is_some();
+        if !mem::replace(&mut self.is_pointer_gone, true) {
+            self.window.set_cursor(Cursor::Hidden);
+            test_line!("pictures", "the pointer is gone");
+        }
+    }
+
     // --- Questions ---------------------------------------------------------------------
+
+    /// Something is asked in the window, and what asks has nobody to bring back the pointer.
+    fn is_asked(&mut self) -> Rc<Window> {
+        self.show_pointer();
+        self.window.clone()
+    }
 
     /// The window is the program's own again after something was asked in it.
     fn asked(&mut self) {
         self.resized();
+        self.touched = time::uptime_ms();
         (self.hover, self.pressed, self.dragged) = (Target::Nothing, None, None);
         self.takes = None;
     }
@@ -589,9 +676,7 @@ impl Viewer {
     fn paint_behind(&mut self, canvas: &mut Canvas<'_>) {
         let bounds = canvas.bounds();
         if (bounds.w, bounds.h) != self.size {
-            self.size = (bounds.w, bounds.h);
-            self.view.set_room(self.room());
-            self.fresh = false;
+            self.take_size((bounds.w, bounds.h));
         }
         if !self.fresh && self.picture().is_some() {
             self.render();
@@ -600,7 +685,7 @@ impl Viewer {
     }
 
     fn ask(&mut self, mut dialog: Dialog) -> usize {
-        let window = self.window.clone();
+        let window = self.is_asked();
         let chosen = dialog.run(&window, &mut |canvas| self.paint_behind(canvas));
         self.asked();
         chosen
@@ -612,11 +697,40 @@ impl Viewer {
             None if fs::metadata(FOLDER).is_ok() => FOLDER,
             None => path::ROOT,
         });
-        let window = self.window.clone();
+        let window = self.is_asked();
         let picked = widgets::pick_file(&window, &mut |canvas| self.paint_behind(canvas), false, &folder, "");
         self.asked();
         if picked.is_some() {
             self.wanted = picked;
+        }
+    }
+
+    /// Prints the picture as it is seen now, which of one that moves is the one of this moment.
+    fn print(&mut self) {
+        // The picture of one that moves is needed for the next one, so it is another one that is
+        // printed.
+        let picture = match &self.what {
+            What::Still(picture) => Some(picture.clone()),
+            What::Moving(animation) => copy_of(animation.picture()).map(Arc::new),
+            _ => return,
+        };
+        let window = self.is_asked();
+        let title = String::from(self.name());
+        let folder = String::from(self.path.as_deref().map_or(path::ROOT, path::parent));
+        let order = PrintPanel::new(&title, &|_| 1, &folder).run(&window, &mut |canvas| self.paint_behind(canvas));
+        self.asked();
+        let Some(order) = order else { return };
+        let (turns, leaves) = (self.view.turns(), needed_for_the_window(self.size));
+        let begun = picture.ok_or(Error::NoMemory).and_then(|picture| printing::start(&window, title, picture, turns, order, leaves));
+        let Ok(progress) = begun else {
+            return self.tell(tr("The document was not printed"), widgets::explain(FsError::NoMemory));
+        };
+        let is_done = widgets::show_progress(&window, &mut |canvas| self.paint_behind(canvas), &progress);
+        self.asked();
+        if is_done {
+            self.message = Some(progress.done());
+        } else if progress.result() == Some(Err(Unfinished::Cancelled)) {
+            self.message = Some(String::from(tr("Nothing was printed.")));
         }
     }
 
@@ -682,6 +796,7 @@ impl Viewer {
             _ => {
                 (self.path, self.facts, self.what, self.drawn) = (None, None, What::Nothing, Vec::new());
                 self.window.set_title(tr("Pictures"));
+                self.set_full_screen(false);
             }
         }
         self.message = said;
@@ -710,6 +825,7 @@ impl Viewer {
         }
         self.message = None;
         self.stale = true;
+        self.touched = time::uptime_ms();
         let file = self.path.clone().unwrap_or_default();
         match command {
             OPEN => self.pick(),
@@ -744,6 +860,8 @@ impl Viewer {
             DELETE => self.delete(&file),
             PROPERTIES => self.properties(&file),
             PLAY => self.toggle_play(),
+            PRINT => self.is_to_print = true,
+            FULL_SCREEN => self.set_full_screen(!self.is_full),
             _ => {}
         }
     }
@@ -771,7 +889,9 @@ impl Viewer {
         Vec::from([
             item(OPEN, tr("Open..."), "Ctrl+O"),
             item(OPEN_WITH, tr("Open with..."), ""),
+            item(PRINT, tr("Print..."), "Ctrl+P"),
             MenuItem::separator(),
+            item(FULL_SCREEN, if self.is_full { tr("Show the window") } else { tr("Full screen") }, "F11"),
             item(OWN_SIZE, tr("Actual size"), "0"),
             item(COPY, tr("Copy"), "Ctrl+C"),
             item(DELETE, delete, "Del"),
@@ -786,11 +906,13 @@ impl Viewer {
             match key.key {
                 Key::Character('o') => return self.command(OPEN, None),
                 Key::Character('c') => return self.command(COPY, None),
+                Key::Character('p') => return self.command(PRINT, None),
                 _ => {}
             }
         }
         // So far one press moves the picture.
-        let (across, down) = ((self.size.0 / 8).max(1), ((self.size.1 - BAR) / 8).max(1));
+        let (across, down) = self.room();
+        let (across, down) = ((across as i32 / 8).max(1), (down as i32 / 8).max(1));
         match key.key {
             Key::Enter if held.alt => self.command(PROPERTIES, None),
             Key::Enter if self.path.is_none() => self.command(OPEN, None),
@@ -802,6 +924,8 @@ impl Viewer {
             Key::Left => self.command(PREVIOUS, None),
             Key::Right => self.command(NEXT, None),
             Key::Delete => self.command(DELETE, None),
+            Key::Function(11) => self.command(FULL_SCREEN, None),
+            Key::Escape if self.is_full => self.command(FULL_SCREEN, None),
             Key::Function(10) => {
                 let (width, height) = self.room();
                 self.window.popup_menu(width as i32 / 2, height as i32 / 2, self.menu());
@@ -821,6 +945,7 @@ impl Viewer {
     }
 
     fn mouse_down(&mut self, x: i32, y: i32, button: MouseButton) {
+        self.show_pointer();
         let target = self.target_at(x, y);
         self.stale |= self.message.take().is_some();
         match (button, target) {
@@ -835,6 +960,10 @@ impl Viewer {
     }
 
     fn mouse_move(&mut self, x: i32, y: i32) {
+        // The desktop says where the pointer is also when it is the window that has moved.
+        if mem::replace(&mut self.pointer, (x, y)) != (x, y) {
+            self.show_pointer();
+        }
         if let Some((from_x, from_y)) = self.dragged {
             self.dragged = Some((x, y));
             self.move_by(x - from_x, y - from_y);
@@ -868,11 +997,8 @@ impl Viewer {
 
     fn resized(&mut self) {
         let (width, height) = self.window.size();
-        self.size = (width as i32, height as i32);
-        self.view.set_room(self.room());
-        // The colours may be others as well.
-        self.fresh = false;
-        self.stale = true;
+        // The colours may be others as well, so it is drawn again in any case.
+        self.take_size((width as i32, height as i32));
     }
 
     fn handle(&mut self, event: WindowEvent) {
@@ -977,8 +1103,19 @@ impl Viewer {
         if let Some(place) = self.row.find(self.name()) {
             told.push_str(&format!(", {} of {}", place + 1, self.row.count()));
         }
+        if self.is_full {
+            told.push_str(", on the whole screen");
+        }
         told
     }
+}
+
+/// Another picture that is the same. Nothing if there is not enough memory for two.
+fn copy_of(picture: &Picture) -> Option<Picture> {
+    let mut pixels = Vec::new();
+    pixels.try_reserve_exact(picture.pixels.len()).ok()?;
+    pixels.extend_from_slice(&picture.pixels);
+    Some(Picture { pixels, ..*picture })
 }
 
 /// Why a file cannot be shown, for the tests.
@@ -992,7 +1129,7 @@ fn in_english(why: &Why) -> String {
 /// What "Open with" shows in the window.
 impl Asker for Viewer {
     fn choose(&mut self, mut chooser: Chooser) -> Option<(usize, bool)> {
-        let window = self.window.clone();
+        let window = self.is_asked();
         let choice = chooser.run(&window, &mut |canvas| self.paint_behind(canvas));
         self.asked();
         choice
@@ -1022,16 +1159,24 @@ fn main() -> i32 {
     let named = env::arguments().find(|word| !word.is_empty());
     viewer.wanted = named.map(|file| path::normalize(&env::folder(), file));
     while !viewer.ended {
+        // First what is seen, and then what is wanted after it.
+        if mem::take(&mut viewer.is_to_print) {
+            viewer.print();
+            continue;
+        }
         if let Some(file) = viewer.wanted.take() {
             viewer.open(file);
             continue;
         }
         viewer.refresh();
-        let event = match viewer.due() {
+        let event = match viewer.due().into_iter().chain(viewer.rest_due()).min() {
             Some(due) => viewer.window.next_event_timeout(due.saturating_sub(time::uptime_ms())),
             None => Some(viewer.window.next_event()),
         };
         viewer.handle_all(event);
+        if viewer.rest_due().is_some_and(|due| due <= time::uptime_ms()) {
+            viewer.rest();
+        }
         let is_wanted = !viewer.ended && viewer.wanted.is_none();
         if is_wanted && viewer.due().is_some_and(|due| due <= time::uptime_ms()) {
             viewer.step();
