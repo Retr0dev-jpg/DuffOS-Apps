@@ -698,10 +698,12 @@ impl View {
                     self.window.next_event()
                 }
             };
-            let is_answer = matches!(event, WindowEvent::MouseDown { .. }) || matches!(event, WindowEvent::Key(key) if key.pressed);
-            if is_answer && time::uptime_ms() < unread_until {
-                // A key that is held comes again until it is let go of.
-                unread_until = time::uptime_ms() + UNREAD_MS;
+            let is_key = matches!(event, WindowEvent::Key(key) if key.pressed);
+            if (is_key || matches!(event, WindowEvent::MouseDown { .. })) && time::uptime_ms() < unread_until {
+                if is_key {
+                    // One that is held comes again until it is let go of.
+                    unread_until = time::uptime_ms() + UNREAD_MS;
+                }
                 continue;
             }
             let changed = match event {
