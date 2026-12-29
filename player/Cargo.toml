@@ -14,3 +14,5 @@ duffos-player = { workspace = true, features = ["float"] }
 duffos-picture = { workspace = true }
 # The order of the files in a folder.
 duffos-explorer = { workspace = true }
+# What a disk says that is not there any more.
+duffos-fs = { workspace = true }
