@@ -61,6 +61,8 @@ pub struct Display {
 /// A size that is being tried, `None` for "Automatic", and the thread that waits for what the user says about it.
 struct Trial {
     size: Option<Size>,
+    /// The size that was set until then.
+    before: Option<Size>,
     waits: JoinHandle<Result<bool, Error>>,
 }
 
@@ -140,9 +142,10 @@ impl Display {
             place.redraw();
             return;
         }
+        let before = place.settings().screen;
         let work = move || rights::with_administrator(&wish_of(SCREEN_SIZE), || system::set_screen_size(size));
         match thread::spawn("size of the screen", work) {
-            Ok(waits) => self.trial = Some(Trial { size, waits }),
+            Ok(waits) => self.trial = Some(Trial { size, before, waits }),
             Err(error) => self.say_unchanged(place, error),
         }
     }
@@ -155,11 +158,11 @@ impl Display {
     /// Looks how large the screen is, and what the user has said about the size that is tried. Returns
     /// whether anything is different.
     fn look(&mut self, place: &mut Place<'_>) -> bool {
-        let before = self.current;
+        let shown_before = self.current;
         self.current = system::info().screen;
         let is_over = self.trial.as_ref().is_some_and(|trial| trial.waits.is_finished());
-        let Some(Trial { size, waits }) = self.trial.take_if(|_| is_over) else {
-            return self.current != before;
+        let Some(Trial { size, before, waits }) = self.trial.take_if(|_| is_over) else {
+            return self.current != shown_before;
         };
         let outcome = waits.join();
         place.read_settings();
@@ -167,7 +170,7 @@ impl Display {
             // He who has said no knows why nothing is different, and the system has said that there is no memory.
             Ok(_) | Err(Error::Cancelled | Error::NoMemory) => {}
             // It has come into use before it was written down.
-            Err(error) if place.settings().screen == size => {
+            Err(error) if size != before && place.settings().screen == size => {
                 let text = tf!(
                     "The setting is in use, but it could not be written to the disk ({error}). It will be gone after a restart.",
                     error = shown(&files::error(error))

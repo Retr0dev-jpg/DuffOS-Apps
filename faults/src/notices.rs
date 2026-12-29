@@ -61,6 +61,8 @@ fn wrong_questions() -> bool {
     ask("one with an argument that is too long", [text, text_len, 0, long, long_len, 0], Error::BadArgument);
     ask("one with something behind the last argument", [text, text_len, 0, 0, 0, 1], Error::BadArgument);
     all &= refused("taking back one that nobody has made", call::NOTIFY_WITHDRAW, [u64::MAX, 0, 0, 0, 0, 0], Error::NotFound);
+    // The screen is not a program's either.
+    all &= refused("another size for the screen", call::SCREEN_SET, [0, 640, 480, 0, 0, 0], Error::NotAllowed);
     all
 }
 
