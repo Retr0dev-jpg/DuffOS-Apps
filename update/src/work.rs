@@ -19,7 +19,7 @@ use duffos_sdk::gui::window::Poster;
 use duffos_sdk::sync::{Mutex, Receiver, Sender, channel};
 use duffos_sdk::system::{self, LogLevel};
 use duffos_sdk::update::{self, NotEntered, NotTaken, Stage, Update, Versions};
-use duffos_sdk::{Error, boot, files, rights, test_line, thread, time};
+use duffos_sdk::{Error, boot, rights, test_line, thread, time};
 
 use super::fetch::{self, NotFetched};
 use super::install::{Order, Outcome};
@@ -37,7 +37,7 @@ const PAUSE_MS: u64 = 500;
 const LOOK: u64 = 0;
 /// How long the program waits at its end for the work to stop, which it does within the
 /// writing of a file. And how long if only a file is being fetched, which nobody needs any
-/// more: a server that does not answer is not waited for.
+/// more, and which is asked ten times a second whether it is to go on.
 pub const END_MS: u64 = 5000;
 pub const END_OF_FETCHING_MS: u64 = 500;
 
@@ -223,9 +223,7 @@ impl Work {
 
     /// Reads the update in a file, and looks whether it can be taken.
     fn read(&mut self, file: &str) -> Result<Update, NotTaken> {
-        // What is before the files in it is a few kilobytes.
-        let all = files::metadata(file).map_or(0, |found| found.size);
-        patiently(|| update::check_file(file, |_, done| self.goes_on(Far { done, all, ..Far::default() })))
+        patiently(|| update::check_file(file, |_, done, all| self.goes_on(Far { done, all, ..Far::default() })))
     }
 
     fn check(&mut self, file: &str) -> Answer {

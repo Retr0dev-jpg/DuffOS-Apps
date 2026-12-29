@@ -19,7 +19,7 @@ use duffos_sdk::notify::Kind;
 use duffos_sdk::packages::{Maker, PackError};
 use duffos_sdk::time::Date;
 use duffos_sdk::update::{NotEntered, NotTaken, Refusal, Stage, Update, Versions};
-use duffos_sdk::{Error, catalogue, system, test_line, time};
+use duffos_sdk::{Error, boot, catalogue, system, test_line, time};
 
 use super::app::{Act, Acts, App, Fact, News, Panel, Stock, Tab};
 use super::fetch::{self, NotFetched};
@@ -29,8 +29,8 @@ use super::work::{Job, Step, Worker};
 
 /// Where the panel that asks for a file begins.
 const FIRST_FOLDER: &str = "/Home";
-/// How soon the page looks again at a version whose first start this is: it proves itself
-/// some ten seconds after the desktop was there.
+/// How often the page asks whether a version whose first start this is has shown that it works,
+/// which it does some ten seconds after the desktop was there.
 const TRIAL_MS: u64 = 2000;
 /// The same if somebody else was at the partition the computer starts from.
 const IN_USE_MS: u64 = 3000;
@@ -111,6 +111,11 @@ pub struct Row {
     pub value: String,
     /// The button beside it.
     pub act: Option<Act>,
+}
+
+/// Whether this is the first start of a version, which has not shown yet that it works.
+pub fn is_on_trial() -> bool {
+    boot::info().is_ok_and(|info| info.on_trial)
 }
 
 /// The last name of a path.
@@ -321,11 +326,23 @@ impl App {
 
     // --- What came of it -----------------------------------------------------------------
 
+    /// It is time to look at the versions again. As long as the first start of a version has not shown that it works
+    /// nothing is new, and the system says whether that is so. To look means to claim the partition the
+    /// computer starts from, and that stands in the log each time.
+    pub fn look_if_the_trial_is_over(&mut self) {
+        if matches!(self.seen, Seen::Versions(_)) && is_on_trial() {
+            self.look_again = Some(time::uptime_ms() + TRIAL_MS);
+        } else {
+            self.look();
+        }
+    }
+
     pub fn found(&mut self, found: Result<Versions, NotEntered>, is_glimpse: bool) {
         self.is_glimpse = is_glimpse;
         self.seen = match found {
             Ok(versions) => {
-                if versions.on_trial.is_some() {
+                // It may have been over by the time they were read; then the next look says so.
+                if versions.on_trial.is_some() && self.was_on_trial {
                     self.look_again = Some(time::uptime_ms() + TRIAL_MS);
                 }
                 Seen::Versions(versions)
@@ -816,7 +833,7 @@ fn facts(update: &Update) -> Vec<Fact> {
     let needs = if update.is_there {
         tr("nothing: it is on the disk already").into()
     } else {
-        tf!("{size} on the volume ({files} files)", size = locale().size(update.needs_bytes), files = head.files.len())
+        tf!("{size} on the volume ({files} files)", size = locale().size_needed(update.needs_bytes), files = head.files.len())
     };
     let mut facts = Vec::new();
     if !head.description.about.is_empty() {

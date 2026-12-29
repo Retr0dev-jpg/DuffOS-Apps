@@ -25,7 +25,7 @@ use duffos_sdk::update::ENDING;
 use duffos_sdk::{Error, env, rights, system, test_line, time};
 
 use super::programs::{Doing, Place, Programs, SEARCH};
-use super::updates::{Seen, State, name_of};
+use super::updates::{Seen, State, is_on_trial, name_of};
 use super::work::{Answer, END_MS, END_OF_FETCHING_MS, Job, Step, Worker};
 use super::{PROGRAMS, UPDATES, fetch};
 
@@ -241,6 +241,8 @@ pub struct App {
     /// When the versions were looked at, and when that is to be done again.
     looked: u64,
     pub look_again: Option<u64>,
+    /// The version that runs had not shown yet that it works when they were looked at.
+    pub was_on_trial: bool,
     /// The button the keyboard is on, the one under the pointer, and the one the mouse went
     /// down on.
     pub focus: Act,
@@ -287,6 +289,7 @@ pub fn run(window: Rc<Window>, wish: Option<&str>) {
         fetched: None,
         looked: 0,
         look_again: None,
+        was_on_trial: false,
         focus: Act::Check,
         hover: None,
         pressed: None,
@@ -323,7 +326,7 @@ pub fn run(window: Rc<Window>, wish: Option<&str>) {
         app.take_answers();
         app.press_what_was_wanted();
         if app.next_look().is_some_and(|at| at <= time::uptime_ms()) {
-            app.look();
+            app.look_if_the_trial_is_over();
         }
     }
     app.take_news_back();
@@ -373,7 +376,7 @@ impl App {
 
     /// Looks which versions there are.
     pub fn look(&mut self) {
-        (self.look_again, self.looked) = (None, time::uptime_ms());
+        (self.look_again, self.looked, self.was_on_trial) = (None, time::uptime_ms(), is_on_trial());
         self.begin(Job::Look);
     }
 

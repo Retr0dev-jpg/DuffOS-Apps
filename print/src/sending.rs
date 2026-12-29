@@ -106,6 +106,8 @@ pub enum State {
 /// What the thread that sends and the window know together.
 struct Shared {
     stop: AtomicBool,
+    /// The printer is told that nobody wants the document any more: that is not ended by `stop`.
+    tells: AtomicBool,
     state: Mutex<State>,
     window: Poster,
 }
@@ -118,6 +120,7 @@ impl Sending {
     pub fn start(task: &Task, address: Address, printer: &Printer, window: &Window) -> Result<Self, Error> {
         let shared = Arc::new(Shared {
             stop: AtomicBool::new(false),
+            tells: AtomicBool::new(false),
             state: Mutex::new(State::Going(News::Asking)),
             window: window.poster(),
         });
@@ -140,7 +143,12 @@ impl Sending {
             let mut document = OnDisk(file);
             let result = match &address {
                 Address::Usb(plug) => usb::send(&errand, (plug, printer.number), &mut document, &mut goes_on, &mut watch),
-                _ => send::send(&errand, &mut document, AGENT, (&mut web::patient(goes_on), &mut Connection::new()), &mut watch),
+                _ => {
+                    let shared = theirs.clone();
+                    let mut questions =
+                        Connection::asking(move || !shared.stop.load(Ordering::Relaxed) || shared.tells.load(Ordering::Relaxed));
+                    send::send(&errand, &mut document, AGENT, (&mut web::patient(goes_on), &mut questions), &mut watch)
+                }
             };
             theirs.tell(State::Over(result));
         };
@@ -203,6 +211,10 @@ impl Watch for Worker {
                 return false;
             }
         }
+    }
+
+    fn tells_the_printer(&mut self) {
+        self.shared.tells.store(true, Ordering::Relaxed);
     }
 }
 

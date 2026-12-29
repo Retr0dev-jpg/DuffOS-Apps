@@ -215,9 +215,9 @@ fn load(path: &str) -> Loaded {
         // The size without what is behind its last digit: one that has 1.99 MB
         // is not said to have two.
         return Loaded::Refused(tf!(
-            "{name} is too large for Notepad, which opens files of up to 1 MB. This one has {size} MB.",
+            "{name} is too large for Notepad, which opens files of up to 1 MB. This one has {size}.",
             name = name,
-            size = locale().decimal(size * 10 / (1 << 20))
+            size = locale().size_free(size)
         ));
     }
     let mut bytes = Vec::new();

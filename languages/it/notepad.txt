@@ -31,7 +31,7 @@
 "{name} could not be saved. {why}" = "{name} non si è potuto salvare. {why}"
 "Notepad cannot open this file" = "Blocco note non può aprire questo file"
 "{name} is a folder, not a file." = "{name} è una cartella, non un file."
-"{name} is too large for Notepad, which opens files of up to 1 MB. This one has {size} MB." = "{name} è troppo grande per Blocco note, che apre file fino a 1 MB. Questo ne ha {size}."
+"{name} is too large for Notepad, which opens files of up to 1 MB. This one has {size}." = "{name} è troppo grande per Blocco note, che apre file fino a 1 MB. Questo ne ha {size}."
 "{name} is too large for Notepad." = "{name} è troppo grande per Blocco note."
 "There is not enough memory to open {name}." = "Non c'è abbastanza memoria per aprire {name}."
 "{name} does not hold text, so Notepad cannot show it. Notepad opens plain text files." = "{name} non contiene testo, e Blocco note non può mostrarlo. Blocco note apre solo file di testo semplice."

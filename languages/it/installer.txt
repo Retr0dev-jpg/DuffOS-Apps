@@ -31,6 +31,9 @@
 "This computer does not know who signed it." = "Questo computer non sa chi l'ha firmato."
 "It was signed by the same unknown maker as the installed version." = "È firmato dallo stesso sconosciuto della versione installata."
 "A later version is needed by {programs}." = "Una versione successiva serve a {programs}."
+# A line of its own below that, if more packages were opened meanwhile.
+"One more package is waiting." = "Un altro pacchetto è in attesa."
+"{count} more packages are waiting." = "Altri {count} pacchetti sono in attesa."
 "Put a shortcut on the desktop" = "Metti un collegamento sul desktop"
 
 # --- What the program will be able to do -------------------------------------------
@@ -59,6 +62,8 @@
 # --- What came of it --------------------------------------------------------------
 # Some of them are the texts of its notifications too.
 
+# The button beside "Chiudi", if more packages wait.
+"Next" = "Avanti"
 "{name} {version} is installed" = "{name} {version} è installato"
 "It is in the Menu now." = "Ora è nel Menu."
 "It is in the Menu and on the desktop now." = "Ora è nel Menu e sul desktop."
