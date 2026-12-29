@@ -8,6 +8,9 @@
 //!   reads them again,
 //! * `crash disks hold <disk> <first> <sectors>`: claims them and keeps them until this
 //!   program ends,
+//! * `crash disks take <disk> <first> <sectors>`: the same, and has the volumes closed that are
+//!   open there,
+//! * `crash disks scratch <disk> <first> <sectors>`: the same, and writes to the first of them,
 //! * `crash disks busy <disk> <first> <sectors>`: claims them and writes to them without
 //!   an end, until the disk is gone or this program is,
 //! * `crash disks exchanged <disk> <folder>`: reads the disk until it is gone, and again by
@@ -23,6 +26,7 @@ use duffos_fs::gpt::Table;
 use duffos_sdk::abi::{call, disk as abi};
 use duffos_sdk::boot::{self, SecureBoot};
 use duffos_sdk::disk::{self, Bus, Disk, MAX_CLAIMS, OpenDisk};
+use duffos_sdk::lang::Said;
 use duffos_sdk::{Error, fs, sys, time};
 use duffos_shell::Env;
 
@@ -38,6 +42,8 @@ pub fn command(words: &str, session: &mut Session) {
         (Some("refused"), Some(&[number])) => find(number).and_then(|disk| refused(&disk)),
         (Some("write"), Some(&[number, first, sectors])) => find(number).and_then(|disk| write(&disk, first, sectors)),
         (Some("hold"), Some(&[number, first, sectors])) => find(number).and_then(|disk| hold(&disk, first, sectors)),
+        (Some("take"), Some(&[number, first, sectors])) => find(number).and_then(|disk| take(&disk, first, sectors, false)),
+        (Some("scratch"), Some(&[number, first, sectors])) => find(number).and_then(|disk| take(&disk, first, sectors, true)),
         (Some("busy"), Some(&[number, first, sectors])) => {
             session.print("Writing without an end.\n");
             find(number).and_then(|disk| busy(&disk, first, sectors))
@@ -143,6 +149,15 @@ fn hold(disk: &Disk, first: u64, sectors: u64) -> Result<String, String> {
     // Never dropped, so it is up to the system to take it back.
     core::mem::forget(claimed(disk, first, sectors)?);
     Ok("They are this program's until it ends.\n".into())
+}
+
+fn take(disk: &Disk, first: u64, sectors: u64, writes: bool) -> Result<String, String> {
+    let mut open = OpenDisk::take(disk, &[(first, sectors)]).map_err(|why| Said::of(&why).to_string())?;
+    if writes {
+        open.write(first, &pattern(first, SECTOR_SIZE, 1)).and_then(|()| open.flush()).map_err(disk_words)?;
+    }
+    core::mem::forget(open);
+    Ok(format!("They are this program's until it ends, and {}.\n", if writes { "one was written to" } else { "nothing was written" }))
 }
 
 fn busy(disk: &Disk, first: u64, sectors: u64) -> Result<String, String> {
@@ -299,6 +314,10 @@ fn ask_without_a_claim(answers: &mut Answers, disk: &Disk) {
     ] {
         let [disk, first, sectors] = arguments;
         answers.expect(what, ask(call::DISK_CLAIM, [disk, first, sectors, 0, 0, 0]), Err(expected));
+    }
+    // One flag is there.
+    for flags in [abi::CLOSE_VOLUMES << 1, u64::MAX] {
+        answers.expect("claiming with what nobody knows", ask(call::DISK_CLAIM, [number, 0, 8, flags, 0, 0]), Err(Error::BadArgument));
     }
     // A sector of a disk is all or nothing.
     if disk.sector_bytes as usize > SECTOR_SIZE {

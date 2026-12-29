@@ -30,8 +30,9 @@
 //! The disk this system runs from, the one the computer was started from, and disks
 //! Windows uses together with others are shown and cannot be chosen.
 //!
-//! The disks are looked at and written to on another thread, so the window answers
-//! while a slow disk makes everybody wait.
+//! The disks are looked at and written to on another thread, and so is the system asked for
+//! the parts of one: it closes the volumes there that are open. So the window answers
+//! while a slow disk makes everybody wait, and whoever sees that it is the wrong one can go back.
 
 #![no_std]
 #![no_main]
@@ -52,7 +53,7 @@ use alloc::vec::Vec;
 
 use drives::disks::{self, name_of};
 use drives::picture::LINE;
-use duffos_sdk::disk::{NotTaken, OpenDisk};
+use duffos_sdk::disk::{Disk, NotTaken, OpenDisk};
 use duffos_sdk::disklock::{self, Zeroizing};
 use duffos_sdk::gui::canvas::Rect;
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
@@ -61,7 +62,7 @@ use duffos_sdk::gui::window::{Cursor, MouseButton, Window, WindowEvent};
 use duffos_sdk::lang::{Said, Word, locale, shown, t, tf, tr};
 use duffos_sdk::notify::{self, Kind, Notification};
 use duffos_sdk::thread::{self, JoinHandle};
-use duffos_sdk::{Error, boot, println, rights, system, test_line};
+use duffos_sdk::{Error, boot, println, rights, system, test_line, time};
 use duffos_setup::{DiskView, Done, Entry, Failed, Left, Lock, Plan, Reason, Run, Way, Ways, Why};
 
 use computer::{Candidate, Computer};
@@ -82,6 +83,10 @@ duffos_sdk::program! {
 
 /// How long the program waits before it asks whether a disk was put in or taken out.
 const LOOK_AGAIN_MS: u64 = 1500;
+/// The system mostly gives the parts of a disk at once. The page only says that it takes a while
+/// after so many looks, each so many milliseconds after the other.
+const LOOKS: u32 = 10;
+const LOOK_MS: u64 = 10;
 
 /// Which page the window shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,6 +137,8 @@ struct Ready {
     /// The disk with the claims for exactly what the plan writes, and what those are.
     disk: Option<OpenDisk>,
     held: Vec<Run>,
+    /// The thread that asks the system for them.
+    asking: Option<JoinHandle<Result<OpenDisk, NotTaken>>>,
     /// Why the system did not give them.
     trouble: Option<NotTaken>,
     agreed: bool,
@@ -158,6 +165,8 @@ struct App {
     ways: Option<Ways>,
     boxes: Boxes,
     ready: Option<Ready>,
+    /// The thread that gives back what was claimed for a plan that nobody wants any more.
+    leaving: Option<JoinHandle<()>>,
     /// The recovery key of the disk, as it is shown, and what was typed of it afterwards.
     key: Option<Zeroizing<String>>,
     typed: TextField,
@@ -217,7 +226,8 @@ impl App {
     fn look(&mut self) {
         self.page = Page::Looking;
         self.focus = Stop::Button(1);
-        (self.ways, self.ready, self.outcome) = (None, None, None);
+        self.leave_plan();
+        (self.ways, self.outcome) = (None, None);
         self.was_warned = false;
         let poster = self.window.poster();
         let looking = thread::spawn("looking at the disks", move || {
@@ -267,8 +277,7 @@ impl App {
     }
 
     fn go_to_ways(&mut self) {
-        // What was claimed for the plan goes back.
-        self.ready = None;
+        self.leave_plan();
         self.forget_key();
         self.page = Page::How;
         self.focus = Stop::List;
@@ -313,28 +322,107 @@ impl App {
     /// the person is asked, so that nobody agrees to something that cannot be done,
     /// and nobody else gets in between.
     fn make_plan(&mut self, way: Way) {
-        let before = self.ready.take();
-        let agreed = before.as_ref().is_some_and(|before| before.agreed);
+        let agreed = self.ready.as_ref().is_some_and(|before| before.agreed);
         let (Some(computer), Some(view), Some(candidate)) = (&self.computer, self.view(), self.chosen()) else {
             return;
         };
         let plan = ways::planned(computer, view, &computer.others(self.disk), way, self.boxes);
         let writes = plan.as_ref().map(Plan::writes).unwrap_or_default();
-        let (disk, trouble) = match before {
-            // The same parts of the disk stay claimed.
-            Some(Ready { disk: Some(disk), held, .. }) if held == writes => (Some(disk), None),
-            before => {
-                // Those of the plan before go back first, for some may be the same.
-                drop(before);
-                let parts: Vec<(u64, u64)> = writes.iter().map(|run| (run.first, run.sectors)).collect();
-                match OpenDisk::take(&candidate.disk, &parts) {
-                    Ok(disk) => (plan.is_ok().then_some(disk), None),
-                    Err(error) => (None, Some(error)),
-                }
+        let mut ready = Ready { way, plan, disk: None, held: writes, asking: None, trouble: None, agreed };
+        let is_same = |before: &mut Ready| before.held == ready.held && (before.disk.is_some() || before.asking.is_some());
+        let disk = candidate.disk.clone();
+        // The same parts of the disk stay claimed.
+        if let Some(before) = self.ready.take_if(is_same) {
+            (ready.disk, ready.asking) = (before.disk, before.asking);
+        } else {
+            // Those of the plan before go back first, for some may be the same.
+            self.leave_plan();
+            if ready.plan.is_ok() {
+                self.ask_for(disk, &mut ready);
             }
-        };
+        }
         self.scrolled = 0;
-        let ready = Ready { way, plan, disk, held: writes, trouble, agreed };
+        self.ready = Some(ready);
+        if !self.is_asking() {
+            return self.tell_plan();
+        }
+        for _ in 0..LOOKS {
+            let _ = time::sleep_ms(LOOK_MS);
+            self.follow_asking();
+            if !self.is_asking() {
+                return;
+            }
+        }
+        test_line!("setup", "plan: one moment");
+    }
+
+    /// Asks the system for what a plan writes to, on a thread of its own.
+    fn ask_for(&mut self, disk: Disk, ready: &mut Ready) {
+        let parts: Vec<(u64, u64)> = ready.held.iter().map(|run| (run.first, run.sectors)).collect();
+        let (earlier, poster) = (self.leaving.take(), self.window.poster());
+        let asking = thread::spawn("asking for the disk", move || {
+            if let Some(earlier) = earlier {
+                earlier.join();
+            }
+            let taken = OpenDisk::take(&disk, &parts);
+            // The window hears of it when this thread is as good as over, and looks by
+            // itself now and then.
+            let _ = poster.post(0);
+            taken
+        });
+        match asking {
+            Ok(thread) => ready.asking = Some(thread),
+            Err(error) => ready.trouble = Some(NotTaken { error, by: None }),
+        }
+    }
+
+    /// Whether the system has not answered yet that was asked for the parts of the disk.
+    fn is_asking(&self) -> bool {
+        self.ready.as_ref().is_some_and(|ready| ready.asking.is_some())
+    }
+
+    /// Looks whether it has.
+    fn follow_asking(&mut self) {
+        let Some(ready) = &mut self.ready else {
+            return;
+        };
+        let Some(asking) = ready.asking.take_if(|asking| asking.is_finished()) else {
+            return;
+        };
+        match asking.join() {
+            Ok(disk) => ready.disk = Some(disk),
+            Err(why) => ready.trouble = Some(why),
+        }
+        self.tell_plan();
+    }
+
+    /// Nobody wants the plan any more: what was claimed for it goes back, or will. The system
+    /// opens the volumes again then that it had closed. That can take as long as closing them, so
+    /// it is not the window that waits for it.
+    fn leave_plan(&mut self) {
+        let Some(Ready { disk, asking, .. }) = self.ready.take() else {
+            return;
+        };
+        if disk.is_none() && asking.is_none() {
+            return;
+        }
+        let earlier = self.leaving.take();
+        let leaving = thread::spawn("giving the disk back", move || {
+            if let Some(earlier) = earlier {
+                earlier.join();
+            }
+            drop(asking.map(JoinHandle::join));
+            drop(disk);
+        });
+        // Without another thread it has gone back by now.
+        self.leaving = leaving.ok();
+    }
+
+    /// The lines for the test scenarios.
+    fn tell_plan(&self) {
+        let Some(ready) = &self.ready else {
+            return;
+        };
         match &ready.plan {
             Ok(plan) => {
                 for words in plan.in_words() {
@@ -352,7 +440,6 @@ impl App {
             format!("{new}{} {}", stripe.name, locale().size(stripe.run.bytes()))
         });
         test_line!("setup", "after: {}", after.collect::<Vec<_>>().join(" | "));
-        self.ready = Some(ready);
     }
 
     /// Whether the plan can be carried out as things are.
@@ -988,6 +1075,7 @@ impl App {
         {
             self.show_disks(looking.join());
         }
+        self.follow_asking();
         if self.running.as_ref().is_some_and(Running::is_over)
             && let Some(running) = self.running.take()
         {
@@ -1015,6 +1103,7 @@ impl App {
                 Page::Where => self.window.next_event_timeout(LOOK_AGAIN_MS),
                 // The last word of the other thread comes a moment before its end.
                 Page::Looking | Page::Working => self.window.next_event_timeout(200),
+                _ if self.is_asking() => self.window.next_event_timeout(200),
                 _ => Some(self.window.next_event()),
             };
             match event {
@@ -1023,7 +1112,7 @@ impl App {
                         return;
                     }
                 }
-                None if matches!(self.page, Page::Looking | Page::Working) => {
+                None if matches!(self.page, Page::Looking | Page::Working) || self.is_asking() => {
                     self.follow();
                     self.draw();
                 }
@@ -1054,6 +1143,7 @@ fn main() -> i32 {
         ways: None,
         boxes: Boxes { along: !is_live, others: false, fat32: false, encrypted: false },
         ready: None,
+        leaving: None,
         key: None,
         typed: field_for_the_key(),
         wrong: None,

@@ -1,6 +1,6 @@
 //! Registry Editor: the registry of DuffOS in a window.
 //!
-//! On the left the folders of the registry: the branches `system`, `types`
+//! On the left the folders of the registry: the branches `system`, `user`, `types`
 //! and `apps`, and the folders below them, as the keys name them. On the
 //! right the values of the folder that is chosen, each with its kind and
 //! what it holds. Below them the value that is chosen, to be changed: in a
@@ -10,12 +10,17 @@
 //!
 //! A setting of the system that nothing is stored for shows too, in grey
 //! and marked "default": it is what the system uses then, and "Save"
-//! stores it. `reg list` at the Command Prompt shows only what is stored.
+//! stores it. `reg` at the Command Prompt shows only what is stored.
+//!
+//! What the user has set for himself, in `user`, holds in the place of what `system` says
+//! for the whole computer. So it is said beside a value of `system` if there is one of the
+//! user's, and beside that whose place it takes.
 //!
 //! A value is written with the same call as `reg set` at the Command
 //! Prompt: the system uses it at once, and its log has a line for every
 //! value of the system that changes. The Registry Editor is a program of
-//! the system, so it may change every key; the registry checks each value
+//! the system, so it may change every key, on a computer with accounts those that are
+//! everybody's with the word of an administrator; the registry checks each value
 //! as it does for everybody. What another program changes while the window
 //! is open shows half a second later.
 //!
@@ -94,7 +99,7 @@ const LOOK_MS: u64 = 500;
 /// What the field that looks for words says while it is empty.
 const SEARCH: &str = t!("Search keys and values");
 /// The branches, in the order the list of folders shows them.
-const ROOTS: [&str; 3] = [key::SYSTEM, key::TYPES, key::APPS];
+const ROOTS: [&str; 4] = [key::SYSTEM, key::USER, key::TYPES, key::APPS];
 /// What is said when the question for an administrator was left.
 const NOBODY_ALLOWED: &str = t!("No administrator has allowed it.");
 
@@ -261,6 +266,10 @@ fn hint(key: &str) -> String {
         (Some(key::SYSTEM), _) => {
             String::from(tr("A setting of the system: its log has a line when it changes."))
         }
+        (Some(key::USER), _) => match registry::system::common(key) {
+            Some(common) => tf!("Your own choice, in the place of {key}.", key = common),
+            None => String::from(tr("A setting of yours: every user of this computer has his own.")),
+        },
         (Some(key::TYPES), Some(ending)) => {
             tf!(
                 "About the files that end in .{ending}: the program that opens them, their kind or their picture.",
@@ -274,7 +283,7 @@ fn hint(key: &str) -> String {
     }
 }
 
-/// The folders of the registry: the three branches, and every folder that a
+/// The folders of the registry: the four branches, and every folder that a
 /// key names, each after the one it is in.
 fn folders_of(entries: &[Entry]) -> Vec<String> {
     let mut folders: Vec<String> = ROOTS.iter().map(|root| String::from(*root)).collect();
@@ -446,6 +455,13 @@ impl Editor {
             .iter()
             .filter(|entry| key::same(folder_of(&entry.key), folder))
             .count()
+    }
+
+    /// Where the user has set something for himself in the place of what `key` says for the whole
+    /// computer.
+    fn own_of(&self, key: &str) -> Option<String> {
+        registry::system::personal(key)
+            .filter(|own| self.entries.iter().any(|entry| entry.stored && key::same(&entry.key, own)))
     }
 
     fn chosen(&self) -> Option<&Entry> {
@@ -621,6 +637,8 @@ impl Editor {
         };
         let text = if has_default(&key) {
             tf!("Delete {key}? The system goes back to what holds while it is not set.", key = key)
+        } else if let Some(common) = registry::system::common(&key) {
+            tf!("Delete {key}? What {common} says holds for you again.", key = key, common = common)
         } else {
             tf!("Delete {key}? A program that reads it goes on as if it had never been set.", key = key)
         };
@@ -1256,7 +1274,10 @@ impl Editor {
             Look::Primary,
             touch(Part::Save, Focus::Save),
         );
-        let (words, color) = if self.said.is_empty() && !entry.stored {
+        let own = self.own_of(key).filter(|_| self.said.is_empty());
+        let (words, color) = if let Some(own) = own {
+            (tf!("For you your own choice holds: {key}.", key = own), theme::TEXT_MUTED)
+        } else if self.said.is_empty() && !entry.stored {
             (
                 String::from(tr("Nothing is stored here: the system uses this default. Save stores it.")),
                 theme::TEXT_MUTED,

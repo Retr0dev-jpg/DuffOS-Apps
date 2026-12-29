@@ -12,7 +12,7 @@
 
 # The four boxes at the top, 11 characters wide in a window of the usual size.
 # What the one about the network says has two lines there.
-"Tasks" = "Attività"
+"Threads" = "Thread"
 "{used} of {total} MiB" = "{used} di {total} MiB"
 "Swap {used} of {total} MiB" = "Swap {used} di {total} MiB"
 "Swap {used} of {total} GiB" = "Swap {used} di {total} GiB"
@@ -28,9 +28,10 @@
 "Switch to" = "Passa a"
 "End task" = "Termina attività"
 
-# The menu of a program.
+# The menu of a program. The first one stands in the list as well, in the place of the state.
 "Low priority" = "Priorità bassa"
 "Normal priority" = "Priorità normale"
+"Normal priority (the program itself wants a low one)" = "Priorità normale (il programma stesso ne vuole una bassa)"
 
 "\"{name}\" holds work that is not saved. If the program is ended now, that work is lost." = "\"{name}\" contiene lavoro non salvato. Se il programma viene terminato adesso, quel lavoro va perso."
 "The Task Manager shows itself in a window, and the system has given it none." = "Gestione attività si mostra in una finestra, e il sistema non gliene ha data nessuna."

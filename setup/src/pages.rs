@@ -349,6 +349,10 @@ impl App {
             Ok(plan) => plan,
             Err(why) => return Vec::from([(shown(why).to_string(), false)]),
         };
+        if ready.asking.is_some() {
+            // Whoever has seen by now that it is the wrong disk need not wait for that.
+            return Vec::from([(tr("One moment... The system closes what is open on this disk.").into(), false)]);
+        }
         let is_loss = self.view().is_some_and(|view| view.losses().is_some()) && ready.way == Way::Erase;
         let mut sentences = Vec::new();
         if let Some(error) = &ready.trouble {

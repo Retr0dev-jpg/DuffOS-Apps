@@ -31,6 +31,9 @@
 
 "No value is chosen." = "Nessun valore selezionato."
 "A setting of the system: its log has a line when it changes." = "Impostazione del sistema: ogni modifica lascia una riga nel log."
+"Your own choice, in the place of {key}." = "Una tua scelta, al posto di {key}."
+"A setting of yours: every user of this computer has his own." = "Un'impostazione tua: ogni utente del computer ha le proprie."
+"For you your own choice holds: {key}." = "Per te vale la tua scelta: {key}."
 "About the files that end in .{ending}: the program that opens them, their kind or their picture." = "File .{ending}: il programma che li apre, il loro tipo o la loro icona."
 "A setting of the program {program}: it may read it only when it starts." = "Impostazione del programma {program}, che forse la legge solo all'avvio."
 "Nothing is stored here: the system uses this default. Save stores it." = "Nulla di salvato: vale questo valore predefinito. Salva lo registra."
@@ -46,6 +49,7 @@
 
 "Delete value" = "Eliminare il valore?"
 "Delete {key}? The system goes back to what holds while it is not set." = "Vuoi eliminare {key}? Il sistema tornerà a usare il valore predefinito."
+"Delete {key}? What {common} says holds for you again." = "Vuoi eliminare {key}? Per te tornerà a valere {common}."
 "Delete {key}? A program that reads it goes on as if it had never been set." = "Vuoi eliminare {key}? Per i programmi che lo leggono sarà come se non fosse mai stato impostato."
 "Deleted {key}." = "Eliminato {key}."
 "Deleted {key}: its default holds again." = "Eliminato {key}: torna il valore predefinito."
