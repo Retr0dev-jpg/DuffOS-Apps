@@ -88,7 +88,7 @@ use duffos_sdk::notify::{self, Kind, Notification};
 use duffos_sdk::packages::{self, Aside, Description, Failure, Head, Here, Key as MakerKey, Maker, Plan, Recovered, fingerprint};
 use duffos_sdk::permissions::{self, Agreement, Word as Permission};
 use duffos_sdk::system::{self, LogLevel};
-use duffos_sdk::{Error, boot, env, println, rights, test_line, users};
+use duffos_sdk::{Error, boot, env, println, rights, test_line, time, users};
 use files::Disk;
 
 duffos_sdk::program! {
@@ -109,6 +109,9 @@ const FIRST_FOLDER: &str = "/Home";
 /// The buttons below what came of a package. The first one is there if others wait.
 const NEXT: &str = t!("Next");
 const CLOSE: &str = t!("Close");
+/// So long nothing is taken for an answer when a package is shown behind another one: the second click of
+/// a double click on "Next", or a key that is still held, was for what stood there before.
+const UNREAD_MS: u64 = 700;
 /// Blank space around what the window shows.
 const INSET: i32 = 2 * theme::PADDING;
 /// Height of a line of text.
@@ -224,6 +227,8 @@ struct View {
     at: Option<String>,
     /// The paths of those that were opened meanwhile, the oldest first.
     waiting: Vec<String>,
+    /// It has just taken the place of another one, and nobody has read yet what the window says.
+    is_unread: bool,
     /// Nothing is worked on any more: the window says what came of it.
     is_over: bool,
     /// The user has closed the window, and is asked about nothing any more.
@@ -287,6 +292,7 @@ impl View {
             window,
             at: None,
             waiting: Vec::new(),
+            is_unread: false,
             is_over: false,
             is_closed: false,
             file: None,
@@ -313,10 +319,10 @@ impl View {
         }
     }
 
-    /// Nothing is left of the package before: the window begins with the next one, or with none.
-    fn begin(&mut self) {
+    /// Nothing is left of the package before, for the next one.
+    fn begin_anew(&mut self) {
         let waiting = core::mem::take(&mut self.waiting);
-        *self = Self { waiting, in_front: self.in_front, ..Self::new(self.window.clone()) };
+        *self = Self { waiting, is_unread: true, in_front: self.in_front, ..Self::new(self.window.clone()) };
         self.read_about();
     }
 
@@ -681,6 +687,7 @@ impl View {
         self.hovered = None;
         self.pressed = None;
         self.draw();
+        let mut unread_until = if core::mem::take(&mut self.is_unread) { time::uptime_ms() + UNREAD_MS } else { 0 };
         loop {
             // What has happened to the window up to now is read first: then it
             // is known whether the user sees it.
@@ -691,6 +698,12 @@ impl View {
                     self.window.next_event()
                 }
             };
+            let is_answer = matches!(event, WindowEvent::MouseDown { .. }) || matches!(event, WindowEvent::Key(key) if key.pressed);
+            if is_answer && time::uptime_ms() < unread_until {
+                // A key that is held comes again until it is let go of.
+                unread_until = time::uptime_ms() + UNREAD_MS;
+                continue;
+            }
             let changed = match event {
                 WindowEvent::Focus(in_front) => {
                     self.in_front = in_front;
@@ -1084,10 +1097,10 @@ fn main() -> i32 {
         return 1;
     };
     let mut view = View::new(window);
+    view.read_about();
     let mut file = env::arguments().next().filter(|file| !file.is_empty()).map(String::from);
     let mut code = 0;
     loop {
-        view.begin();
         if !install(&mut view, file) {
             code = 1;
         }
@@ -1097,6 +1110,7 @@ fn main() -> i32 {
         if file.is_none() {
             return code;
         }
+        view.begin_anew();
     }
 }
 
