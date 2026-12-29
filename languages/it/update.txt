@@ -83,7 +83,6 @@
 "Writing {file}" = "Scrittura di {file}"
 "Reading {file} again" = "Rilettura di {file}"
 "Making it ready for the next start..." = "Preparazione del prossimo avvio..."
-"Stopping..." = "Interruzione in corso..."
 "DuffOS {version} is being written" = "DuffOS {version} si sta scrivendo sul disco"
 "If you stop it, nothing of it stays, and DuffOS {runs} is used as before." = "Se si interrompe non ne resta nulla, e DuffOS {runs} rimane in uso come prima."
 "{file} cannot be taken" = "{file} non si può installare"

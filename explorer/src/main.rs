@@ -51,6 +51,7 @@ use duffos_explorer::{Column, Explorer, Files, Place, label_of, names, title_of}
 use duffos_sdk::appearance::{self, Language};
 use duffos_sdk::drag::{self, Carried, Effect};
 use duffos_sdk::files::{self as fs, FsError, Metadata, Timestamp, WriteMode, path};
+use duffos_sdk::follow::Follower;
 use duffos_sdk::gui::canvas::{Canvas, Rect};
 use duffos_sdk::gui::font::{self, CELL_W, Weight};
 use duffos_sdk::gui::icons::{self, Icon};
@@ -59,14 +60,15 @@ use duffos_sdk::gui::menu::MenuItem;
 use duffos_sdk::gui::painter::{Painter, text_y};
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, Chooser, Dialog, Edited, Look, Scrollbar, TextField, Touch};
-use duffos_sdk::gui::window::{Cursor, MouseButton, Window, WindowEvent};
+use duffos_sdk::gui::window::{Cursor, MouseButton, Window, WindowEvent, next_event};
 use duffos_sdk::lang::{self, Plain, Said, said, t, tf, tr, tr_name};
 use duffos_sdk::programs::{Content, types};
 use duffos_sdk::registry;
 use duffos_sdk::volumes::{self, Volume};
 use duffos_sdk::{clipboard, env, println, process, test_line, time};
 use files::act::{self, Back, Pasted};
-use files::{Asker, Asking, Disk, Kinds, Opening, archive};
+use files::work::{self, FOLLOW_MS, Task, Work};
+use files::{Asker, Asking, Disk, Kinds, Opening, archive, stopped};
 
 use disks::{Disks, Found};
 
@@ -213,23 +215,28 @@ type Things = Rc<RefCell<Vec<Thing>>>;
 /// for a date.
 ///
 /// "Computer" is no folder at all: what is listed there are the disks.
-struct Shown {
+struct Shown<'a> {
     things: Things,
     disks: Found,
     disk: Asking,
+    /// Is told what is listed, before it is. Not of the disks, which the
+    /// window asks for by itself.
+    follower: &'a mut Follower,
 }
 
-impl Files for Shown {
+impl Files for Shown<'_> {
     fn list(&mut self, folder: &str) -> Result<Vec<Metadata>, FsError> {
         let mut things = self.things.borrow_mut();
         things.clear();
         if folder == COMPUTER {
             return disks::entries(&self.disks);
         }
+        self.follower.look_at([folder]);
         if Place::of(folder) != Some(Place::Bin) {
-            return self.disk.list(folder);
+            return self.disk.list(folder).inspect_err(|error| self.follower.was_refused(*error));
         }
-        *things = bin::list(&mut self.disk)?;
+        *things = bin::list_and_follow(&mut self.disk, &mut |folder| self.follower.and_at(folder))
+            .inspect_err(|error| self.follower.was_refused(*error))?;
         Ok(things
             .iter()
             .map(|thing| Metadata {
@@ -494,10 +501,12 @@ struct View {
     new_closed: bool,
     /// The menu that is open is the one of the search box.
     menu_for_search: bool,
-    /// What [`fs::generation`] said when the folder was last read, and when
-    /// that was.
-    generation: u64,
+    /// Says when the folder that is shown may be another one by now.
+    follower: Follower,
+    /// When the folder was last read, and when it was last asked whether it
+    /// has to be.
     read_at: u64,
+    asked_at: u64,
     /// What time it is, more or less, and when the clock was last asked.
     now: Timestamp,
     clock_at: u64,
@@ -508,6 +517,13 @@ struct View {
     told: String,
     told_list: String,
     told_selected: String,
+}
+
+/// What came of some work, and the disk it was done with.
+struct Done<T> {
+    result: T,
+    disk: Asking,
+    was_stopped: bool,
 }
 
 /// What became of an event.
@@ -554,13 +570,14 @@ fn column_name(column: Column, in_bin: bool) -> &'static str {
 impl View {
     fn new(window: Rc<Window>, folder: &str) -> Self {
         let (width, height) = window.size();
-        let generation = fs::generation();
         // Asked for before the first kind is: a change in between is told.
         let kinds_watch = registry::Watch::new(types::BRANCH).ok();
         let kinds = Rc::new(RefCell::new(Kinds::default()));
         let things: Things = Rc::new(RefCell::new(Vec::new()));
         let disks = Disks::new();
-        let shown = &mut Shown { things: things.clone(), disks: disks.found.clone(), disk: Asking::nobody() };
+        let mut follower = Follower::new();
+        let shown =
+            &mut Shown { things: things.clone(), disks: disks.found.clone(), disk: Asking::nobody(), follower: &mut follower };
         let mut model = Explorer::new(folder, 1, shown);
         let namer = kinds.clone();
         let binned = things.clone();
@@ -596,8 +613,9 @@ impl View {
             new_open: false,
             new_closed: false,
             menu_for_search: false,
-            generation,
+            follower,
             read_at: time::uptime_ms(),
+            asked_at: time::uptime_ms(),
             now: fs::clock(),
             clock_at: time::uptime_ms(),
             stale: true,
@@ -1286,9 +1304,8 @@ impl View {
 
     /// Does something with the list that reads the disk.
     fn with_disk(&mut self, disk: Asking, read: impl FnOnce(&mut Explorer, &mut Shown)) {
-        // Asked first: a change that comes in the middle must not be missed.
-        self.generation = fs::generation();
-        read(&mut self.model, &mut Shown { things: self.things.clone(), disks: self.disks.found.clone(), disk });
+        let (things, disks) = (self.things.clone(), self.disks.found.clone());
+        read(&mut self.model, &mut Shown { things, disks, disk, follower: &mut self.follower });
         self.read_at = time::uptime_ms();
         self.read_clock();
         self.stale = true;
@@ -1305,18 +1322,22 @@ impl View {
 
     /// Reads the folder again, or asks again which disks there are.
     fn sync(&mut self) {
-        let generation = fs::generation();
         if self.in_computer() {
             self.ask_for_disks();
         } else if self.leave_if_gone() {
             return;
         }
         self.with_disk(Asking::nobody(), |model, disk| model.refresh(disk));
-        self.generation = generation;
     }
 
-    /// Looks whether something else changed the disk, or the day, and shows
-    /// what is there now.
+    /// Whether what is shown may be something else by now: the folder, or the
+    /// disks, on which every file that is written leaves less room.
+    fn has_news(&mut self) -> bool {
+        if self.in_computer() { self.disks.follower.has_news() } else { self.follower.has_news() }
+    }
+
+    /// Looks whether something else changed what is shown, or the day, and
+    /// shows what is there now.
     fn follow_disk(&mut self) {
         // The kinds of files are in the registry, and somebody may just
         // have called one of them something else.
@@ -1325,11 +1346,16 @@ impl View {
         }
         self.follow_disks();
         let now = time::uptime_ms();
-        if fs::generation() != self.generation && now.saturating_sub(self.read_at) >= SETTLE_MS {
+        let asks = now.saturating_sub(self.read_at.max(self.asked_at)) >= SETTLE_MS;
+        if asks {
+            self.asked_at = now;
             // What a shortcut leads to may have come or gone.
-            self.kinds.borrow_mut().forget_shortcuts();
-            self.sync();
-        } else if self.in_computer() && self.disks_are_busy() && now.saturating_sub(self.read_at) >= WATCH_MS {
+            if self.kinds.borrow_mut().have_news() {
+                self.stale = true;
+            }
+        }
+        let is_busy = self.in_computer() && self.disks_are_busy();
+        if (asks && self.has_news()) || (is_busy && now.saturating_sub(self.read_at) >= WATCH_MS) {
             self.sync();
         } else if now.saturating_sub(self.clock_at) >= CLOCK_MS {
             let day = self.now.day;
@@ -1346,47 +1372,72 @@ impl View {
         self.stale = true;
     }
 
-    /// Does something that can take a while: the status bar says what, and
-    /// what the user types and clicks in the meantime is not kept for
-    /// later. The work is told to stop with Escape, and when the window has to
-    /// close.
-    fn busy<R>(
+    /// Does something that can take a while, on a thread of its own: the status
+    /// bar says what, and a window in front of this one how far it is, if it
+    /// takes longer than a moment. What the user types and clicks in this window
+    /// is kept for later as long as nothing has told him that he has to wait.
+    /// The work is told to stop with Escape, with "Cancel", and when the window
+    /// has to close.
+    fn busy<T: Send + 'static>(
         &mut self,
         what: &str,
-        disk: &mut Asking,
-        work: impl FnOnce(&mut dyn Files, &mut dyn FnMut() -> bool) -> R,
-    ) -> R {
+        task: &Task,
+        disk: Asking,
+        work: impl FnOnce(&mut dyn Files, &mut dyn FnMut() -> bool) -> T + Send + 'static,
+    ) -> Done<T> {
         self.message = String::from(what);
         self.stale = true;
         self.refresh();
-        let window = self.window.clone();
-        // What the window has to know about afterwards all the same.
+        let main = self.window.clone();
+        // That the window has to close is for the program to know afterwards.
+        let mut closes: Option<WindowEvent> = None;
         let mut kept: Vec<WindowEvent> = Vec::new();
-        let mut stopped = false;
-        let mut go_on = || {
-            while let Some(event) = window.poll_event() {
-                match event {
-                    WindowEvent::Close | WindowEvent::CloseRequest => {
-                        kept.push(event);
-                        stopped = true;
-                    }
-                    WindowEvent::Resized | WindowEvent::Focus(_) => {
-                        kept.retain(|other| core::mem::discriminant(other) != core::mem::discriminant(&event));
-                        kept.push(event);
-                    }
-                    WindowEvent::Key(key) if key.pressed && key.key == Key::Escape => stopped = true,
-                    _ => {}
-                }
+        let mut work = Work::start(task, disk, main.poster(), work);
+        let (result, disk) = loop {
+            if let Some(done) = work.answer(0) {
+                break done;
             }
-            !stopped
+            work.follow(true);
+            let windows: Vec<&Window> = work.window().into_iter().chain([&*main]).collect();
+            let Some((id, event)) = next_event(&windows, Some(FOLLOW_MS)) else {
+                continue;
+            };
+            match event {
+                event @ WindowEvent::Close => {
+                    work.stop();
+                    closes = Some(event);
+                }
+                event if id != main.id() => work.handle(event),
+                event @ WindowEvent::CloseRequest => {
+                    work.stop();
+                    closes.get_or_insert(event);
+                }
+                WindowEvent::Key(key) if key.pressed && key.key == Key::Escape => work.stop(),
+                event @ (WindowEvent::Resized | WindowEvent::Focus(_)) => {
+                    let _ = self.handle(event);
+                    self.refresh();
+                }
+                event @ (WindowEvent::Key(_) | WindowEvent::MouseDown { .. } | WindowEvent::MouseUp { .. }) => kept.push(event),
+                _ => {}
+            }
         };
-        let result = work(disk, &mut go_on);
-        for event in kept.into_iter().rev() {
-            window.unread(event);
+        if work.window().is_none() {
+            kept.into_iter().rev().for_each(|event| main.unread(event));
+        }
+        if let Some(event) = closes {
+            main.unread(event);
         }
         self.message.clear();
         self.stale = true;
-        result
+        Done { result, disk, was_stopped: work.was_stopped() }
+    }
+
+    /// Adds up what there is, which can take a while and changes nothing. `None` if
+    /// the user does not want to wait for it.
+    fn count<T: Send + 'static>(&mut self, things: &[String], work: impl FnOnce(&mut dyn Files) -> T + Send + 'static) -> Option<T> {
+        let task = Task::new(work::Kind::Count, things);
+        let counted = self.busy(tr("Counting..."), &task, Asking::nobody(), |files, _| work(files));
+        (!counted.was_stopped).then_some(counted.result)
     }
 
     // --- Questions ---------------------------------------------------------
@@ -1877,14 +1928,19 @@ impl View {
         }
         let called = several::called(&act::names_in(targets));
         let what = tf!("Deleting {what}...", what = lang::shown(&called));
-        let mut disk = Asking::to(said!("Delete {what}", what = called), targets);
-        let deleted = self.busy(&what, &mut disk, |files, go_on| act::delete(files, targets, go_on));
+        let disk = Asking::to(said!("Delete {what}", what = called), targets);
+        let (task, all) = (Task::new(work::Kind::Delete, targets), targets.to_vec());
+        let Done { result: deleted, disk, .. } =
+            self.busy(&what, &task, disk, move |files, go_on| act::delete(files, &all, go_on));
         self.sync();
         for target in &deleted.gone {
             test_line!("explorer", "deleted {target}");
         }
         if let Some(said) = deleted.said() {
             self.message = lang::shown(&said).to_string();
+        }
+        if let Some(words) = deleted.stopped(targets.len()) {
+            self.message = words.text;
         }
         if let Some(words) = deleted.failure() {
             self.tell_why(&disk, &words.title, &words.text);
@@ -1895,14 +1951,19 @@ impl View {
     /// without room for what the bin writes down, it asks whether they are
     /// to be deleted for good.
     fn bin_now(&mut self, targets: &[String]) {
-        let mut disk = Asking::to(said!("Delete {what}", what = several::called(&act::names_in(targets))), targets);
-        let binned = act::bin(&mut disk, targets);
+        let disk = Asking::to(said!("Delete {what}", what = several::called(&act::names_in(targets))), targets);
+        let (task, all) = (Task::new(work::Kind::Bin, targets), targets.to_vec());
+        let Done { result: binned, disk, .. } =
+            self.busy(&work::heading(&task), &task, disk, move |files, go_on| act::bin_while(files, &all, go_on));
         self.sync();
         for target in &binned.gone {
             test_line!("explorer", "binned {target}");
         }
         if let Some(said) = binned.said() {
             self.message = lang::shown(&said).to_string();
+        }
+        if let Some(words) = binned.stopped(targets.len()) {
+            self.message = words.text;
         }
         if let Some(question) = binned.full_question() {
             self.delete_after(&question, &binned.full);
@@ -1925,13 +1986,19 @@ impl View {
         }
         let names: Vec<&str> = things.iter().map(|thing| thing.name.as_str()).collect();
         let what = tf!("Deleting {what}...", what = lang::shown(&several::called(&names)));
-        let deleted = self.busy(&what, &mut Asking::nobody(), |files, go_on| act::remove(files, &things, go_on));
+        let paths: Vec<String> = things.iter().map(Thing::path).collect();
+        let (task, count) = (Task::new(work::Kind::Delete, &paths), things.len());
+        let Done { result: deleted, .. } =
+            self.busy(&what, &task, Asking::nobody(), move |files, go_on| act::remove(files, &things, go_on));
         self.sync();
         for target in &deleted.gone {
             test_line!("explorer", "deleted {target}");
         }
         if let Some(said) = deleted.said() {
             self.message = lang::shown(&said).to_string();
+        }
+        if let Some(words) = deleted.stopped(count) {
+            self.message = words.text;
         }
         if let Some(words) = deleted.failure() {
             self.tell(&words.title, &words.text);
@@ -1987,15 +2054,20 @@ impl View {
         if self.ask(asked).0 != 0 {
             return;
         }
-        let emptied = self.busy(tr("Emptying the Recycle Bin..."), &mut Asking::nobody(), |files, go_on| bin::empty(files, go_on));
+        let task = Task::new(work::Kind::EmptyBin, &[bin::FOLDER.into()]);
+        let Done { result: emptied, .. } = self.busy(&work::heading(&task), &task, Asking::nobody(), |files, go_on| bin::empty(files, go_on));
         self.sync();
         test_line!("explorer", "emptied the Recycle Bin: {} gone", emptied.gone);
         if emptied.gone > 0 {
             self.message = lang::shown(&several::emptied(emptied.gone)).to_string();
         }
-        if let Some((name, Halt::Error(error))) = &emptied.halt {
-            let words = several::not_deleted(name, widgets::explain(*error));
-            self.tell(&words.title, &words.text);
+        match &emptied.halt {
+            Some((name, Halt::Error(error))) => {
+                let words = several::not_deleted(name, widgets::explain(*error));
+                self.tell(&words.title, &words.text);
+            }
+            Some((_, Halt::Stopped)) => self.message = stopped::emptying(emptied.gone).text,
+            None => {}
         }
     }
 
@@ -2073,12 +2145,12 @@ impl View {
             return;
         }
         let here = String::from(self.model.folder());
-        let mut disk = match clipboard::files() {
-            Some((paths, cut)) => bringing(&paths, act::pastes_by_moving(&paths, cut, &here, moves), &here),
-            None => Asking::nobody(),
-        };
-        let result = self.busy(act::pasting(&here, moves), &mut disk, |files, go_on| {
-            act::paste(files, &here, IN_THIS_FOLDER, moves, go_on)
+        let (paths, cut) = clipboard::files().unwrap_or_default();
+        let moving = act::pastes_by_moving(&paths, cut, &here, moves);
+        let (task, disk) = (Task::bringing(&paths, moving, &here), bringing(&paths, moving, &here));
+        let into = here.clone();
+        let Done { result, disk, .. } = self.busy(act::pasting(moving), &task, disk, move |files, go_on| {
+            act::paste(files, paths, cut, &into, IN_THIS_FOLDER, moves, go_on)
         });
         self.search.set_text("");
         self.model.set_search("");
@@ -2092,7 +2164,7 @@ impl View {
                 let names: Vec<&str> = names.iter().map(String::as_str).collect();
                 self.message = lang::shown(&several::pasted(&names, cut)).to_string();
             }
-            Pasted::Stopped => {}
+            Pasted::Stopped { words, .. } => self.message = words.text,
             Pasted::Failed(words) => self.tell_why(&disk, &words.title, &words.text),
         }
     }
@@ -2297,10 +2369,12 @@ impl View {
         let copy = dropping == Dropping::Copy;
         let shown = folder.eq_ignore_ascii_case(self.model.folder());
         let place = if shown { IN_THIS_FOLDER } else { IN_THAT_FOLDER };
-        let what = if copy { tr("Copying...") } else { tr("Moving...") };
-        let mut disk = bringing(&paths, !copy, &folder);
-        let result =
-            self.busy(what, &mut disk, |files, go_on| act::drop_into(files, &paths, dropping, &folder, place, go_on));
+        let what = act::pasting(!copy);
+        let (task, disk) = (Task::bringing(&paths, !copy, &folder), bringing(&paths, !copy, &folder));
+        let into = folder.clone();
+        let Done { result, disk, .. } = self.busy(what, &task, disk, move |files, go_on| {
+            act::drop_into(files, &paths, dropping, &into, place, go_on)
+        });
         if shown {
             // What came is to be seen, whatever was searched for.
             self.search.set_text("");
@@ -2319,7 +2393,8 @@ impl View {
                 let into = self.name_of(&folder);
                 self.message = lang::shown(&several::dropped(&said, cut, (!shown).then_some(into.as_str()))).to_string();
             }
-            Pasted::Nothing | Pasted::Stopped => {}
+            Pasted::Nothing => {}
+            Pasted::Stopped { words, .. } => self.message = words.text,
             Pasted::Failed(words) => self.tell_why(&disk, &words.title, &words.text),
         }
     }
@@ -2351,15 +2426,19 @@ impl View {
         if self.in_bin() {
             // The things in the bin that are selected, or the bin.
             let things = self.chosen_things();
-            let facts: Vec<(&str, String)> = match things.as_slice() {
-                [] => self.busy(tr("Counting..."), &mut Asking::nobody(), |files, _| act::properties_of_bin(files)),
-                [one] if !one.is_dir => act::properties_of_thing(&mut kinds.borrow_mut(), &mut Disk, one),
-                [one] => self.busy(tr("Counting..."), &mut Asking::nobody(), |files, _| {
-                    act::properties_of_thing(&mut kinds.borrow_mut(), files, one)
-                }),
-                many => self.busy(tr("Counting..."), &mut Asking::nobody(), |files, _| act::properties_of_things(files, many)),
+            let paths: Vec<String> = things.iter().map(Thing::path).collect();
+            let facts: Option<Vec<(&str, String)>> = match things.as_slice() {
+                [] => self.count(&paths, act::properties_of_bin),
+                [one] if !one.is_dir => Some(act::properties_of_thing(&mut kinds.borrow_mut(), &mut Disk, one)),
+                [one] => {
+                    let one = one.clone();
+                    self.count(&paths, move |files| act::properties_of_thing(&mut Kinds::default(), files, &one))
+                }
+                _ => self.count(&paths, move |files| act::properties_of_things(files, &things)),
             };
-            self.ask(Dialog::facts(tr("Properties"), &facts));
+            if let Some(facts) = facts {
+                self.ask(Dialog::facts(tr("Properties"), &facts));
+            }
             return;
         }
         let entries = self.chosen_all();
@@ -2370,24 +2449,28 @@ impl View {
             [one] => Some((path::join(&here, &one.name), one.is_dir)),
             _ => None,
         };
-        let facts: Vec<(&str, String)> = if !entries.is_empty() {
-            let work = |files: &mut dyn Files| act::properties(&mut kinds.borrow_mut(), files, &here, &entries);
+        let facts: Option<Vec<(&str, String)>> = if !entries.is_empty() {
             if act::properties_take_time(&entries) {
-                self.busy(tr("Counting..."), &mut Asking::nobody(), |files, _| work(files))
+                let paths = act::paths_of(&here, &entries);
+                let here = here.clone();
+                self.count(&paths, move |files| act::properties(&mut Kinds::default(), files, &here, &entries))
             } else {
-                work(&mut Disk)
+                Some(act::properties(&mut kinds.borrow_mut(), &mut Disk, &here, &entries))
             }
         } else if path::is_a_volume(&here)
             && let Some(facts) = self.disk_facts()
         {
             // The disk as a whole.
-            facts
+            Some(facts)
         } else {
             // The folder that is shown.
             match fs::metadata(&here) {
-                Ok(found) => self.busy(tr("Counting..."), &mut Asking::nobody(), |files, _| {
-                    act::properties_of_one(&mut kinds.borrow_mut(), files, &here, &found)
-                }),
+                Ok(found) => {
+                    let here = here.clone();
+                    self.count(core::slice::from_ref(&here.clone()), move |files| {
+                        act::properties_of_one(&mut Kinds::default(), files, &here, &found)
+                    })
+                }
                 Err(error) => {
                     self.sync();
                     self.tell(tr("Nothing to show"), widgets::explain(error));
@@ -2395,7 +2478,9 @@ impl View {
                 }
             }
         };
-        self.show_facts(&facts, thing);
+        if let Some(facts) = facts {
+            self.show_facts(&facts, thing);
+        }
     }
 
     // --- Menus -------------------------------------------------------------

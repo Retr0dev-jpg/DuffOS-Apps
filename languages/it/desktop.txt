@@ -22,3 +22,8 @@
 
 # Where something is: "There is already something called a.txt on the desktop."
 "on the desktop" = "sul desktop"
+
+# --- Work that takes a while ----------------------------------------------------------
+
+"The desktop is busy" = "Il desktop è occupato"
+"{count} other things are being done already. Try again when one of them is finished." = "Ci sono già altre {count} operazioni in corso. Riprova quando ne sarà finita una."

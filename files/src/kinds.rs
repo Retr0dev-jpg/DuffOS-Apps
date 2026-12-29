@@ -3,7 +3,7 @@
 //! What a file is called tells its kind: the registry knows the endings.
 //! The file of a program has a picture of its own, which its note names or
 //! draws, and a shortcut shows the picture of what it leads to. Both are
-//! looked up once and kept, until the file changes.
+//! looked up once and kept, until the file changes, or what it leads to.
 
 use alloc::collections::BTreeMap;
 use alloc::rc::Rc;
@@ -14,10 +14,12 @@ use duffos_desk::shortcut::{self, Points, Shortcut, Trouble};
 use duffos_desk::standard;
 use duffos_explorer::words;
 use duffos_sdk::files::{self as fs, FsError, Metadata, Timestamp, path};
+use duffos_sdk::follow::Follower;
 use duffos_sdk::gui::icons::Icon;
 use duffos_sdk::lang::{shown, tf, tr, tr_name};
 use duffos_sdk::packages;
 use duffos_sdk::programs::{self, Content, Kind, types};
+use duffos_sdk::registry::Watch;
 
 use crate::act::{self, said_path};
 
@@ -37,8 +39,9 @@ struct Picture {
     size: u64,
     modified: Option<Timestamp>,
     icon: Icon,
-    /// The file is a shortcut: its picture depends on another file too.
-    link: bool,
+    /// The file is a shortcut: its picture depends on another file too, and
+    /// that is followed with the shortcut itself.
+    link: Option<Follower>,
     /// It is a shortcut that cannot be read or that leads to something
     /// that is not there.
     nowhere: bool,
@@ -85,6 +88,12 @@ pub struct Kinds {
     by_ending: BTreeMap<String, Rc<Shown>>,
     /// By the path of the file, in small letters.
     pictures: BTreeMap<String, Picture>,
+    /// Says when a shortcut to a program may lead to another file, from the
+    /// first shortcut on.
+    programs: Option<Watch>,
+    /// What [`fs::generation`] was when all shortcuts led to what is shown of
+    /// them.
+    generation: u64,
 }
 
 /// The picture the file of a program asks for.
@@ -175,11 +184,11 @@ impl Kinds {
         {
             return (picture.icon, picture.nowhere);
         }
-        let link = shown.kind.content == Content::Shortcut;
-        let led = if link {
-            self.shortcut_leads(&file)
+        let (led, link) = if shown.kind.content == Content::Shortcut {
+            let mut follower = Follower::new();
+            (self.shortcut_leads(&file, &mut follower), Some(follower))
         } else {
-            Led { icon: program_icon(&file), ..Led::default() }
+            (Led { icon: program_icon(&file), ..Led::default() }, None)
         };
         let picture = Picture {
             size: entry.size,
@@ -199,18 +208,32 @@ impl Kinds {
 
     /// What a shortcut leads to, with the picture it shows. That is the one
     /// it names, else that of what it leads to; `None` where it has neither,
-    /// and then it shows the picture of its kind.
-    fn shortcut_leads(&mut self, file: &str) -> Led {
-        let Ok(shortcut) = read_shortcut(file) else {
-            return Led::NOWHERE;
+    /// and then it shows the picture of its kind. `follower` is told what
+    /// that depends on.
+    fn shortcut_leads(&mut self, file: &str, follower: &mut Follower) -> Led {
+        if self.programs.is_none() {
+            self.programs = Watch::new(programs::BRANCH).ok();
+        }
+        follower.look_at([file]);
+        let shortcut = match read_shortcut(file) {
+            Ok(shortcut) => shortcut,
+            Err(why) => {
+                if let Unreadable::Disk(error) = why {
+                    follower.was_refused(error);
+                }
+                return Led::NOWHERE;
+            }
         };
         let named = shortcut.icon.as_deref().and_then(|named| Icon::from_description(named).ok());
         let mut led = match &shortcut.points {
             Points::Program(id) => match programs::file_of(id) {
-                Some(program) => Led::to_program(&program, Icon::Program),
+                Some(program) => {
+                    follower.and_at(&program);
+                    Led::to_program(&program, Icon::Program)
+                }
                 None => Led::NOWHERE,
             },
-            Points::Target(target) => match fs::metadata(target) {
+            Points::Target(target) => match self.look_at_target(target, follower) {
                 Ok(found) if found.is_dir => Led {
                     icon: Some(Icon::Folder),
                     nowhere: false,
@@ -226,16 +249,33 @@ impl Kinds {
                 }
                 Err(FsError::NotFound) if act::missing_disk(target).is_none() => Led::NOWHERE,
                 // The volume did not say, or is not there: the shortcut may be a good one.
-                Err(_) => Led::default(),
+                Err(error) => {
+                    follower.was_refused(error);
+                    Led::default()
+                }
             },
         };
         led.icon = named.or(led.icon);
         led
     }
 
-    /// The registry says something else now.
+    /// What there is where a shortcut leads. Of a folder it only matters that
+    /// it is one, and not what is done in it, which is a lot in some.
+    fn look_at_target(&mut self, target: &str, follower: &mut Follower) -> Result<Metadata, FsError> {
+        let holds = self.of(path::file_name(target).unwrap_or(target)).kind.content;
+        if holds == Content::Program {
+            follower.and_at(target);
+        } else {
+            follower.and_whether_there_is(target);
+        }
+        fs::metadata(target)
+    }
+
+    /// The registry says something else now, about the things that shortcuts
+    /// lead to as well.
     pub fn forget(&mut self) {
         self.by_ending.clear();
+        self.pictures.retain(|_, picture| picture.link.is_none());
     }
 
     /// The pictures are looked up again.
@@ -243,10 +283,21 @@ impl Kinds {
         self.pictures.clear();
     }
 
-    /// What a shortcut leads to may be something else now, or gone: the
-    /// pictures of the shortcuts are looked up again.
-    pub fn forget_shortcuts(&mut self) {
-        self.pictures.retain(|_, picture| !picture.link);
+    /// Whether a shortcut may lead to something else by now, or nowhere. The
+    /// picture of each that may is looked up again.
+    pub fn have_news(&mut self) -> bool {
+        let programs = self.programs.as_mut().is_some_and(|watch| watch.wait(0).unwrap_or(false));
+        let now = fs::generation();
+        if !programs && now == self.generation {
+            return false;
+        }
+        self.generation = now;
+        let before = self.pictures.len();
+        self.pictures.retain(|_, picture| match &mut picture.link {
+            Some(link) => !programs && !link.has_news(),
+            None => true,
+        });
+        self.pictures.len() != before
     }
 }
 

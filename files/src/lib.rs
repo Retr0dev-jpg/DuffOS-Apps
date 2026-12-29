@@ -9,6 +9,9 @@
 //!   asked where only he may;
 //! * [`kinds`]: the kinds of files and their pictures;
 //! * [`open`]: what opening a file or a folder does, shortcuts included;
+//! * [`act`]: what is done with the files that are chosen, and [`stopped`]: what that leaves
+//!   when it was stopped on its way;
+//! * [`work`]: doing it on a thread of its own, with a window that says how far it is;
 //! * [`owners`]: whose a file is and who may do what with it;
 //! * [`with`]: letting the user choose the program a file is opened with;
 //! * [`archive`]: having an archive unpacked, or made;
@@ -28,7 +31,9 @@ pub mod installed;
 pub mod kinds;
 pub mod open;
 pub mod owners;
+pub mod stopped;
 pub mod with;
+pub mod work;
 
 pub use disk::{Asking, Disk};
 pub use kinds::{Kinds, SAMPLE_BYTES, Shown, holds};

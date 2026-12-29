@@ -42,6 +42,7 @@ use duffos_explorer::words;
 use duffos_picture::{Animation, Format, Picture, PictureError, Play, Size, decode_while, probe};
 use duffos_sdk::drag::{self, Carried, Effect};
 use duffos_sdk::files::{self as fs, FsError, Metadata, Timestamp, path};
+use duffos_sdk::follow::Follower;
 use duffos_sdk::gui::canvas::{Canvas, Rect};
 use duffos_sdk::gui::icons::Icon;
 use duffos_sdk::gui::keyboard::{Key, KeyEvent};
@@ -188,10 +189,10 @@ struct Viewer {
     fresh: bool,
     /// The pictures of the folder.
     row: Row,
-    /// The length and the time of the file when it was read, and the count of the
-    /// changes of the volume when the folder was last looked at.
+    /// The length and the time of the file when it was read, and what says that it
+    /// or its folder may be otherwise by now.
     seen: Option<(u64, Option<Timestamp>)>,
-    generation: u64,
+    follower: Follower,
     /// When the pictures of one that moves are to be seen.
     play: Play,
     /// So long the window was looked after since the next one of them was begun.
@@ -250,7 +251,7 @@ impl Viewer {
             fresh: false,
             row: Row::default(),
             seen: None,
-            generation: 0,
+            follower: Follower::new(),
             play: Play::new(0, 0),
             away: 0,
             attended: Attended::default(),
@@ -497,17 +498,17 @@ impl Viewer {
 
     /// Finds out which pictures there are in the folder of this one.
     fn look_at_folder(&mut self) {
-        self.generation = fs::generation();
         let Some(file) = &self.path else { return };
-        let entries = fs::list(path::parent(file)).unwrap_or_default();
-        self.row = Row::of(entries, |name| types::claims(ENDINGS, &types::ending(name)));
+        self.follower.look_at([path::parent(file)]);
+        let entries = fs::list(path::parent(file)).inspect_err(|error| self.follower.was_refused(*error));
+        self.row = Row::of(entries.unwrap_or_default(), |name| types::claims(ENDINGS, &types::ending(name)));
         self.stale = true;
     }
 
     /// Somebody may have changed the file or its folder while another window was in
     /// front.
     fn follow(&mut self) {
-        if self.path.is_none() || fs::generation() == self.generation {
+        if self.path.is_none() || !self.follower.has_news() {
             return;
         }
         self.look_at_folder();

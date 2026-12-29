@@ -45,13 +45,18 @@ use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
+use core::cell;
 
 use duffos_desk::grid::{Cell, Direction, Grid};
-use duffos_desk::{bin, places, shortcut, standard};
+use duffos_desk::bin::{self, Emptied};
+use duffos_desk::{places, shortcut, standard};
 use duffos_explorer::drop::{Dropping, Wish};
-use duffos_explorer::{Selection, names, ops, several};
+use duffos_explorer::ops::{self, Halt};
+use duffos_explorer::several::{self, Words};
+use duffos_explorer::{Files, Selection, names};
 use duffos_sdk::drag::{self, Carried, Effect};
 use duffos_sdk::files::{self as fs, Metadata, WriteMode, path};
+use duffos_sdk::follow::Follower;
 use duffos_sdk::gui::canvas::Rect;
 use duffos_sdk::gui::color::Color;
 use duffos_sdk::gui::font::{self, CELL_W};
@@ -61,15 +66,16 @@ use duffos_sdk::gui::menu::MenuItem;
 use duffos_sdk::gui::painter::Painter;
 use duffos_sdk::gui::theme;
 use duffos_sdk::gui::widgets::{self, TextField};
-use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
+use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent, next_event};
 use duffos_sdk::lang::{self, t, tf, tr, tr_name};
 use duffos_sdk::programs::{self, Content};
 use duffos_sdk::registry::{self, Value, Watch, system};
 use duffos_sdk::system::{LogLevel, write_log};
 use duffos_sdk::{clipboard, env, println, test_line, time};
-use files::act::{self, Pasted};
+use files::act::{self, Binned, Deleted, Pasted};
 use files::ask::{self, Question};
-use files::{Disk, Kinds, Opening};
+use files::work::{FOLLOW_MS, Kind, Task, Work};
+use files::{Disk, Kinds, Opening, stopped};
 
 duffos_sdk::program! {
     main: main,
@@ -109,6 +115,13 @@ const WATCH_MS: u64 = 300;
 /// The folder is not read again sooner than this after it was read, however
 /// much is going on on the disk.
 const SETTLE_MS: u64 = 250;
+/// What is over within this time is done before anything else happens on the desktop.
+const AT_ONCE_MS: u64 = 300;
+/// The Desktop does no more than so many things at the same time that take longer.
+const MOST_JOBS: usize = 4;
+/// How long the Desktop waits for them when it has to end. The system waits a little longer
+/// for the Desktop.
+const CLOSE_MS: u64 = 8000;
 /// The background is drawn in pieces of at most this many pixels. A piece
 /// of this size is small enough for the window to keep its picture from
 /// one drawing to the next (`Window::draw_part`), and for the memory of
@@ -155,7 +168,7 @@ struct Item {
     /// in the language in use if it is a shortcut that is called like it.
     title: String,
     /// The name as it is written below the picture, line by line.
-    lines: Vec<String>,
+    lines: Rc<[String]>,
     icon: Icon,
     /// It is a shortcut: the picture gets the mark of one.
     link: bool,
@@ -170,10 +183,32 @@ struct Item {
     cell: Option<Cell>,
 }
 
+/// Everything about an icon that can be seen. One that is like another one in
+/// this is painted like it, in the same cell.
+#[derive(PartialEq, Eq)]
+struct Look {
+    cell: Cell,
+    lines: Rc<[String]>,
+    icon: Icon,
+    link: bool,
+    nowhere: bool,
+    leaving: bool,
+    chosen: bool,
+    /// The mark is shown where it is not simply the one icon that is chosen:
+    /// that is where the keys go on from.
+    marked: bool,
+    hovered: bool,
+    /// What is dragged would go into this one, or be opened by it.
+    takes: bool,
+    /// The name is written below the picture. It is in a field while it is
+    /// typed.
+    named: bool,
+}
+
 /// The name of an icon as it is written below the picture: in lines that
 /// fit into a cell, [`NAME_LINES`] at most. Dots at the end stand for what
 /// is left out.
-fn lines_of(label: &str) -> Vec<String> {
+fn lines_of(label: &str) -> Rc<[String]> {
     let columns = duffos_desk::grid::name_columns(label, CELL_W as i32);
     let mut lines = widgets::wrap(label, columns);
     if lines.len() > NAME_LINES {
@@ -183,7 +218,15 @@ fn lines_of(label: &str) -> Vec<String> {
             *last = format!("{}...", kept.trim_end());
         }
     }
-    lines
+    lines.into()
+}
+
+/// Whether the thing with this name is among those that were cut.
+fn is_leaving(cut: &[String], name: &str) -> bool {
+    !cut.is_empty() && {
+        let full = path::join(FOLDER, name);
+        cut.iter().any(|other| other.eq_ignore_ascii_case(&full))
+    }
 }
 
 /// What the user reads as the name of the icon of an entry with this label.
@@ -271,6 +314,70 @@ struct Naming {
     field: TextField,
 }
 
+/// Work with files that goes on while the desktop is used.
+struct Job {
+    work: Work<Outcome, Disk>,
+    /// What it brings onto the desktop, if it does.
+    coming: Option<Coming>,
+    /// The names of what was chosen when it was begun.
+    chosen: Vec<String>,
+}
+
+/// Work that is over, and what is needed to show what came of it.
+struct Over {
+    outcome: Outcome,
+    was_stopped: bool,
+    coming: Option<Coming>,
+    chosen: Vec<String>,
+}
+
+/// Things that come onto the desktop.
+struct Coming {
+    /// They stand in this cell and in the free ones that follow it.
+    cell: Option<Cell>,
+    /// What they are called where they come from, and here unless the name is taken.
+    names: Vec<String>,
+    /// The names of those that have been given their cells.
+    placed: Vec<String>,
+    /// The paths of what was cut to be pasted here.
+    cut: Vec<String>,
+}
+
+impl Coming {
+    fn to(cell: Option<Cell>, paths: &[String]) -> Self {
+        Self { cell, names: act::names_in(paths).into_iter().map(String::from).collect(), placed: Vec::new(), cut: Vec::new() }
+    }
+}
+
+/// What work with files came to. The numbers are how many things there were to be done.
+enum Outcome {
+    /// Things were to go into the folder `into`: pasted, or let go over it.
+    Put { into: String, is_paste: bool, pasted: Pasted },
+    Binned(Binned, usize),
+    Deleted(Deleted, usize),
+    Emptied(Emptied),
+    /// It was only counted how much there is, and this is to be shown.
+    Counted(Notice),
+    /// There is nothing in the Recycle Bin that could be deleted.
+    BinIsEmpty,
+    /// The Recycle Bin takes these without a question.
+    ForBin(Vec<String>),
+}
+
+/// Something for the program Message to show.
+enum Notice {
+    /// Something went wrong.
+    Tell(Words),
+    Facts(Words),
+    Ask(Words, Pending),
+}
+
+/// What there is to know about something, line by line.
+fn facts_in_words(facts: &[(&str, String)]) -> Notice {
+    let lines: Vec<String> = facts.iter().map(|(what, fact)| format!("{what}: {fact}")).collect();
+    Notice::Facts(Words::new(tr("Properties"), lines.join("\n")))
+}
+
 /// What the answer to the question on the screen decides.
 enum Pending {
     Nothing,
@@ -280,6 +387,17 @@ enum Pending {
     Bin(Vec<String>),
     /// Whether the Recycle Bin is emptied.
     Empty,
+}
+
+impl Pending {
+    /// The answers there are, in English. The first one is the one that does something.
+    fn answers(&self) -> [&'static str; 2] {
+        match self {
+            Self::Bin(_) => several::NOWHERE_ANSWERS,
+            Self::Empty => [t!("Empty"), t!("Cancel")],
+            Self::Delete(_) | Self::Nothing => [t!("Delete"), t!("Cancel")],
+        }
+    }
 }
 
 /// The rectangle between two points, both of them inside it.
@@ -349,9 +467,11 @@ struct View {
     /// is put, if the cell is free.
     wanted: Option<Cell>,
     kinds: Kinds,
-    /// The count of changes to the volume when the folder was last read.
-    generation: u64,
-    /// When the folder was last read.
+    /// Says when what the icons are read from may be something else by now.
+    follower: Follower,
+    /// The places the registry keeps are followed as well.
+    places: Option<Watch>,
+    /// When the folder was last read, or was last asked whether it has to be.
     read_at: u64,
     /// The folder has to be read again.
     stale: bool,
@@ -363,12 +483,21 @@ struct View {
     /// The question that is on the screen, if one is.
     question: Option<Question>,
     pending: Pending,
+    /// What comes after it.
+    waiting: Vec<Notice>,
+    /// The work that goes on, and what is over but was not shown yet.
+    jobs: Vec<Job>,
+    over_jobs: Vec<Over>,
     /// The rectangles that have to be drawn again.
     changed: Vec<Rect>,
     /// Everything has to be drawn again.
     all_changed: bool,
     /// The Recycle Bin holds something, and its icon shows it.
     bin_full: bool,
+    /// How often the folder was read, and how many pixels were drawn since the
+    /// last time: for the scenarios.
+    reads: u64,
+    pixels: cell::Cell<u64>,
 }
 
 impl View {
@@ -418,18 +547,47 @@ impl View {
     }
 
     /// Reads the folder and works out where every icon stands. What was
-    /// chosen stays chosen, by its name.
+    /// chosen stays chosen, by its name. What looks different then is drawn
+    /// again, and nothing else.
     fn read(&mut self) {
-        self.generation = fs::generation();
+        self.reads += 1;
+        test_line!("icons", "read {} times, {} pixels drawn since the last time", self.reads, self.pixels.replace(0));
+        let field = self.naming.as_ref().map(|naming| naming.field.rect());
+        let before = self.looks();
+        self.read_items();
+        let after = self.looks();
+        let gone = before.iter().filter(|look| !after.contains(look));
+        let new = after.iter().filter(|look| !before.contains(look));
+        for look in gone.chain(new) {
+            if let Some(rect) = self.rect_of(look.cell) {
+                self.change(rect);
+            }
+        }
+        if let Some(field) = field.filter(|_| self.naming.is_none()) {
+            self.change(field);
+        }
+    }
+
+    fn read_items(&mut self) {
+        // Asked before anything is read: a change that comes in the middle
+        // must not be missed.
+        self.follower.look_at([FOLDER, bin::FOLDER]);
+        self.kinds.have_news();
         self.read_at = time::uptime_ms();
         self.stale = false;
         self.asked = None;
         self.asked_program = None;
-        // What a shortcut leads to may have come or gone.
-        self.kinds.forget_shortcuts();
         let entries = match fs::list(FOLDER) {
-            Ok(entries) => entries,
+            Ok(mut entries) => {
+                // What the Desktop moves here from another disk gets its name once it is all there.
+                let is_coming = |job: &Job| job.coming.is_some();
+                if self.jobs.iter().any(is_coming) {
+                    entries.retain(|entry| !ops::is_unfinished(&entry.name));
+                }
+                entries
+            }
             Err(error) => {
+                self.follower.was_refused(error);
                 test_line!("icons", "{FOLDER} could not be read: {}", widgets::explain_in_english(error));
                 // The places stay as they are kept: the folder may be back.
                 self.items.clear();
@@ -451,6 +609,22 @@ impl View {
         if !self.items.is_empty() && (gone || !names.iter().all(known)) {
             self.keep_places_of(|name| names.iter().any(|other| other == name));
         }
+        // What is being brought here stands where it was let go, from the moment on that it is
+        // there.
+        let mut jobs = core::mem::take(&mut self.jobs);
+        for coming in jobs.iter_mut().filter_map(|job| job.coming.as_mut()) {
+            let is_new = |name: &&String| coming.names.contains(name) && !self.items.iter().any(|item| item.entry.name == **name);
+            let new: Vec<String> = names.iter().filter(is_new).cloned().collect();
+            if let Some(cell) = coming.cell.filter(|_| !new.is_empty()) {
+                self.stand_from(cell, &new);
+            }
+            coming.placed.extend(new);
+        }
+        self.jobs = jobs;
+        // What is written there from here on is news.
+        if let Some(watch) = &mut self.places {
+            let _ = watch.wait(0);
+        }
         let kept = Self::kept_places();
         let layout = {
             let names: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -461,11 +635,12 @@ impl View {
             let _ = registry::remove(&places::key(*cell));
         }
         // The Recycle Bin shows whether something is in it.
-        let bin_full = bin::holds(&mut Disk);
+        let bin_full = bin::holds(&mut Disk, &mut |folder| self.follower.and_at(folder));
         if bin_full != self.bin_full {
             self.bin_full = bin_full;
             test_line!("icons", "the Recycle Bin {}", if bin_full { "holds something" } else { "is empty" });
         }
+        let cut = Self::cut_away();
         let mut items = Vec::with_capacity(names.len());
         for (index, name) in names.iter().enumerate() {
             let Some(entry) = entries.iter().find(|entry| entry.name == *name) else {
@@ -491,7 +666,7 @@ impl View {
                 link,
                 bin: to_bin,
                 nowhere: self.kinds.leads_nowhere(FOLDER, entry),
-                leaving: false,
+                leaving: is_leaving(&cut, name),
                 cell: layout.shown.get(index).copied().flatten(),
                 entry: entry.clone(),
             });
@@ -527,7 +702,9 @@ impl View {
             items.iter().position(|item| item.entry.name == *name)
         });
         self.hidden = hidden;
-        self.hovered = None;
+        // The pointer is where it was, whatever stands there now.
+        let under = self.hovered.and_then(|index| before.get(index)?.cell);
+        self.hovered = under.and_then(|cell| self.item_in(cell));
         // Where each icon stands, in the order of the cells, when that is
         // not what was told last.
         if env::is_test() {
@@ -553,7 +730,6 @@ impl View {
         {
             self.naming = None;
         }
-        self.mark_leaving();
     }
 
     /// Gives the icons the names they have in the language in use now.
@@ -564,15 +740,19 @@ impl View {
         }
     }
 
-    /// Notes which icons were cut and wait to be pasted somewhere.
-    fn mark_leaving(&mut self) {
-        let cut = match clipboard::files() {
+    /// The paths of what was cut and waits to be pasted somewhere.
+    fn cut_away() -> Vec<String> {
+        match clipboard::files() {
             Some((paths, true)) => paths,
             _ => Vec::new(),
-        };
+        }
+    }
+
+    /// Notes which icons were cut, here or in another window, and which are not on the clipboard any more.
+    fn mark_leaving(&mut self) {
+        let cut = Self::cut_away();
         for index in 0..self.items.len() {
-            let full = path::join(FOLDER, &self.items[index].entry.name);
-            let leaving = cut.iter().any(|other| other.eq_ignore_ascii_case(&full));
+            let leaving = is_leaving(&cut, &self.items[index].entry.name);
             if leaving != self.items[index].leaving {
                 self.items[index].leaving = leaving;
                 self.change_item(Some(index));
@@ -625,74 +805,90 @@ impl View {
         Rect::new(x, cell.y + 2 + PICTURE_TOP + SIDE + NAME_GAP - 5, width, height)
     }
 
+    /// How an icon looks now; `None` if no cell was left for it.
+    fn look_of(&self, index: usize) -> Option<Look> {
+        let item = self.items.get(index)?;
+        Some(Look {
+            cell: item.cell?,
+            lines: item.lines.clone(),
+            icon: item.icon,
+            link: item.link,
+            nowhere: item.nowhere,
+            leaving: item.leaving,
+            chosen: self.selection.is_chosen(index),
+            marked: self.focused && self.selection.mark() == Some(index) && self.selection.single() != Some(index),
+            hovered: self.hovered == Some(index),
+            takes: self.drop == Drop::Into(index) || self.drop == Drop::Open(index),
+            named: !self.naming.as_ref().is_some_and(|naming| naming.name == item.entry.name),
+        })
+    }
+
+    /// How all of them look, as far as they are shown.
+    fn looks(&self) -> Vec<Look> {
+        let count = if self.shown { self.items.len() } else { 0 };
+        (0..count).filter_map(|index| self.look_of(index)).collect()
+    }
+
     /// Paints one icon into its cell.
-    fn paint_item(&self, painter: &mut Painter<'_, '_>, index: usize, cell: Rect) {
-        let item = &self.items[index];
+    fn paint_item(&self, painter: &mut Painter<'_, '_>, look: &Look, cell: Rect) {
         // A little room between the marks of two icons that are neighbours; at
         // the sides, a name that fills the cell needs that room itself.
         let inside = cell.inset(2);
-        let full = item.lines.iter().any(|line| font::text_width(line) > inside.w);
+        let full = look.lines.iter().any(|line| font::text_width(line) > inside.w);
         let cell = if full { Rect::new(cell.x, inside.y, cell.w, inside.h) } else { inside };
-        let chosen = self.selection.is_chosen(index);
-        // The mark is shown where it is not simply the one icon that is
-        // chosen: that is where the keys go on from.
-        let marked = self.focused && self.selection.mark() == Some(index) && self.selection.single() != Some(index);
         // Fainter while the keyboard is elsewhere.
         let (fill, line) = if self.focused { (46, 120) } else { (24, 60) };
-        if self.drop == Drop::Into(index) || self.drop == Drop::Open(index) {
-            // What is dragged would go into this one, or be opened by it.
+        if look.takes {
             painter.panel(
                 cell,
                 theme::RADIUS_CONTROL,
                 self.backdrop.blend(theme::ACCENT, 90),
                 self.backdrop.blend(theme::ACCENT_MARK, 200),
             );
-        } else if chosen {
+        } else if look.chosen {
             painter.panel(
                 cell,
                 theme::RADIUS_CONTROL,
                 self.backdrop.blend(theme::ACCENT, fill),
-                self.backdrop.blend(theme::ACCENT_MARK, if marked { 220 } else { line }),
+                self.backdrop.blend(theme::ACCENT_MARK, if look.marked { 220 } else { line }),
             );
-        } else if marked {
+        } else if look.marked {
             painter.stroke(cell, theme::RADIUS_CONTROL, self.backdrop.blend(theme::ACCENT_MARK, 220));
-        } else if self.hovered == Some(index) {
+        } else if look.hovered {
             painter.round(cell, theme::RADIUS_CONTROL, self.backdrop.blend(theme::SURFACE, 130));
         }
         // What was cut is on its way out of here, and looks it.
-        let ink = if item.leaving { self.backdrop.blend(theme::TEXT, 110) } else { theme::TEXT };
-        // The name is in the field while it is typed.
-        let named = !self.naming.as_ref().is_some_and(|naming| naming.name == item.entry.name);
-        self.paint_look(painter, item, cell, ink, None, named);
+        let ink = if look.leaving { self.backdrop.blend(theme::TEXT, 110) } else { theme::TEXT };
+        self.paint_look(painter, look, cell, ink, None);
     }
 
-    /// Paints the picture of an icon and, if it is `named`, its name: into
-    /// the part of a cell that the mark of a chosen icon fills. With an
+    /// Paints the picture of an icon and, unless that is in a field, its name:
+    /// into the part of a cell that the mark of a chosen icon fills. With an
     /// `opacity` both are faint, and what is below them shows through: an
     /// icon that goes with the pointer.
-    fn paint_look(&self, painter: &mut Painter<'_, '_>, item: &Item, cell: Rect, ink: Color, opacity: Option<u8>, named: bool) {
+    fn paint_look(&self, painter: &mut Painter<'_, '_>, look: &Look, cell: Rect, ink: Color, opacity: Option<u8>) {
         let x = cell.x + (cell.w - SIDE) / 2;
         let y = cell.y + PICTURE_TOP;
         let mut picture = |icon: Icon, size: usize, x: i32, y: i32| match opacity {
             Some(opacity) => painter.icon_faint(icon, size, x, y, ink, opacity),
             None => painter.icon(icon, size, x, y, ink),
         };
-        picture(item.icon, icons::HUGE, x, y);
-        if item.link {
+        picture(look.icon, icons::HUGE, x, y);
+        if look.link {
             // The mark of a shortcut, in the lower left corner of the
             // picture: an arrow, or a warning where it leads nowhere.
             let small = icons::SMALL as i32;
-            let mark = if item.nowhere { Icon::Warning } else { Icon::Shortcut };
+            let mark = if look.nowhere { Icon::Warning } else { Icon::Shortcut };
             picture(mark, icons::SMALL, x - 2, y + SIDE - small + 2);
         }
-        if !named {
+        if !look.named {
             return;
         }
         let ink = match opacity {
             Some(opacity) => self.backdrop.blend(ink, opacity),
             None => ink,
         };
-        for (row, line) in item.lines.iter().enumerate() {
+        for (row, line) in look.lines.iter().enumerate() {
             painter.text(
                 cell.x + (cell.w - font::text_width(line)) / 2,
                 y + SIDE + NAME_GAP + row as i32 * NAME_LINE,
@@ -706,16 +902,18 @@ impl View {
     /// cells reach into it, and what lies over them while the mouse or the
     /// keyboard is at work.
     fn draw_rect(&self, rect: Rect) {
+        self.pixels.set(self.pixels.get() + (rect.w * rect.h) as u64);
         self.window.draw_part(rect, |painter| {
             painter.fill(rect, self.backdrop);
             if !self.shown {
                 return;
             }
-            for (index, item) in self.items.iter().enumerate() {
-                if let Some(cell) = item.cell.and_then(|cell| self.rect_of(cell))
+            for index in 0..self.items.len() {
+                if let Some(cell) = self.rect_of_item(index)
                     && !cell.intersect(&rect).is_empty()
+                    && let Some(look) = self.look_of(index)
                 {
-                    self.paint_item(painter, index, cell);
+                    self.paint_item(painter, &look, cell);
                 }
             }
             // The icons that are dragged, as far from their cells as the
@@ -724,8 +922,9 @@ impl View {
                 for &index in self.selection.chosen() {
                     if let Some(cell) = self.rect_of_item(index).map(|cell| cell.translate(across, down))
                         && !cell.intersect(&rect).is_empty()
+                        && let Some(look) = self.look_of(index)
                     {
-                        self.paint_look(painter, &self.items[index], cell.inset(2), theme::TEXT, Some(CARRIED_OPACITY), true);
+                        self.paint_look(painter, &look, cell.inset(2), theme::TEXT, Some(CARRIED_OPACITY));
                     }
                 }
             }
@@ -920,6 +1119,11 @@ impl View {
         self.selection.chosen().iter().filter_map(|&index| self.items.get(index)).map(|item| item.entry.clone()).collect()
     }
 
+    /// The names of what is chosen.
+    fn chosen_names(&self) -> Vec<String> {
+        self.chosen_entries().into_iter().map(|entry| entry.name).collect()
+    }
+
     /// An arrow key: to the next icon in a direction. Alone it chooses
     /// the icon it comes to; with Shift, everything from where the Shift
     /// began to there, in the order of the cells; with Ctrl it moves the
@@ -977,6 +1181,28 @@ impl View {
         match ask::tell(title, text, warning) {
             Ok(question) => self.question = Some(question),
             Err(error) => test_line!("icons", "that could not be shown: {error}"),
+        }
+    }
+
+    /// Asks something. What the answers mean is what is `pending` then.
+    fn ask(&mut self, words: &Words, pending: Pending) {
+        test_line!("icons", "asks: {}: {}", words.title, words.text);
+        self.withdraw();
+        match ask::ask(&words.title, &words.text, &pending.answers().map(tr), true) {
+            Ok(question) => {
+                self.question = Some(question);
+                self.pending = pending;
+            }
+            Err(error) => test_line!("icons", "that could not be asked: {error}"),
+        }
+    }
+
+    /// Shows something in place of what was shown before.
+    fn bring_up(&mut self, notice: Notice) {
+        match notice {
+            Notice::Tell(words) => self.tell(&words.title, &words.text),
+            Notice::Facts(words) => self.show_words(&words.title, &words.text, false),
+            Notice::Ask(words, pending) => self.ask(&words, pending),
         }
     }
 
@@ -1041,7 +1267,7 @@ impl View {
                 test_line!("icons", "{}", refusal.told);
                 match act::nowhere_question(&refusal, &target) {
                     // A shortcut that leads nowhere can go to the bin.
-                    Some(words) => self.ask_bin(&words, alloc::vec![target]),
+                    Some(words) => self.ask(&words, Pending::Bin(alloc::vec![target])),
                     None => self.tell(&refusal.title, &refusal.text),
                 }
                 self.stale |= refusal.stale;
@@ -1076,21 +1302,22 @@ impl View {
     /// Puts what was copied or cut on the desktop. `moves` says that Shift is
     /// held.
     fn paste(&mut self, moves: bool) {
-        match act::paste(&mut Disk, FOLDER, PLACE, moves, &mut || true) {
-            Pasted::Nothing => test_line!("icons", "{}", several::NOTHING_TO_PASTE),
-            Pasted::Done { names, .. } => {
-                test_line!("icons", "pasted {} into {FOLDER}", names.join(", "));
-                self.put_at_wanted(&names);
-                self.read();
-                self.choose_names(&names);
-                self.all_changed = true;
-            }
-            Pasted::Stopped => {}
-            Pasted::Failed(words) => {
-                self.stale = true;
-                self.tell(&words.title, &words.text);
-            }
+        let (paths, cut) = clipboard::files().unwrap_or_default();
+        // What was cut stays there to be pasted until all of it has arrived.
+        if cut && self.jobs.iter().any(|job| job.coming.as_ref().is_some_and(|coming| coming.cut == paths)) {
+            test_line!("icons", "that is on its way already");
+            return;
         }
+        let task = Task::bringing(&paths, act::pastes_by_moving(&paths, cut, FOLDER, moves), FOLDER);
+        let mut coming = Coming::to(self.wanted.take(), &paths);
+        if cut {
+            coming.cut = paths.clone();
+        }
+        self.begin(&task, Some(coming), move |files, go_on| Outcome::Put {
+            into: FOLDER.into(),
+            is_paste: true,
+            pasted: act::paste(files, paths, cut, FOLDER, PLACE, moves, go_on),
+        });
     }
 
     /// Puts shortcuts to what was copied or cut on the desktop: the things
@@ -1103,10 +1330,8 @@ impl View {
                 self.put_at_wanted(&names);
                 self.read();
                 self.choose_names(&names);
-                self.all_changed = true;
             }
-            Pasted::Stopped => {}
-            Pasted::Failed(words) => {
+            Pasted::Failed(words) | Pasted::Stopped { words, .. } => {
                 self.stale = true;
                 self.tell(&words.title, &words.text);
             }
@@ -1118,17 +1343,8 @@ impl View {
     /// on in the next. Everything else keeps its cell. Without such a cell
     /// the new things stand where there is room, like any others.
     fn put_at_wanted(&mut self, names: &[String]) {
-        let Some(wanted) = self.wanted.take() else {
-            return;
-        };
-        if names.is_empty() || !self.grid.has(wanted) {
-            return;
-        }
-        self.keep_places();
-        let taken: Vec<Cell> = Self::kept_places().into_iter().map(|(cell, _)| cell).collect();
-        let free = self.grid.order().skip_while(|cell| *cell != wanted).filter(|cell| !taken.contains(cell));
-        for (name, cell) in names.iter().zip(free) {
-            Self::keep_place(cell, name);
+        if let Some(wanted) = self.wanted.take().filter(|_| !names.is_empty()) {
+            self.stand_from(wanted, names);
         }
     }
 
@@ -1143,101 +1359,42 @@ impl View {
         }
         let targets = act::paths_of(FOLDER, &entries);
         if !for_good && act::go_to_bin(&targets) {
-            self.bin_now(&targets);
+            self.bin_now(targets);
             return;
         }
-        let words = act::delete_question(&mut Disk, FOLDER, &entries);
-        self.ask_delete(&words, targets);
-    }
-
-    /// Asks a question to which "Delete" deletes the things at these
-    /// paths for good.
-    fn ask_delete(&mut self, words: &several::Words, targets: Vec<String>) {
-        test_line!("icons", "asks: {}: {}", words.title, words.text);
-        self.withdraw();
-        match ask::ask(&words.title, &words.text, &[tr("Delete"), tr("Cancel")], true) {
-            Ok(question) => {
-                self.question = Some(question);
-                self.pending = Pending::Delete(targets);
-            }
-            Err(error) => test_line!("icons", "that could not be asked: {error}"),
-        }
-    }
-
-    /// Asks a question to which the first answer puts the things at these
-    /// paths into the Recycle Bin: about a shortcut that leads nowhere.
-    fn ask_bin(&mut self, words: &several::Words, targets: Vec<String>) {
-        test_line!("icons", "asks: {}: {}", words.title, words.text);
-        self.withdraw();
-        match ask::ask(&words.title, &words.text, &several::NOWHERE_ANSWERS.map(tr), true) {
-            Ok(question) => {
-                self.question = Some(question);
-                self.pending = Pending::Bin(targets);
-            }
-            Err(error) => test_line!("icons", "that could not be asked: {error}"),
-        }
+        // It says how much there is in the folders among them.
+        self.begin(&Task::new(Kind::Count, &targets), None, move |files, _| {
+            Outcome::Counted(Notice::Ask(act::delete_question(files, FOLDER, &entries), Pending::Delete(targets)))
+        });
     }
 
     /// Puts the things at these paths into the Recycle Bin. On a volume
     /// that has no room for what the bin writes down, it asks whether
     /// they are to be deleted for good.
-    fn bin_now(&mut self, targets: &[String]) {
-        let binned = act::bin(&mut Disk, targets);
-        for target in &binned.gone {
-            test_line!("icons", "binned {target}");
-        }
-        if let Some(said) = binned.said() {
-            test_line!("icons", "{said}");
-        }
-        self.read();
-        self.all_changed = true;
-        if let Some(words) = binned.full_question() {
-            self.ask_delete(&words, binned.full.clone());
-        } else if let Some(words) = binned.failure() {
-            self.tell(&words.title, &words.text);
-        }
+    fn bin_now(&mut self, targets: Vec<String>) {
+        self.begin(&Task::new(Kind::Bin, &targets), None, move |files, go_on| {
+            Outcome::Binned(act::bin_while(files, &targets, go_on), targets.len())
+        });
     }
 
     /// Asks whether the Recycle Bin is to be emptied.
     fn empty_bin(&mut self) {
-        let Some(words) = act::empty_question(&mut Disk) else {
-            test_line!("icons", "{}", several::BIN_IS_EMPTY);
-            return;
-        };
-        test_line!("icons", "asks: {}: {}", words.title, words.text);
-        self.withdraw();
-        match ask::ask(&words.title, &words.text, &[tr("Empty"), tr("Cancel")], true) {
-            Ok(question) => {
-                self.question = Some(question);
-                self.pending = Pending::Empty;
-            }
-            Err(error) => test_line!("icons", "that could not be asked: {error}"),
-        }
+        self.begin(&Task::new(Kind::Count, &[]), None, |files, _| match act::empty_question(files) {
+            Some(words) => Outcome::Counted(Notice::Ask(words, Pending::Empty)),
+            None => Outcome::BinIsEmpty,
+        });
     }
 
     /// Empties the Recycle Bin: the answer was yes.
     fn empty_bin_now(&mut self) {
-        let emptied = bin::empty(&mut Disk, &mut || true);
-        test_line!("icons", "{}", several::emptied(emptied.gone));
-        self.read();
-        self.all_changed = true;
-        if let Some((name, ops::Halt::Error(error))) = &emptied.halt {
-            let words = several::not_deleted(name, widgets::explain(*error));
-            self.tell(&words.title, &words.text);
-        }
+        self.begin(&Task::new(Kind::EmptyBin, &[bin::FOLDER.into()]), None, |files, go_on| Outcome::Emptied(bin::empty(files, go_on)));
     }
 
     /// Deletes the things at these paths for good: the answer was yes.
-    fn delete_now(&mut self, targets: &[String]) {
-        let deleted = act::delete(&mut Disk, targets, &mut || true);
-        for target in &deleted.gone {
-            test_line!("icons", "deleted {target}");
-        }
-        self.read();
-        self.all_changed = true;
-        if let Some(words) = deleted.failure() {
-            self.tell(&words.title, &words.text);
-        }
+    fn delete_now(&mut self, targets: Vec<String>) {
+        self.begin(&Task::new(Kind::Delete, &targets), None, move |files, go_on| {
+            Outcome::Deleted(act::delete(files, &targets, go_on), targets.len())
+        });
     }
 
     /// Shows what there is to know about what is chosen.
@@ -1246,10 +1403,189 @@ impl View {
         if entries.is_empty() {
             return;
         }
-        let facts = act::properties(&mut self.kinds, &mut Disk, FOLDER, &entries);
-        let lines: Vec<String> = facts.iter().map(|(what, fact)| format!("{what}: {fact}")).collect();
-        self.show_words(tr("Properties"), &lines.join("\n"), false);
+        if !act::properties_take_time(&entries) {
+            let facts = facts_in_words(&act::properties(&mut self.kinds, &mut Disk, FOLDER, &entries));
+            self.bring_up(facts);
+            return;
+        }
+        let task = Task::new(Kind::Count, &act::paths_of(FOLDER, &entries));
+        self.begin(&task, None, move |files, _| {
+            Outcome::Counted(facts_in_words(&act::properties(&mut Kinds::default(), files, FOLDER, &entries)))
+        });
     }
+
+    // --- Work that takes a while -----------------------------------------------------------
+
+    /// Does something with files, on a thread of its own. What is over in a moment is as if
+    /// it had been done here. Everything else goes on while the desktop is used, and what
+    /// came of it is looked at when it is over ([`Self::look_after_jobs`]). `coming` says that
+    /// it brings things onto the desktop.
+    fn begin(
+        &mut self,
+        task: &Task,
+        coming: Option<Coming>,
+        work: impl FnOnce(&mut dyn Files, &mut dyn FnMut() -> bool) -> Outcome + Send + 'static,
+    ) {
+        if self.jobs.len() >= MOST_JOBS {
+            self.tell(
+                tr("The desktop is busy"),
+                &tf!("{count} other things are being done already. Try again when one of them is finished.", count = MOST_JOBS),
+            );
+            return;
+        }
+        let chosen = self.chosen_names();
+        let job = Job { work: Work::start(task, Disk, self.window.poster(), work), coming, chosen };
+        if let Some(over) = self.answer_of(job, AT_ONCE_MS) {
+            self.ended(over, false);
+        }
+    }
+
+    /// What came of a job, if it is over within so many milliseconds. Otherwise it goes on.
+    fn answer_of(&mut self, mut job: Job, milliseconds: u64) -> Option<Over> {
+        match job.work.answer(milliseconds) {
+            Some((outcome, _)) => {
+                Some(Over { outcome, was_stopped: job.work.was_stopped(), coming: job.coming, chosen: job.chosen })
+            }
+            None => {
+                self.jobs.push(job);
+                None
+            }
+        }
+    }
+
+    /// Looks after the work that goes on: how far it is, and what came of it.
+    fn look_after_jobs(&mut self) {
+        // A window that comes takes the keyboard from the field a name is typed into, and what
+        // is dragged must find the icons where they are.
+        let is_free = self.naming.is_none() && matches!(self.drag, Drag::Nothing) && self.over.is_none();
+        for mut job in core::mem::take(&mut self.jobs) {
+            if is_free || job.work.window().is_some() {
+                job.work.follow(false);
+            }
+            let over = self.answer_of(job, 0);
+            self.over_jobs.extend(over);
+        }
+        if is_free {
+            for over in core::mem::take(&mut self.over_jobs) {
+                self.ended(over, true);
+            }
+        }
+        // One after the other: what the user is just reading stays.
+        if self.question.is_none() && !self.waiting.is_empty() {
+            let notice = self.waiting.remove(0);
+            self.bring_up(notice);
+        }
+    }
+
+    /// Something was done with files: says what came of it, and shows it. `is_late` says that
+    /// the user has gone on with something else since.
+    fn ended(&mut self, over: Over, is_late: bool) {
+        let Over { outcome, was_stopped, coming, chosen } = over;
+        let notice = match outcome {
+            // Nobody wants to know any more.
+            Outcome::Counted(_) | Outcome::BinIsEmpty | Outcome::ForBin(_) if was_stopped => return,
+            Outcome::Counted(notice) => Some(notice),
+            Outcome::BinIsEmpty => {
+                test_line!("icons", "{}", several::BIN_IS_EMPTY);
+                return;
+            }
+            Outcome::ForBin(targets) => {
+                self.bin_now(targets);
+                return;
+            }
+            Outcome::Put { into, is_paste, pasted } => {
+                let mut names = Vec::new();
+                let notice = match pasted {
+                    Pasted::Nothing => {
+                        if is_paste {
+                            test_line!("icons", "{}", several::NOTHING_TO_PASTE);
+                        }
+                        return;
+                    }
+                    Pasted::Done { names: done, cut } => {
+                        let how = match (is_paste, cut) {
+                            (true, _) => "pasted",
+                            (false, true) => "moved",
+                            (false, false) => "copied",
+                        };
+                        test_line!("icons", "{how} {} into {into}", done.join(", "));
+                        names = done;
+                        None
+                    }
+                    Pasted::Stopped { words, is_news } => {
+                        test_line!("icons", "{}", words.text);
+                        is_news.then_some(Notice::Tell(words))
+                    }
+                    Pasted::Failed(words) => Some(Notice::Tell(words)),
+                };
+                if let Some(coming) = coming {
+                    names.retain(|name| !coming.placed.contains(name));
+                    if let Some(cell) = coming.cell.filter(|_| !names.is_empty()) {
+                        self.stand_from(cell, &names);
+                    }
+                    names.extend(coming.placed);
+                    self.read();
+                    // Who has chosen something else meanwhile is at work with that.
+                    if notice.is_none() && self.chosen_names() == chosen {
+                        self.choose_names(&names);
+                    }
+                } else {
+                    self.read();
+                }
+                notice
+            }
+            Outcome::Binned(binned, count) => {
+                for target in &binned.gone {
+                    test_line!("icons", "binned {target}");
+                }
+                if let Some(said) = binned.said() {
+                    test_line!("icons", "{said}");
+                }
+                self.read();
+                let full = binned.full_question().map(|words| Notice::Ask(words, Pending::Delete(binned.full.clone())));
+                full.or_else(|| binned.stopped(count).or_else(|| binned.failure()).map(Notice::Tell))
+            }
+            Outcome::Deleted(deleted, count) => {
+                for target in &deleted.gone {
+                    test_line!("icons", "deleted {target}");
+                }
+                self.read();
+                deleted.stopped(count).or_else(|| deleted.failure()).map(Notice::Tell)
+            }
+            Outcome::Emptied(emptied) => {
+                test_line!("icons", "{}", several::emptied(emptied.gone));
+                self.read();
+                emptied.halt.map(|(name, halt)| {
+                    Notice::Tell(match halt {
+                        Halt::Error(error) => several::not_deleted(&name, widgets::explain(error)),
+                        Halt::Stopped => stopped::emptying(emptied.gone),
+                    })
+                })
+            }
+        };
+        match notice {
+            Some(notice) if is_late && self.question.is_some() => self.waiting.push(notice),
+            Some(notice) => self.bring_up(notice),
+            None => {}
+        }
+    }
+
+    /// The program has to end, and the system waits for it a while: long enough to take away
+    /// what is only half there.
+    fn close(&mut self) {
+        if let Some(question) = self.question.take() {
+            question.withdraw();
+        }
+        for job in &self.jobs {
+            job.work.stop();
+        }
+        let until = time::uptime_ms() + CLOSE_MS;
+        for job in &mut self.jobs {
+            let _ = job.work.answer(until.saturating_sub(time::uptime_ms()));
+        }
+    }
+
+    // --- New things --------------------------------------------------------------------------
 
     /// Makes a folder or an empty text file on the desktop, with a name
     /// that is free and ready to be typed over.
@@ -1267,7 +1603,6 @@ impl View {
                 self.put_at_wanted(core::slice::from_ref(&name));
                 self.read();
                 self.choose_names(core::slice::from_ref(&name));
-                self.all_changed = true;
                 if let Some(index) = self.selection.single() {
                     self.start_naming(index);
                 }
@@ -1362,7 +1697,6 @@ impl View {
                 }
                 self.read();
                 self.choose_names(core::slice::from_ref(&name));
-                self.all_changed = true;
             }
             Err(error) => {
                 self.stale = true;
@@ -1433,7 +1767,6 @@ impl View {
         let told: Vec<String> = moves.iter().map(|(_, label, cell)| format!("{label} to {}", places::name_of(*cell))).collect();
         test_line!("icons", "moved {}", told.join(", "));
         self.read();
-        self.all_changed = true;
     }
 
     /// Alt and an arrow key: the icons that are chosen move by a cell,
@@ -1534,7 +1867,7 @@ impl View {
         };
         let sources = act::paths_of(FOLDER, &self.chosen_entries());
         let dropping = act::would_drop(&sources, &folder, wish);
-        self.put_into(&sources, &folder, dropping);
+        self.put_into(sources, folder, dropping);
     }
 
     /// What letting go of what is chosen over the icon of a folder would do.
@@ -1547,24 +1880,20 @@ impl View {
     /// Puts the things at these paths into a folder that an icon stands
     /// for: moved, or as copies. Into the Recycle Bin they go as Delete
     /// puts them there.
-    fn put_into(&mut self, sources: &[String], folder: &str, dropping: Dropping) {
+    fn put_into(&mut self, sources: Vec<String>, folder: String, dropping: Dropping) {
         if folder.eq_ignore_ascii_case(bin::FOLDER) {
-            match act::delete_question_at_bin(&mut Disk, sources) {
-                Some(words) => self.ask_delete(&words, sources.to_vec()),
-                None => self.bin_now(sources),
-            }
+            // The question says how much there is in the folders among them.
+            self.begin(&Task::new(Kind::Count, &sources), None, move |files, _| match act::delete_question_at_bin(files, &sources) {
+                Some(words) => Outcome::Counted(Notice::Ask(words, Pending::Delete(sources))),
+                None => Outcome::ForBin(sources),
+            });
             return;
         }
-        match act::drop_into(&mut Disk, sources, dropping, folder, IN_THAT_FOLDER, &mut || true) {
-            Pasted::Done { names, cut } => {
-                let done = if cut { "moved" } else { "copied" };
-                test_line!("icons", "{done} {} into {folder}", names.join(", "));
-            }
-            Pasted::Failed(words) => self.tell(&words.title, &words.text),
-            Pasted::Nothing | Pasted::Stopped => {}
-        }
-        self.read();
-        self.all_changed = true;
+        let task = Task::bringing(&sources, dropping == Dropping::Move, &folder);
+        self.begin(&task, None, move |files, go_on| {
+            let pasted = act::drop_into(files, &sources, dropping, &folder, IN_THAT_FOLDER, go_on);
+            Outcome::Put { into: folder, is_paste: false, pasted }
+        });
     }
 
     /// Hands the files at these paths to the program of an icon, each to
@@ -1753,32 +2082,23 @@ impl View {
         let can_open = act::can_open_all(&mut Disk, &paths);
         match self.landing(x, y, &paths, wish, can_open) {
             Landing::Nothing => test_line!("icons", "let go where nothing takes it"),
-            Landing::Folder { folder, dropping, .. } => self.put_into(&paths, &folder, dropping),
+            Landing::Folder { folder, dropping, .. } => self.put_into(paths, folder, dropping),
             Landing::Program { index } => self.open_with(index, &paths),
-            Landing::Desktop { cell, dropping } => match act::drop_into(&mut Disk, &paths, dropping, FOLDER, PLACE, &mut || true) {
-                Pasted::Done { names, cut } => {
-                    let done = if cut { "moved" } else { "copied" };
-                    test_line!("icons", "{done} {} into {FOLDER}", names.join(", "));
-                    // They stand where they were let go.
-                    self.wanted = cell;
-                    self.put_at_wanted(&names);
-                    self.read();
-                    self.choose_names(&names);
-                    self.all_changed = true;
-                }
-                Pasted::Failed(words) => {
-                    self.stale = true;
-                    self.tell(&words.title, &words.text);
-                }
-                Pasted::Nothing | Pasted::Stopped => {}
-            },
+            // They stand where they were let go.
+            Landing::Desktop { cell, dropping } => {
+                let task = Task::bringing(&paths, dropping == Dropping::Move, FOLDER);
+                self.begin(&task, Some(Coming::to(cell, &paths)), move |files, go_on| Outcome::Put {
+                    into: FOLDER.into(),
+                    is_paste: false,
+                    pasted: act::drop_into(files, &paths, dropping, FOLDER, PLACE, go_on),
+                });
+            }
             Landing::Places { cell } => {
                 let names: Vec<String> = act::names_in(&paths).into_iter().map(String::from).collect();
                 test_line!("icons", "put {} at {}", names.join(", "), places::name_of(cell));
                 self.stand_from(cell, &names);
                 self.read();
                 self.choose_names(&names);
-                self.all_changed = true;
             }
         }
     }
@@ -1786,7 +2106,7 @@ impl View {
     /// Puts icons that stand on the desktop into a cell and the free cells
     /// that follow it, by the names of their files. Everything else keeps
     /// its cell.
-    fn stand_from(&mut self, first: Cell, names: &[String]) {
+    fn stand_from(&self, first: Cell, names: &[String]) {
         if !self.grid.has(first) {
             return;
         }
@@ -1833,7 +2153,6 @@ impl View {
         }
         test_line!("icons", "arranged by {}", if by_kind { "kind" } else { "name" });
         self.read();
-        self.all_changed = true;
     }
 
     // --- Menus -------------------------------------------------------------------
@@ -2301,18 +2620,31 @@ impl View {
         }
     }
 
+    /// Whether the folder has to be read again: something was done in it or
+    /// in the Recycle Bin, something that a shortcut leads to may be something
+    /// else, or the registry says that the icons stand elsewhere. That files
+    /// are written anywhere else is no reason.
+    fn has_news(&mut self) -> bool {
+        self.read_at = time::uptime_ms();
+        let is_elsewhere = self.places.as_mut().is_some_and(|watch| watch.wait(0).unwrap_or(false));
+        let is_other = self.kinds.have_news();
+        self.stale |= is_elsewhere || is_other || self.follower.has_news();
+        self.stale
+    }
+
     /// Looks at what may have changed without the user doing anything here:
     /// the folder, the registry, the answer to a question.
     fn look(&mut self) {
         if let Some(answer) = self.question.as_ref().and_then(Question::answer) {
             self.question = None;
             match (core::mem::replace(&mut self.pending, Pending::Nothing), answer) {
-                (Pending::Delete(targets), 0) => self.delete_now(&targets),
-                (Pending::Bin(targets), 0) => self.bin_now(&targets),
+                (Pending::Delete(targets), 0) => self.delete_now(targets),
+                (Pending::Bin(targets), 0) => self.bin_now(targets),
                 (Pending::Empty, 0) => self.empty_bin_now(),
                 (Pending::Delete(_) | Pending::Bin(_) | Pending::Empty, _) | (Pending::Nothing, _) => {}
             }
         }
+        self.look_after_jobs();
         if let Some(watch) = &mut self.types
             && watch.wait(0).unwrap_or(false)
         {
@@ -2340,23 +2672,25 @@ impl View {
             }
             self.all_changed = true;
         }
-        let now = time::uptime_ms();
         // Not while a name is typed or icons are dragged: the numbers of
         // the icons must not change under the hand.
         let busy = self.naming.is_some() || !matches!(self.drag, Drag::Nothing);
-        if !busy && (self.stale || fs::generation() != self.generation) && now.saturating_sub(self.read_at) >= SETTLE_MS {
+        if busy || time::uptime_ms().saturating_sub(self.read_at) < SETTLE_MS {
+            return;
+        }
+        self.mark_leaving();
+        if self.has_news() {
             // Reading the folder takes a while. A change in how things look
-            // is written to the volume, so it comes together with a reason
-            // to read: the background is not to follow the windows only when
-            // that is done.
+            // may come together with a reason to read: the background is not
+            // to follow the windows only when that is done.
             self.show();
-            self.read();
-            // The icons have other numbers now, and another one may stand under
+            // The icons get other numbers, and another one may stand under
             // the pointer: where something that is carried over them would go is
             // worked out again. The pointer may rest there and not move again
             // before it lets go.
-            self.drop = Drop::Nowhere;
-            self.all_changed = true;
+            let drop = core::mem::replace(&mut self.drop, Drop::Nowhere);
+            self.change_drop(&drop);
+            self.read();
             if let Some((x, y, wish, own)) = self.over {
                 self.carried_over(x, y, wish, own);
             }
@@ -2398,16 +2732,22 @@ fn main() -> i32 {
         naming: None,
         wanted: None,
         kinds: Kinds::default(),
-        generation: 0,
+        follower: Follower::new(),
+        places: Watch::new(places::BRANCH).ok(),
         read_at: 0,
         stale: false,
         settings: ["system/desktop", "user/desktop"].into_iter().filter_map(|branch| Watch::new(branch).ok()).collect(),
         types: Watch::new(programs::types::BRANCH).ok(),
         question: None,
         pending: Pending::Nothing,
+        waiting: Vec::new(),
+        jobs: Vec::new(),
+        over_jobs: Vec::new(),
         changed: Vec::new(),
         all_changed: true,
         bin_full: false,
+        reads: 0,
+        pixels: cell::Cell::new(0),
     };
     view.read_settings();
     // What a cut left in the Recycle Bin is taken away before anything is
@@ -2436,16 +2776,22 @@ fn main() -> i32 {
     let mut daily = daily::Daily::new();
     let mut backups = backup::Backups::new();
     loop {
-        let mut event = view.window.next_event_timeout(WATCH_MS);
-        while let Some(happened) = event {
-            if matches!(happened, WindowEvent::Close) {
-                if let Some(question) = view.question.take() {
-                    question.withdraw();
-                }
+        let mut wait = if view.jobs.is_empty() { WATCH_MS } else { FOLLOW_MS };
+        loop {
+            let windows: Vec<&Window> = view.jobs.iter().filter_map(|job| job.work.window()).chain([&*view.window]).collect();
+            let Some((id, event)) = next_event(&windows, Some(wait)) else {
+                break;
+            };
+            wait = 0;
+            if event == WindowEvent::Close {
+                view.close();
                 return 0;
             }
-            view.event(happened);
-            event = view.window.poll_event();
+            if id == view.window.id() {
+                view.event(event);
+            } else if let Some(job) = view.jobs.iter_mut().find(|job| job.work.window().is_some_and(|window| window.id() == id)) {
+                job.work.handle(event);
+            }
         }
         view.look();
         view.show();

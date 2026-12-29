@@ -3,6 +3,7 @@
 
 use alloc::vec::Vec;
 use core::fmt;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use duffos_explorer::{Files, is_private};
 use duffos_sdk::files::{self as fs, Access, FsError, Metadata, WriteMode};
@@ -79,6 +80,23 @@ impl Say for Wish {
     }
 }
 
+/// An administrator is being asked for some work of this program.
+static IS_ASKING: AtomicBool = AtomicBool::new(false);
+
+/// Whether the work of this program waits for an administrator, who is being asked. Nothing is to
+/// come up on the screen meanwhile.
+pub fn is_asking() -> bool {
+    IS_ASKING.load(Ordering::Acquire)
+}
+
+/// Asks one, for `wish`.
+fn ask(wish: &Wish) -> Result<(), Error> {
+    IS_ASKING.store(true, Ordering::Release);
+    let answer = rights::as_administrator(wish);
+    IS_ASKING.store(false, Ordering::Release);
+    answer
+}
+
 /// The volume, for something the user does there: where only an administrator may do it, one is
 /// asked, with what it is for. That is once at most, and a yes holds for the program until it
 /// ends. The question comes at the first thing that is refused, and that is where the work begins:
@@ -114,7 +132,7 @@ impl Asking {
             return done;
         };
         match done {
-            Err(error) if fs::needs_administrator(error) => match rights::as_administrator(wish) {
+            Err(error) if fs::needs_administrator(error) => match ask(wish) {
                 Ok(()) => what(),
                 Err(why) => {
                     // If nobody could be asked, what was refused is told like any other error.

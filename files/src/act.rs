@@ -22,7 +22,7 @@ use duffos_desk::bin::{self, Thing, Trouble};
 use duffos_desk::shortcut::{self, Points, Shortcut};
 use duffos_desk::standard;
 use duffos_explorer::drop::{self, Dropping, Wish};
-use duffos_explorer::ops::{self, Halt, Measure};
+use duffos_explorer::ops::{self, Halt, Measure, Unpasted};
 use duffos_explorer::several::{self, Words};
 use duffos_explorer::{Files, Place, names, words};
 use duffos_sdk::clipboard;
@@ -34,7 +34,7 @@ use duffos_sdk::programs::{self, Content};
 use duffos_sdk::{Error, volumes};
 
 use crate::owners::Rights;
-use crate::{Kinds, Refusal, kinds};
+use crate::{Kinds, Refusal, kinds, stopped};
 
 /// More things than this are not opened at once: every one of them may be
 /// a program that starts.
@@ -122,12 +122,37 @@ pub struct Deleted {
     /// The name of the thing that stopped it, and why; `None` if all of
     /// it is gone. The things behind that one were left alone.
     pub halt: Option<(String, Halt)>,
+    /// That thing is a folder, and something of it may be gone.
+    begun: bool,
 }
 
 impl Deleted {
+    /// Deletes one more thing, called `name`, unless the user has stopped it
+    /// before. Returns whether it is gone.
+    fn goes_on(
+        &mut self,
+        name: &str,
+        go_on: &mut dyn FnMut() -> bool,
+        delete: impl FnOnce(&mut dyn FnMut() -> bool) -> Result<(), Halt>,
+    ) -> bool {
+        self.begun = go_on();
+        let halt = if self.begun { delete(go_on).err() } else { Some(Halt::Stopped) };
+        self.halt = halt.map(|halt| (String::from(name), halt));
+        self.halt.is_none()
+    }
+
     /// What the status line says about it; `None` if nothing is gone.
     pub fn said(&self) -> Option<Said> {
         (!self.gone.is_empty()).then(|| several::deleted(&names_in(&self.gone)))
+    }
+
+    /// What there is to say if the user has stopped it: `count` is how many
+    /// things were to go.
+    pub fn stopped(&self, count: usize) -> Option<Words> {
+        match &self.halt {
+            Some((name, Halt::Stopped)) => Some(stopped::deleting(self.begun.then_some(name), self.gone.len(), count)),
+            _ => None,
+        }
     }
 
     /// What has to be told when not everything is gone. Nothing, if the
@@ -146,16 +171,14 @@ pub fn delete(files: &mut dyn Files, targets: &[String], go_on: &mut dyn FnMut()
     let mut deleted = Deleted {
         gone: Vec::new(),
         halt: None,
+        begun: false,
     };
     for target in targets {
-        match ops::remove(files, target, go_on) {
-            Ok(()) => deleted.gone.push(target.clone()),
-            Err(halt) => {
-                let name = path::file_name(target).unwrap_or(target);
-                deleted.halt = Some((String::from(name), halt));
-                break;
-            }
+        let name = path::file_name(target).unwrap_or(target);
+        if !deleted.goes_on(name, go_on, |go_on| ops::remove(files, target, go_on)) {
+            break;
         }
+        deleted.gone.push(target.clone());
     }
     deleted
 }
@@ -176,8 +199,9 @@ pub enum Pasted {
     /// The names the things have where they were pasted, and whether they
     /// were moved there.
     Done { names: Vec<String>, cut: bool },
-    /// The user stopped it.
-    Stopped,
+    /// The user stopped it: what to say about that. Of a copy that has left
+    /// nothing it is no news: that is what he has asked for.
+    Stopped { words: Words, is_news: bool },
     /// It could not be done: what to tell.
     Failed(Words),
 }
@@ -202,10 +226,22 @@ fn put(
     }
     match ops::paste(files, sources, cut, into, go_on) {
         Ok(names) => Pasted::Done { names, cut },
-        Err((_, Halt::Stopped)) => Pasted::Stopped,
-        Err((source, Halt::Error(error))) => {
+        Err(Unpasted { source, halt: Halt::Stopped, .. }) => {
+            let name = path::file_name(&source).unwrap_or(&source);
+            let before = sources.iter().position(|other| *other == source).unwrap_or(0);
+            let words = stopped::putting(name, before, sources.len(), cut);
+            Pasted::Stopped { words, is_news: cut || before > 0 }
+        }
+        // From another volume a thing is taken away where it was when all of it has arrived. If
+        // that fails, it is in both places.
+        Err(Unpasted { source, halt: Halt::Error(error), has_arrived }) => {
             let name = path::file_name(&source).unwrap_or(&source);
             let mut text = match error {
+                other if has_arrived => tf!(
+                    "All of {name} has arrived, but it could not be taken away where it was, or not all of it. {why}",
+                    name = name,
+                    why = widgets::explain(other)
+                ),
                 FsError::AlreadyExists => tf!(
                     "There is already something called {name} {place}. Give one of the two another name first.",
                     name = name,
@@ -229,7 +265,7 @@ fn put(
                 text.push_str(&done);
             }
             let title = match (before, cut) {
-                (0, true) => tr("Nothing was moved"),
+                (0, true) if !has_arrived => tr("Nothing was moved"),
                 (0, false) => tr("Nothing was copied"),
                 (_, true) => tr("Not everything was moved"),
                 (_, false) => tr("Not everything was copied"),
@@ -239,16 +275,23 @@ fn put(
     }
 }
 
-/// Puts what was copied or cut into the folder `into`. `place` is what
-/// the folder is called in a sentence: "in this folder", "on the desktop".
-/// `moves` says that what was copied is to be moved if it comes from another
-/// volume (Shift is held): within a volume there is Cut for that.
-pub fn paste(files: &mut dyn Files, into: &str, place: &'static str, moves: bool, go_on: &mut dyn FnMut() -> bool) -> Pasted {
-    let Some((sources, cut)) = clipboard::files() else {
-        return Pasted::Nothing;
-    };
-    let was_cut = cut;
-    let cut = pastes_by_moving(&sources, cut, into, moves);
+/// Puts what was copied or cut into the folder `into`: `sources` are the
+/// paths of it, and `was_cut` says which of the two it was, as the clipboard
+/// had it when the user has asked for this. Until it is their turn he may have
+/// copied something else. `place` is what the folder is called in a sentence:
+/// "in this folder", "on the desktop". `moves` says that what was copied is to
+/// be moved if it comes from another volume (Shift is held): within a volume
+/// there is Cut for that.
+pub fn paste(
+    files: &mut dyn Files,
+    sources: Vec<String>,
+    was_cut: bool,
+    into: &str,
+    place: &'static str,
+    moves: bool,
+    go_on: &mut dyn FnMut() -> bool,
+) -> Pasted {
+    let cut = pastes_by_moving(&sources, was_cut, into, moves);
     let pasted = put(files, &sources, cut, into, place, go_on);
     // What was cut has arrived, and is not pasted a second time. If it was not all of it,
     // the rest can still be.
@@ -336,13 +379,9 @@ pub fn can_paste() -> bool {
     clipboard::has_files()
 }
 
-/// What "Moving..." or "Copying..." the status line says while a paste
-/// goes on; `moves` as for [`paste`].
-pub fn pasting(into: &str, moves: bool) -> &'static str {
-    match clipboard::files() {
-        Some((sources, cut)) if pastes_by_moving(&sources, cut, into, moves) => tr("Moving..."),
-        _ => tr("Copying..."),
-    }
+/// What the status line says while things come into a folder, moved or as copies.
+pub fn pasting(moving: bool) -> &'static str {
+    if moving { tr("Moving...") } else { tr("Copying...") }
 }
 
 /// Whether a paste into the folder `into` moves the things at `sources`: what was
@@ -554,12 +593,20 @@ pub struct Binned {
     /// The name of the thing that stopped it for another reason, and the
     /// reason. The things behind that one were left alone.
     pub halt: Option<(String, Trouble)>,
+    /// The user has stopped it.
+    pub was_stopped: bool,
 }
 
 impl Binned {
     /// What the status line says about it; `None` if nothing went.
     pub fn said(&self) -> Option<Said> {
         (!self.gone.is_empty()).then(|| several::binned(&names_in(&self.gone)))
+    }
+
+    /// What there is to say if the user has stopped it: `count` is how many
+    /// things were to go.
+    pub fn stopped(&self, count: usize) -> Option<Words> {
+        self.was_stopped.then(|| stopped::binning(self.gone.len(), count))
     }
 
     /// The question whether what found the volume full is to be deleted
@@ -582,13 +629,24 @@ impl Binned {
 /// Puts the things at these paths into the Recycle Bin, one after the
 /// other.
 pub fn bin(files: &mut dyn Files, targets: &[String]) -> Binned {
+    bin_while(files, targets, &mut || true)
+}
+
+/// The same for what can take long. `go_on` is asked between two things whether
+/// to continue.
+pub fn bin_while(files: &mut dyn Files, targets: &[String], go_on: &mut dyn FnMut() -> bool) -> Binned {
     let now = duffos_sdk::files::clock();
     let mut binned = Binned {
         gone: Vec::new(),
         full: Vec::new(),
         halt: None,
+        was_stopped: false,
     };
     for (index, target) in targets.iter().enumerate() {
+        if !go_on() {
+            binned.was_stopped = true;
+            break;
+        }
         match bin::put(files, target, now) {
             Ok(_) => binned.gone.push(target.clone()),
             Err(Trouble::Disk(FsError::NoSpace)) => {
@@ -654,15 +712,13 @@ pub fn remove(files: &mut dyn Files, things: &[Thing], go_on: &mut dyn FnMut() -
     let mut deleted = Deleted {
         gone: Vec::new(),
         halt: None,
+        begun: false,
     };
     for thing in things {
-        match bin::remove(files, thing, go_on) {
-            Ok(()) => deleted.gone.push(thing.path()),
-            Err(halt) => {
-                deleted.halt = Some((thing.name.clone(), halt));
-                break;
-            }
+        if !deleted.goes_on(&thing.name, go_on, |go_on| bin::remove(files, thing, go_on)) {
+            break;
         }
+        deleted.gone.push(thing.path());
     }
     deleted
 }
