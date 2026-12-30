@@ -13,7 +13,7 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 
 use duffos_archive::names::Names;
-use duffos_archive::printable;
+use duffos_archive::{printable, safe_name};
 use duffos_archive::volume::{Answer, Contents, Failure, Inside, Kind, Progress, Taken, Unpacking, Watch, unpack};
 use duffos_explorer::{Column, Explorer, Files, words};
 use duffos_sdk::drag::{self, Carried, Effect};
@@ -772,7 +772,7 @@ impl View {
     fn copy_of(&mut self, entry: &Metadata) -> Result<String, Failure> {
         // It is called as a file here can be called.
         let name = Names::new().add(&entry.name, false)?;
-        let into = self.opened.folder_for(&mut Disk, Kind::stem(self.name()), &name)?;
+        let into = self.opened.folder_for(&mut Disk, Kind::stem(self.name()), &safe_name(&entry.name)?)?;
         let heading = tf!("Opening {name}...", name = entry.name);
         let folder = String::from(self.folder());
         let Some(contents) = self.contents.take() else { return Err(Failure::Disk(FsError::NotFound)) };
@@ -1116,6 +1116,11 @@ impl Watch for Waiter<'_> {
     /// Only a copy that is needed for a while is written here: over the one that
     /// was there before.
     fn taken(&mut self, _: Taken<'_>) -> Answer {
+        Answer::Replace
+    }
+
+    /// The name of such a copy has its accents on the letters, whatever the archive has.
+    fn looks_the_same(&mut self, _: Taken<'_>) -> Answer {
         Answer::Replace
     }
 }
