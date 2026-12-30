@@ -73,40 +73,40 @@ here are single programs, each with a version of its own
 
 | Program | Version | Folder | Where it is |
 |---|---|---|---|
-| Notepad | 0.6.0 | `notepad/` | Part of the system: `/System/Apps/notepad.app` |
-| File Explorer | 0.6.0 | `explorer/` | Part of the system: `/System/Apps/explorer.app` |
-| Command Prompt | 0.6.0 | `prompt/` | Part of the system: `/System/Apps/prompt.app` |
-| Calculator | 0.6.0 | `calc/` | Part of the system: `/System/Apps/calc.app` |
-| Settings | 0.6.0 | `settings/` | Part of the system: `/System/Apps/settings.app` |
-| Task Manager | 0.6.0 | `taskmgr/` | Part of the system: `/System/Apps/taskmgr.app` |
-| Installer | 0.6.0 | `installer/` | Part of the system: `/System/Apps/installer.app` |
-| Desktop | 0.6.0 | `desktop/` | Part of the system: `/System/Apps/desktop.app` |
-| Message | 0.6.0 | `message/` | Part of the system: `/System/Apps/message.app` |
-| Archive | 0.6.0 | `archive/` | Part of the system: `/System/Apps/archive.app`. The File Explorer starts it for ZIP, tar and gzip archives |
-| Pictures | 0.6.0 | `pictures/` | Part of the system: `/System/Apps/pictures.app`. The File Explorer starts it for BMP, PNG, JPEG and GIF files |
-| PDF Viewer | 0.6.0 | `pdf-viewer/` | Part of the system: `/System/Apps/pdf.app`. The File Explorer starts it for PDF files |
-| Player | 0.6.0 | `player/` | Part of the system: `/System/Apps/player.app`. The File Explorer starts it for WAV, FLAC, MP3 and Ogg Vorbis files |
-| Camera | 0.6.0 | `camera/` | Part of the system: `/System/Apps/camera.app` |
-| Disks | 0.6.0 | `disks/` | Part of the system: `/System/Apps/disks.app` |
-| Backup | 0.6.0 | `backup/` | Part of the system: `/System/Apps/backup.app`. The Desktop starts it for a backup that is due |
-| Install DuffOS | 0.6.0 | `setup/` | Part of the system: `/System/Apps/setup.app` |
-| Print | 0.6.0 | `print/` | Part of the system: `/System/Apps/print.app`. The panel to print starts it |
-| Programs and Updates | 0.6.0 | `update/` | Part of the system: `/System/Apps/update.app`. Installs programs from the network and brings them up to date, takes a new version of DuffOS from there or from a file, and goes back to the one before. Started at the Command Prompt with such a file it has no window |
-| Recovery | 0.6.0 | `recovery/` | Part of the system: `/System/Apps/recovery.app`. Opens in place of the icons in a start for recovery; not in the Menu |
-| Welcome | 0.6.0 | `welcome/` | Part of the system: `/System/Apps/welcome.app`. The system starts it on a computer that DuffOS was installed on, until its questions are answered; not in the Menu |
-| curl | 0.6.0 | `curl/` | Part of the system: `/System/Apps/curl.app`. The command `curl` of the Command Prompt starts it; it has no window. |
-| Registry Editor | 0.6.0 | `regedit/` | Part of the system: `/System/Apps/regedit.app` |
+| Notepad | 0.7.0 | `notepad/` | Part of the system: `/System/Apps/notepad.app` |
+| File Explorer | 0.7.0 | `explorer/` | Part of the system: `/System/Apps/explorer.app` |
+| Command Prompt | 0.7.0 | `prompt/` | Part of the system: `/System/Apps/prompt.app` |
+| Calculator | 0.7.0 | `calc/` | Part of the system: `/System/Apps/calc.app` |
+| Settings | 0.7.0 | `settings/` | Part of the system: `/System/Apps/settings.app` |
+| Task Manager | 0.7.0 | `taskmgr/` | Part of the system: `/System/Apps/taskmgr.app` |
+| Installer | 0.7.0 | `installer/` | Part of the system: `/System/Apps/installer.app` |
+| Desktop | 0.7.0 | `desktop/` | Part of the system: `/System/Apps/desktop.app` |
+| Message | 0.7.0 | `message/` | Part of the system: `/System/Apps/message.app` |
+| Archive | 0.7.0 | `archive/` | Part of the system: `/System/Apps/archive.app`. The File Explorer starts it for ZIP, tar and gzip archives |
+| Pictures | 0.7.0 | `pictures/` | Part of the system: `/System/Apps/pictures.app`. The File Explorer starts it for BMP, PNG, JPEG and GIF files |
+| PDF Viewer | 0.7.0 | `pdf-viewer/` | Part of the system: `/System/Apps/pdf.app`. The File Explorer starts it for PDF files |
+| Player | 0.7.0 | `player/` | Part of the system: `/System/Apps/player.app`. The File Explorer starts it for WAV, FLAC, MP3 and Ogg Vorbis files |
+| Camera | 0.7.0 | `camera/` | Part of the system: `/System/Apps/camera.app` |
+| Disks | 0.7.0 | `disks/` | Part of the system: `/System/Apps/disks.app` |
+| Backup | 0.7.0 | `backup/` | Part of the system: `/System/Apps/backup.app`. The Desktop starts it for a backup that is due |
+| Install DuffOS | 0.7.0 | `setup/` | Part of the system: `/System/Apps/setup.app` |
+| Print | 0.7.0 | `print/` | Part of the system: `/System/Apps/print.app`. The panel to print starts it |
+| Programs and Updates | 0.7.0 | `update/` | Part of the system: `/System/Apps/update.app`. Installs programs from the network and brings them up to date, takes a new version of DuffOS from there or from a file, and goes back to the one before. Started at the Command Prompt with such a file it has no window |
+| Recovery | 0.7.0 | `recovery/` | Part of the system: `/System/Apps/recovery.app`. Opens in place of the icons in a start for recovery; not in the Menu |
+| Welcome | 0.7.0 | `welcome/` | Part of the system: `/System/Apps/welcome.app`. The system starts it on a computer that DuffOS was installed on, until its questions are answered; not in the Menu |
+| curl | 0.7.0 | `curl/` | Part of the system: `/System/Apps/curl.app`. The command `curl` of the Command Prompt starts it; it has no window. |
+| Registry Editor | 0.7.0 | `regedit/` | Part of the system: `/System/Apps/regedit.app` |
 | Clock | 2.2.0 | `clock/` | A package; the image of the system carries it in `/samples` as `clock-2.2.0.duff`. The last one that was released is [`clock-2.0.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-2.0.0). The clock before alarms, timer and stopwatch is [`clock-1.0.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-1.0.0) |
 | Clock | 2.3.0 | `clock-seconds/` | A package; the image of the system carries it in `/samples` as `clock-2.3.0.duff`. The last one that was released is [`clock-2.1.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-2.1.0), and the one before [`clock-1.1.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/clock-1.1.0) |
 | Peek | 0.7.0 | `peek/` | In the image of the system as `/samples/peek.app`. The last package that was released is [`peek-0.6.0.duff`](https://github.com/Retr0dev-jpg/DuffOS-Apps/releases/tag/peek-0.6.0) |
-| Hello | 0.6.0 | `hello/` | In the image of the system as `/samples/hello.app`. It has no window, so there is no package of it |
-| Faults | 0.6.0 | `faults/` | In the image of the system as `/samples/faults.app`. It has no window, so there is no package of it |
-| Copies | 0.6.0 | `copies/` | In the image of the system as `/samples/copies.app`. It has no window, so there is no package of it |
-| Threads | 0.6.0 | `threads/` | In the image of the system as `/samples/threads.app`. It has no window, so there is no package of it |
-| Knock | 0.6.0 | `knock/` | In the image of the system as `/samples/knock.app`. It has no window, so there is no package of it |
-| Curves | 0.6.0 | `curves/` | In the image of the system as `/samples/curves.app` |
-| Beep | 0.6.0 | `beep/` | In the image of the system as `/samples/beep.app`. It has no window, so there is no package of it |
-| Encrypted connections | 0.6.0 | `tls/` | Part of the system: `/System/Libraries/tls.dlib`, the library that programs open for `https://` |
+| Hello | 0.7.0 | `hello/` | In the image of the system as `/samples/hello.app`. It has no window, so there is no package of it |
+| Faults | 0.7.0 | `faults/` | In the image of the system as `/samples/faults.app`. It has no window, so there is no package of it |
+| Copies | 0.7.0 | `copies/` | In the image of the system as `/samples/copies.app`. It has no window, so there is no package of it |
+| Threads | 0.7.0 | `threads/` | In the image of the system as `/samples/threads.app`. It has no window, so there is no package of it |
+| Knock | 0.7.0 | `knock/` | In the image of the system as `/samples/knock.app`. It has no window, so there is no package of it |
+| Curves | 0.7.0 | `curves/` | In the image of the system as `/samples/curves.app` |
+| Beep | 0.7.0 | `beep/` | In the image of the system as `/samples/beep.app`. It has no window, so there is no package of it |
+| Encrypted connections | 0.7.0 | `tls/` | Part of the system: `/System/Libraries/tls.dlib`, the library that programs open for `https://` |
 
 The twenty-three programs of the system, the library `tls`, Peek, Hello, Faults,
 Copies, Threads, Knock, Curves and Beep carry the version of the system they belong to,
