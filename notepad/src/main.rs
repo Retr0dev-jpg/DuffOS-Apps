@@ -505,7 +505,7 @@ impl Notepad {
         let lines_x = bounds.w - theme::PADDING - font::text_width(&lines);
         let place;
         let words = if self.message.is_empty() {
-            place = tf!("Line {line}, Column {column}", line = caret.line + 1, column = caret.column + 1);
+            place = tf!("Line {line}, Column {column}", line = caret.line + 1, column = self.document.signs_before(caret) + 1);
             &place
         } else {
             &self.message

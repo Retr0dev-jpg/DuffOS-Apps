@@ -13,7 +13,7 @@ use duffos_sdk::gui::color::Color;
 use duffos_sdk::gui::font::{self, CELL_H, CELL_W, Weight};
 use duffos_sdk::gui::icons::{self, Icon};
 use duffos_sdk::gui::painter::{Painter, text_y};
-use duffos_sdk::gui::theme;
+use duffos_sdk::gui::{text, theme};
 use duffos_sdk::gui::widgets::{self, Look, Touch, way_to};
 use duffos_sdk::lang::{shown, tf, tr};
 use duffos_sdk::{files, test_line};
@@ -498,8 +498,8 @@ impl App {
         painter.text_fitted(area.x, y, &words, area.w, theme::TEXT, Weight::Regular);
         // The end of a long path says more than its beginning.
         let columns = (area.w / CELL_W as i32).max(4) as usize;
-        let skipped = at.path.chars().count().saturating_sub(columns);
-        let path: String = if skipped > 0 { "...".chars().chain(at.path.chars().skip(skipped + 3)).collect() } else { at.path.clone() };
+        let skipped = text::width(&at.path).saturating_sub(columns);
+        let path: String = if skipped > 0 { "...".chars().chain(text::signs(&at.path).skip(skipped + 3)).collect() } else { at.path.clone() };
         painter.text(area.x, y + LINE, &path, theme::TEXT_MUTED);
         let rest = Rect::new(area.x, y + 3 * LINE + CELL_H as i32 / 2, area.w, area.bottom() - y - 4 * LINE);
         paragraph(painter, rest, tr("You can go on working in other windows meanwhile."), theme::TEXT_MUTED);

@@ -7,6 +7,11 @@
 "Opening {name}..." = "Apertura di {name}..."
 "{width} x {height}" = "{width} x {height}"
 "{percent} %" = "{percent}%"
+"Read at" = "Letta a"
+"read at {width} x {height}" = "letta a {width} x {height}"
+"Read at half size: no memory for more." = "Letta a metà: la memoria non basta."
+"Read at a quarter: no memory for more." = "Letta a un quarto: la memoria non basta."
+"Read at an eighth: no memory for more." = "Letta a un ottavo: la memoria non basta."
 
 # --- The buttons ------------------------------------------------------------------
 # What a button does, and its key: beside six buttons, 48 characters on a screen of
