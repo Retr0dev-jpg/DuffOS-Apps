@@ -750,6 +750,8 @@ let printed = show_progress(&window, &mut paint, &progress);
 * `Plain` is a plain text on pages, with its name and the number of the page
   above; Notepad prints with it. `Text` writes a line of the same letters at
   any place of a page.
+* `print::Place` says where a picture lies on a page and draws a band of it, however large the picture is; Pictures prints with it.
+* If something could not be drawn on a page, call `Job::is_incomplete` after it: the user is asked before anything is printed.
 * The colours of `theme` do not belong on paper: in the dark theme they are
   light.
 * The file is there when all of it is on the disk, and not before. If a `Job`
@@ -757,7 +759,7 @@ let printed = show_progress(&window, &mut paint, &progress);
   page looks at `Progress::is_over` now and then.
 * A thread that ends alone says so with `Progress::abandon` as its last words,
   as in `pdf-viewer/src/printing.rs`.
-* Notepad (`notepad/src/main.rs`) and the PDF Viewer are the examples.
+* Notepad (`notepad/src/main.rs`), the PDF Viewer and Pictures are the examples.
 
 ### Dragging
 
