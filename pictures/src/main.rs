@@ -22,6 +22,10 @@
 //! begins to read another picture by itself. It only says which one is wanted, and
 //! that ends the reading of this one; the loop in [`main`] begins with the next.
 //!
+//! A photograph that is too large for the memory is read in a smaller size: each pixel is the
+//! mean of four, of sixteen or of sixty-four. The window says so, and says it again to whoever
+//! wants to see more than there is; what it says about sizes is about the whole photograph.
+//!
 //! The files are read in the crate `duffos-picture`, and where a picture lies in the
 //! window is worked out in `duffos_sdk::gui::view`, both with their tests. This program
 //! has the window; `paint.rs` draws, and `printing.rs` prints.
@@ -44,7 +48,7 @@ use core::mem;
 
 use duffos_explorer::row::Row;
 use duffos_explorer::words;
-use duffos_picture::{Animation, Format, Picture, PictureError, Play, Size, decode_while, probe};
+use duffos_picture::{Animation, Format, Picture, PictureError, Play, Size, decode_to_fit, probe};
 use duffos_sdk::drag::{self, Carried, Effect};
 use duffos_sdk::files::{self as fs, FsError, Metadata, Timestamp, path};
 use duffos_sdk::gui::canvas::{Canvas, Rect};
@@ -206,6 +210,8 @@ struct Viewer {
     what: What,
     /// What the file is and how large the picture in it, if it is shown.
     facts: Option<(Format, Size)>,
+    /// By what the sides of the picture were divided to be read: 1 if it is all there.
+    divided: u32,
     view: View,
     /// The pixels of the picture that are seen, where they are, and whether they are
     /// what is to be seen now.
@@ -277,6 +283,7 @@ impl Viewer {
             is_to_print: false,
             what: What::Nothing,
             facts: None,
+            divided: 1,
             view: View::new((1, 1), (1, 1)),
             drawn: Vec::new(),
             drawn_at: Rect::new(0, 0, 0, 0),
@@ -433,10 +440,12 @@ impl Viewer {
         let facts = probe(&bytes);
         // The memory is the limit, and not the sides.
         let limit = Size { width: u32::MAX, height: u32::MAX };
+        self.divided = 1;
         let what = if matches!(facts, Some((Format::Gif, _))) {
-            self.animation_of(bytes, limit).map(What::Moving)
+            self.gif_of(bytes, limit)
         } else {
-            decode_while(&bytes, limit, &mut || self.attend()).map(|mut picture| {
+            decode_to_fit(&bytes, limit, &mut || self.attend()).map(|(mut picture, divided)| {
+                self.divided = divided;
                 view::multiply(&mut picture.pixels);
                 What::Still(Arc::new(picture))
             })
@@ -444,13 +453,16 @@ impl Viewer {
         (facts, what.map_err(Why::Picture))
     }
 
-    fn animation_of(&mut self, bytes: Vec<u8>, limit: Size) -> Result<Animation<Vec<u8>>, PictureError> {
+    fn gif_of(&mut self, bytes: Vec<u8>, limit: Size) -> Result<What, PictureError> {
         let mut animation = Animation::open_while(bytes, limit, &mut || self.attend())?;
+        if !animation.moves() {
+            return Ok(What::Still(Arc::new(animation.into_picture())));
+        }
         let first = animation.next_picture_while(&mut || self.attend()).map(|(_, ms)| ms);
         self.play = Play::new(time::uptime_ms(), first.unwrap_or_default());
         // Later pictures keep what is below them until they go.
         let below = usize::try_from(4 * animation.picture().size().pixels()).unwrap_or(usize::MAX);
-        keep_free(below).map(|_| animation).ok_or(PictureError::NoMemory)
+        keep_free(below).map(|_| What::Moving(animation)).ok_or(PictureError::NoMemory)
     }
 
     /// Shows a file, if nobody wants something else meanwhile.
@@ -488,6 +500,8 @@ impl Viewer {
                 if let Some(picture) = self.picture() {
                     self.view = View::new((picture.width, picture.height), self.room());
                 }
+                // What was said about the file before is still to be read.
+                self.message = self.message.take().or(self.read_smaller().map(String::from));
                 let Attended { times, longest, .. } = self.attended;
                 let took = time::uptime_ms() - begun;
                 test_line!("pictures", "read in {took} ms; looked after the window {times} times, {longest} ms apart at most");
@@ -554,8 +568,24 @@ impl Viewer {
         let now = self.path.as_deref().and_then(|file| fs::metadata(file).ok()).map(|found| (found.size, found.modified));
         // A picture that is gone can still be looked at.
         if now.is_some() && now != self.seen {
+            self.message = None;
             self.wanted = self.path.clone();
         }
+    }
+
+    /// What there is to say about a photograph that was too large for the memory.
+    fn read_smaller(&self) -> Option<&'static str> {
+        match self.divided {
+            1 => None,
+            2 => Some(tr("Read at half size: no memory for more.")),
+            4 => Some(tr("Read at a quarter: no memory for more.")),
+            _ => Some(tr("Read at an eighth: no memory for more.")),
+        }
+    }
+
+    /// How large the picture is shown, in percent of its own size, whatever it was read at.
+    fn percent(&self) -> u32 {
+        ((self.view.percent() + self.divided / 2) / self.divided).max(1)
     }
 
     /// The picture that is in the window.
@@ -818,8 +848,12 @@ impl Viewer {
             Ok(found) => act::properties_of_one(&mut self.kinds, &mut Disk, file, &found),
             Err(error) => return self.tell(tr("Nothing to show"), widgets::explain(error)),
         };
-        if let Some((_, Size { width, height })) = self.facts {
+        if let Some((_, whole @ Size { width, height })) = self.facts {
             facts.push((tr("Pixels"), format!("{width} x {height}")));
+            if self.divided > 1 {
+                let Size { width, height } = whole.divided(self.divided);
+                facts.push((tr("Read at"), format!("{width} x {height}")));
+            }
         }
         self.ask(Dialog::facts(tr("Properties"), &facts));
     }
@@ -851,7 +885,7 @@ impl Viewer {
                 self.zoom(zoom.unwrap_or(self.view.zoom()), at);
             }
             FIT => self.zoom(Zoom::Fit, None),
-            OWN_SIZE => self.zoom(Zoom::Percent(100), None),
+            OWN_SIZE => self.zoom(Zoom::Percent(100 * self.divided), None),
             TURN => {
                 self.view.turn();
                 self.fresh = false;
@@ -878,6 +912,10 @@ impl Viewer {
     fn zoom(&mut self, zoom: Zoom, at: Option<(i32, i32)>) {
         self.view.set_zoom(zoom, at);
         self.fresh = false;
+        // There is nothing more to see from here on.
+        if self.view.percent() > 100 {
+            self.message = self.read_smaller().map(String::from);
+        }
     }
 
     /// Moves a picture that does not fit.
@@ -1101,10 +1139,13 @@ impl Viewer {
             };
         };
         let how = if self.view.zoom() == Zoom::Fit { "fitted" } else { "shown" };
-        let mut told = format!("{file}, {}x{}, {format:?}, {how} at {} %", size.width, size.height, self.view.percent());
+        let mut told = format!("{file}, {}x{}, {format:?}, {how} at {} %", size.width, size.height, self.percent());
         if self.view.is_cut() {
             let (left, top) = self.view.hidden();
             told.push_str(&format!(" from {left},{top} on"));
+        }
+        if self.divided > 1 {
+            told.push_str(&format!(", read at 1/{} of its size", self.divided));
         }
         if self.view.turns() > 0 {
             told.push_str(&format!(", turned by {}", 90 * u32::from(self.view.turns())));

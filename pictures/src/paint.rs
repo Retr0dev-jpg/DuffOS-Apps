@@ -136,9 +136,13 @@ impl Viewer {
     /// room for: its size goes first, then in how many percent it is shown.
     fn paint_facts(&self, painter: &mut Painter<'_, '_>, room: Rect) {
         let mut facts: Vec<String> = Vec::new();
-        if let Some((_, Size { width, height })) = self.facts {
+        if let Some((_, whole @ Size { width, height })) = self.facts {
             facts.push(tf!("{width} x {height}", width = width, height = height));
-            facts.push(tf!("{percent} %", percent = self.view.percent()));
+            if self.divided > 1 {
+                let there = whole.divided(self.divided);
+                facts.push(tf!("read at {width} x {height}", width = there.width, height = there.height));
+            }
+            facts.push(tf!("{percent} %", percent = self.percent()));
         }
         if let Some(place) = self.row.find(self.name()) {
             facts.push(tf!("{place} of {count}", place = place + 1, count = self.row.count()));
