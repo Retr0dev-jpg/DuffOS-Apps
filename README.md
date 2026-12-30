@@ -1523,10 +1523,8 @@ put the package, its checksum and its words on the page in the place of those
 of the workflow. The checksum has to be made after signing, because that
 changes the file. No package of the releases is signed so far.
 
-The tag that `SYSTEM` names is that of DuffOS 0.6.0, and the programs of
-today need more than that has: until the next version of the system is
-tagged and named there, a program can only be released from a commit that
-was built against 0.6.0.
+The tag that `SYSTEM` names is that of DuffOS 0.7.0: a program can be released
+as soon as that version of the system is.
 
 The same workflow can be started by hand with the name of a release (on
 GitHub: Actions, "Release of a program", "Run workflow"). It then builds
