@@ -12,6 +12,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
+use duffos_archive::names::Names;
 use duffos_archive::printable;
 use duffos_archive::volume::{Answer, Contents, Failure, Inside, Kind, Progress, Taken, Unpacking, Watch, unpack};
 use duffos_explorer::{Column, Explorer, Files, words};
@@ -770,7 +771,7 @@ impl View {
     /// Unpacks a file to where it is only for a while. Returns the path.
     fn copy_of(&mut self, entry: &Metadata) -> Result<String, Failure> {
         // It is called as a file here can be called.
-        let name = duffos_archive::safe_name(&entry.name)?;
+        let name = Names::new().add(&entry.name, false)?;
         let into = self.opened.folder_for(&mut Disk, Kind::stem(self.name()), &name)?;
         let heading = tf!("Opening {name}...", name = entry.name);
         let folder = String::from(self.folder());

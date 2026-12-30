@@ -38,7 +38,7 @@ use duffos_sdk::gui::canvas::{Canvas, Rect};
 use duffos_sdk::gui::font::{CELL_H, CELL_W};
 use duffos_sdk::gui::keyboard::Key;
 use duffos_sdk::gui::painter::{Painter, text_y};
-use duffos_sdk::gui::theme;
+use duffos_sdk::gui::{text, theme};
 use duffos_sdk::gui::widgets::{self, Scrollbar};
 use duffos_sdk::gui::window::{MouseButton, Window, WindowEvent};
 use duffos_sdk::lang::shown;
@@ -87,7 +87,7 @@ fn text_lines(text: &str) -> Vec<String> {
             for character in line.chars() {
                 match character {
                     '\t' => {
-                        let blanks = TAB - cells.chars().count() % TAB;
+                        let blanks = TAB - text::width(&cells) % TAB;
                         cells.extend(core::iter::repeat_n(' ', blanks));
                     }
                     character if character.is_control() => cells.push('.'),
@@ -270,7 +270,7 @@ impl View {
                 break;
             };
             // What does not fit is cut off: the window can be made wider.
-            let fits: String = line.chars().take(cells).collect();
+            let fits: String = text::signs(line).take(cells).collect();
             painter.text(INSET, INSET + row as i32 * LINE, &fits, theme::TEXT);
         }
         self.scrollbar.paint(&mut painter, false);
