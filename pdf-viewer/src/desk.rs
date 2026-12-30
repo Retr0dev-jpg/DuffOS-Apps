@@ -479,7 +479,7 @@ fn read(path: &str, stop: &dyn Fn() -> bool) -> Result<File, Why> {
 /// Opens the document in a file.
 pub fn open(file: &File, password: Option<&Password>) -> Result<Pdf, Why> {
     let words = password.map_or("", Password::words);
-    match Pdf::new_with_password(Rc::new(file.clone()), words) {
+    match pdf::open(Rc::new(file.clone()), words) {
         // Programs that repair a document would find pages where there are none.
         Ok(pdf) if pdf.pages().is_empty() => Err(Why::Damaged),
         Ok(pdf) => Ok(pdf),

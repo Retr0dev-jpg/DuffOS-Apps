@@ -22,10 +22,17 @@
 # There as well, in the place of the name, when the file was copied for the File Explorer.
 "Copied the file {name}." = "Copiato il file {name}."
 
+# Below the picture on the whole screen, for a few seconds: 76 characters on a screen of
+# 640x480.
+"F11 or Esc shows the window again." = "F11 o Esc per tornare alla finestra."
+
 # --- The menu ---------------------------------------------------------------------
 
 # Every pixel of the picture is one of the screen.
 "Actual size" = "Dimensioni reali"
+# One item, which leads to the whole screen and back again.
+"Full screen" = "Schermo intero"
+"Show the window" = "Torna alla finestra"
 # In front of "640 x 480", in the properties of a picture.
 "Pixels" = "Pixel"
 "Nothing to show" = "Nulla da mostrare"
