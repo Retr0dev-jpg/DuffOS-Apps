@@ -6,16 +6,17 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt;
 
+use drives::disks;
 use duffos_fs::block::{BlockError, Partition};
 use duffos_fs::gpt::{self, GptError, Guid};
 use duffos_fs::probe::{self, Content};
 use duffos_fs::{FsError, Metadata, VolumeKind};
 use duffos_sdk::boot::{self, Firmware, Info, SecureBoot, Variables};
-use duffos_sdk::disk::{self, OpenDisk};
+use duffos_sdk::disk::{self, Disk, OpenDisk};
 use duffos_sdk::lang::{Said, Say, Speaker, say};
 use duffos_sdk::system::{self, LogLevel};
 use duffos_sdk::{Error, files};
-use duffos_setup::{Mended, NotMended, Running, Source, mend_start};
+use duffos_setup::{Mended, NotMended, Running, Source, is_only_for_this_duffos, mend_start};
 
 /// The volume of the system that runs, which keeps the files that every version is started
 /// with.
@@ -97,6 +98,23 @@ pub fn repair(info: &Info) -> Result<Mended, Trouble> {
     result
 }
 
+/// Whether nobody but this DuffOS can have files on the partition that the computer starts from,
+/// by what is on all of the disks. Of one that cannot be read nobody knows.
+fn is_alone_on(disk: &Disk) -> bool {
+    let (mut view, mut others) = (None, Vec::new());
+    for other in disks::all() {
+        let Ok(found) = disks::look_at(&other) else {
+            return false;
+        };
+        if other.number == disk.number {
+            view = Some(found);
+        } else {
+            others.push(found);
+        }
+    }
+    view.is_some_and(|view| is_only_for_this_duffos(&view, &others))
+}
+
 fn put_in_order(info: &Info) -> Result<Mended, Trouble> {
     let (place, root) = info.partition.zip(info.root).ok_or(Trouble::NotKnown)?;
     let disks = disk::list()?;
@@ -112,7 +130,9 @@ fn put_in_order(info: &Info) -> Result<Mended, Trouble> {
     let is_encrypted = probe::look(&mut volume)? == Content::Encrypted;
     let kind = probe::kind_to_open(&mut volume, declared);
 
-    let mut disk = OpenDisk::new(numbered(info.disk.ok_or(Trouble::NotKnown)?)?);
+    let started_from = numbered(info.disk.ok_or(Trouble::NotKnown)?)?;
+    let is_alone = is_alone_on(started_from);
+    let mut disk = OpenDisk::new(started_from);
     let table = gpt::read(&mut disk)?;
     let is_the_one = |first: u64, sectors: u64| first == place.first && sectors == place.sectors;
     let partition = table.partitions.iter().find(|partition| is_the_one(partition.first_lba, partition.sectors()));
@@ -128,6 +148,7 @@ fn put_in_order(info: &Info) -> Result<Mended, Trouble> {
         kind,
         is_encrypted,
         signed_only: info.secure_boot == SecureBoot::On,
+        is_alone,
     };
     // Some computers have no variables to use while a system runs. Then the boot manager
     // makes the entry.

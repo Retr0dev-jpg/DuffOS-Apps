@@ -1466,6 +1466,7 @@ dependencies = [
 name = "recovery"
 version = "0.7.0"
 dependencies = [
+ "drives",
  "duffos-desk",
  "duffos-fs",
  "duffos-sdk",

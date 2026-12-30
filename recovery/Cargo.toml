@@ -15,6 +15,8 @@ duffos-fs = { workspace = true }
 # The shortcuts to a program that is taken off.
 duffos-desk = { workspace = true }
 files = { workspace = true }
+# What is on the disks: whether another system starts from the same partition.
+drives = { workspace = true }
 
 # A program runs inside DuffOS only: there is nothing in it that the test
 # runner of the build machine could start.

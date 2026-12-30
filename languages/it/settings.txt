@@ -460,6 +460,12 @@
 "What runs from a live medium keeps nothing for the next start." = "Da un supporto live non si conserva nulla per il prossimo avvio."
 "The disk it was started from is not there, so nothing can be kept for the next start." = "Il disco da cui è partito non c'è, quindi non si può conservare nulla per il prossimo avvio."
 "This computer cannot be asked to show its settings." = "A questo computer non si può chiedere di mostrare le sue impostazioni."
+"Two starts ended while the firmware of this computer was at work, so DuffOS leaves it alone." = "Due avvii sono finiti mentre lavorava il firmware di questo computer, perciò DuffOS non lo usa più."
+"Try the firmware again" = "Riprova il firmware"
+"Try again" = "Riprova"
+"If the computer stands still when the firmware is asked for something again, switch it off and on. DuffOS leaves the firmware alone once more when that has happened twice." = "Se il computer si blocca quando si chiede di nuovo qualcosa al firmware, spegnilo e riaccendilo. Quando succede due volte, DuffOS torna a non usarlo."
+"Have DuffOS use the firmware of the computer again" = "Far usare di nuovo a DuffOS il firmware del computer"
+"The firmware stays alone: {why}." = "Il firmware resta inutilizzato: {why}."
 "Only the boot manager can go back to another version." = "Solo il gestore di avvio può tornare a un'altra versione."
 # For the administrator who is asked, and what is said when it did not work.
 "Say what the next start of the computer does" = "Decidere che cosa fa il prossimo avvio del computer"
