@@ -23,6 +23,9 @@ default-members = ["clock/alarms", "pdf", "pdf/font", "pdf/interpret", "pdf/lite
 version = "0.7.0"
 edition = "2024"
 publish = false
+# The system and its programs. What programs of others are built with, and the samples, say MIT for themselves: LICENSING.md.
+license = "GPL-3.0-only"
+repository = "https://github.com/Retr0dev-jpg/DuffOS-Apps"
 
 [workspace.dependencies]
 # What every program is built against. It lives in the repository of the

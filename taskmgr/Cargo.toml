@@ -3,6 +3,8 @@ name = "taskmgr"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "The Task Manager of DuffOS: what runs, and the way to end a program."
 
 [dependencies]

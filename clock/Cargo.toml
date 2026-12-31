@@ -5,6 +5,8 @@ name = "clock"
 version = "2.2.0"
 edition.workspace = true
 publish.workspace = true
+license = "MIT"
+repository.workspace = true
 description = "A DuffOS program that is not part of the system: a clock with alarms, a timer and a stopwatch, which comes as a package and is installed by the Installer."
 
 [features]

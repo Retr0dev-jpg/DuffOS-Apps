@@ -3,6 +3,8 @@ name = "prompt"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "The Command Prompt of DuffOS: a terminal in a window and the shell that runs in it."
 
 [dependencies]

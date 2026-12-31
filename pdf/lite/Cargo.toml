@@ -3,6 +3,8 @@ name = "pdf-lite"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "What the crates taken over from hayro use of the standard library, without the standard library."
 
 [dependencies]

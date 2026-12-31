@@ -3,6 +3,8 @@ name = "faults"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license = "MIT"
+repository.workspace = true
 description = "A DuffOS program that does on purpose what a program may not do, to show that the system ends it and nothing else."
 
 [dependencies]

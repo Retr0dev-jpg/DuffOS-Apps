@@ -3,6 +3,8 @@ name = "update"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Fetches programs and new versions of DuffOS, takes one from the file it comes in, and goes back to the one before: a program of DuffOS."
 
 [dependencies]

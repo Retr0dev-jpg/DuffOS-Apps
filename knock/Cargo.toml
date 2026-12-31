@@ -3,6 +3,8 @@ name = "knock"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license = "MIT"
+repository.workspace = true
 description = "A sample DuffOS program that uses the network: sends a line to a machine and shows the answer."
 
 [dependencies]

@@ -3,6 +3,8 @@ name = "drives"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "What the programs of DuffOS that work on disks have in common: the disks there are, how one is drawn, and the thread that writes to one."
 
 [dependencies]

@@ -3,6 +3,8 @@ name = "explorer"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "The File Explorer of DuffOS: the folders of the volume in a window."
 
 [dependencies]

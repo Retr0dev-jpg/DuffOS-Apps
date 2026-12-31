@@ -3,6 +3,8 @@ name = "curves"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license = "MIT"
+repository.workspace = true
 description = "A sample DuffOS program that calculates with floating-point numbers: three curves that move."
 
 [dependencies]

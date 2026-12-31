@@ -3,6 +3,8 @@ name = "regedit"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "The Registry Editor of DuffOS: the registry in a window, to read and change."
 
 [dependencies]

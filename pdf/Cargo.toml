@@ -3,6 +3,8 @@ name = "pdf"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Draws the pages of PDF documents: the part of the PDF Viewer of DuffOS that needs no window."
 
 [dependencies]

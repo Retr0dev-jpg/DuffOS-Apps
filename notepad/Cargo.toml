@@ -3,6 +3,8 @@ name = "notepad"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Notepad: the editor for text files of DuffOS."
 
 [dependencies]

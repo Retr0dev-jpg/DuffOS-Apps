@@ -3,6 +3,8 @@ name = "threads"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license = "MIT"
+repository.workspace = true
 description = "A DuffOS program that does several things at the same time, to show that its threads get along with each other and with the system."
 
 [dependencies]

@@ -4,6 +4,8 @@ name = "clock-seconds"
 version = "2.3.0"
 edition.workspace = true
 publish.workspace = true
+license = "MIT"
+repository.workspace = true
 description = "Clock 2.3.0: the source of `clock`, built so that it can show the seconds too. It is here so that a newer version can be installed over an older one."
 
 [features]

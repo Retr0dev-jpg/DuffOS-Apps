@@ -3,6 +3,8 @@ name = "archive"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Archive: ZIP, tar and gzip archives are looked into, unpacked, made and added to, a program of DuffOS."
 
 [dependencies]

@@ -3,6 +3,8 @@ name = "backup"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Backup: a program of the system that keeps copies of files as they were at different times on another disk, and puts them back."
 
 [dependencies]

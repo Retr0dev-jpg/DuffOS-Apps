@@ -1579,3 +1579,10 @@ A program that is linked to a fixed address, as all of them were up to DuffOS
 0.6.0, still runs, and is always there. `cargo xtask` of the system puts none on
 the volume. The other way round it does not work: DuffOS 0.6.0 refuses the
 programs of today.
+
+## Licence
+
+The programs of the system are under the [GNU General Public License, version
+3](LICENSE); the samples, the C library and the library `tls` are under the [MIT
+licence](LICENSE-MIT), to be learned from and built with. A program that only
+uses DuffOS may have any licence. [LICENSING.md](LICENSING.md) says it for each part.

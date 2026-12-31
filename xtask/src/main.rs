@@ -894,6 +894,8 @@ mod tests {
         assert!(clock.starts_with("Clock: what others have written in it\n"), "{clock}");
         assert!(clock.contains("\nnoto-sans-mono-bitmap 0.4.0 ") && clock.contains("The Noto Project Authors"), "{clock}");
         assert!(!clock.contains("rustls") && !clock.contains("hayro"), "{clock}");
+        // What it is built with is of DuffOS, and may go into any program.
+        assert!(clock.contains("\nduffos-sdk ") && clock.contains("Copyright (c) 2026 Retr0dev-jpg"), "{clock}");
     }
 
     #[test]

@@ -3,6 +3,8 @@ name = "message"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Message, a program of DuffOS: a question of another program, or something the user has to know, in a window of its own."
 
 [dependencies]

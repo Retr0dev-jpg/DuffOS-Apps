@@ -3,6 +3,8 @@ name = "setup"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Install DuffOS: a program of the system that puts the running system on a disk, or puts one in order that is there."
 
 [dependencies]

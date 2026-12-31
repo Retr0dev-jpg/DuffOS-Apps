@@ -3,6 +3,8 @@ name = "choices"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "What Settings and Welcome have in common: the languages, places and looks there are to choose from, how they are shown, and how a choice is kept."
 
 [dependencies]

@@ -3,6 +3,8 @@ name = "disks"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Disks: a program of the system that shows what is on the disks of the computer, divides and formats them, and writes and makes images."
 
 [dependencies]

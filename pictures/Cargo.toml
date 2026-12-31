@@ -3,6 +3,8 @@ name = "pictures"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Pictures: shows BMP, PNG, JPEG and GIF files, a program of DuffOS."
 
 [dependencies]

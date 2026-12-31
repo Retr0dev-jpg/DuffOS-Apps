@@ -3,6 +3,8 @@ name = "desktop"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Desktop, a program of DuffOS: the icons on the background, which are the files and folders of /Home/Desktop."
 
 [dependencies]

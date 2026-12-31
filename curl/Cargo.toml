@@ -3,6 +3,8 @@ name = "curl"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Fetches what an address on the web names, to the screen or into a file. The command curl of the Command Prompt starts it."
 
 [dependencies]

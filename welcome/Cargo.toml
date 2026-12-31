@@ -3,6 +3,8 @@ name = "welcome"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Welcome: what a computer asks on which DuffOS has just been installed."
 
 [dependencies]

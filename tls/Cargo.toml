@@ -3,6 +3,8 @@ name = "tls"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license = "MIT"
+repository.workspace = true
 description = "The library tls: encrypted connections, for all programs that fetch from the web. It is in memory once, however many of them run."
 
 [dependencies]

@@ -3,6 +3,8 @@ name = "calc"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Calculator: terms and their results, for everyday, for science and for programmers, a program of DuffOS."
 
 [dependencies]
