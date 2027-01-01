@@ -82,8 +82,8 @@ Those in `/System/Apps` are part of the system. Those in `/samples` are examples
 | Copies | 0.7.0 | `copies/` | `/samples/copies.app` | Starts itself while memory is full, for a test |
 | Faults | 0.7.0 | `faults/` | `/samples/faults.app` | Does what a program may not, for the tests |
 
-Clock and Peek name their version in their own `Cargo.toml`; all others take the one of the system. `cargo test` holds this table against
-`programs.txt` and the `Cargo.toml` files.
+Clock and Peek name their version in their own `Cargo.toml`; all others take the one in the `Cargo.toml` of this folder.
+`cargo test` holds this table against `programs.txt` and the `Cargo.toml` files.
 
 ## Packages
 

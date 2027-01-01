@@ -16,7 +16,7 @@ only what is different. All documentation is in `../DuffOS/docs/`; the pages for
 | `languages/` | The translations, a folder for each language, a file for each program |
 | `xtask/` | The build tool, `cargo xtask` |
 | `programs.txt` | The programs, and where each goes on the volume |
-| `published.txt` | The packages that were published, with their sums |
+| `published.txt` | The packages that were published, with their sums. A dash stands for a sum that nobody wrote down; that number is used up |
 | `.cargo/config.toml` | How a program is compiled and linked |
 
 What a program of the system does apart from its window is mostly in a crate under `../DuffOS/crates/`, with its tests.
